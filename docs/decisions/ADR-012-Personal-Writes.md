@@ -80,3 +80,9 @@ destino escolhido; eventos de auditoria continuam contendo IDs e estados.
 Testes usam sandbox e HTTP mock, sem conta real ou mensagens a terceiros.
 
 Operação no [runbook](../runbooks/personal-writes.md).
+
+## Provedor Outlook MCP
+
+O provedor opcional `outlook_mcp` segue o [ADR-020](ADR-020-Outlook-MCP.md),
+com consentimento amplo aprovado e ferramentas limitadas pelo NeoSon. As regras
+de escopos do provedor Graph próprio continuam aplicáveis a `microsoft`.

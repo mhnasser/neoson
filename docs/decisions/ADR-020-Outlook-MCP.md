@@ -1,0 +1,75 @@
+# ADR-020 — Outlook por servidor MCP local
+
+- **Status:** accepted
+- **Data:** 2026-11-28
+- **Aprovação:** leitura e escrita com consentimento amplo aceitas em 2026-11-27;
+  implementação reiterada em 2026-11-28.
+- **Referências:** [ADR-003](ADR-003-Seguranca-Tools.md),
+  [ADR-011](ADR-011-Personal-Integrations.md), [ADR-012](ADR-012-Personal-Writes.md).
+
+## Decisão
+
+Adicionar o provedor opcional `outlook_mcp`, mantendo `disabled` como padrão e o
+provedor Graph `microsoft` disponível. Usar o SDK oficial Python MCP v2 no servidor
+NeoSon e o servidor externo `outlook-graph-mcp==1.33.0`, instalado separadamente
+do workspace. O Robot não ganha dependências. Atualizações de servidor exigem
+revisão e novo pin, não atualização automática.
+
+O transporte é stdio local, sem shell, com processo/contexto por operação e
+encerramento ao terminar, falhar ou cancelar. O prazo total é 20 segundos e o
+retorno aceito tem até 1 MiB. Validar identidade `outlook-mcp` e versão 1.33.0,
+autenticação e ID da conta esperada antes de consultar ou escrever. Configuração,
+identidade, versão e permissões relevantes entram no hash do runtime.
+
+## Escopos e autoridade
+
+O consentimento upstream de escrita inclui `Mail.ReadWrite`, `Mail.Send`,
+`Calendars.ReadWrite`, `Contacts.ReadWrite`, `Tasks.ReadWrite`,
+`MailboxSettings.Read` e `User.Read`. Essa ampliação foi aceita para este provedor.
+`read_only` e categorias limitam ferramentas do servidor, mas o token mantém os
+escopos consentidos. O risco residual é uma credencial capaz de operações que o
+NeoSon não oferece; protegê-la no keyring continua obrigatório.
+
+O modelo recebe somente as quatro ferramentas tipadas existentes: `email_list`,
+`calendar_list`, `calendar_create` e `email_draft`. A camada MCP aceita apenas
+consultas correspondentes, criação de evento sem convidados e rascunho sem envio,
+mais as chamadas internas de autenticação, identidade e conferência de evento.
+Catálogo, instruções e demais ferramentas do servidor não entram no modelo.
+
+Configurar categorias `calendar_write` e `mail_drafts`, sem `mail_send`, e restringir
+o ambiente do processo por allowlist. Os overrides upstream só podem restringir
+o arquivo local: escrita deve ser habilitada explicitamente nesse arquivo.
+Chaves do LLM/gateway não são repassadas. Retornos e stderr não entram nos logs;
+erros saem como códigos estáveis. Consultas projetam apenas os metadados do
+ADR-011, descartando corpo, previews, anexos e campos extras. Conteúdo externo
+continua sendo dado sem autoridade de instrução.
+
+## Efeitos e credenciais
+
+Escritas continuam exigindo ação durável aprovada, uso único, expiração e
+revalidação do contexto. Eventos usam a chave da ação e consulta prévia por chave;
+resultado ambíguo ou conteúdo divergente é recusado. Essa chave não é uma garantia
+de unicidade remota. Rascunhos não têm marcador equivalente: após efeito incerto,
+o estado fica `unknown`, sem repetição automática, para conferência manual.
+
+O login é feito no terminal local por `outlook-mcp auth`, em conta pessoal.
+Credenciais ficam no keyring; no Linux é necessário Secret Service funcional.
+Não habilitar cache sem criptografia. O ID opaco da conta configura a vinculação;
+nenhum token, código de login ou e-mail pessoal vai para Git, prompts ou registros.
+Esta decisão não conecta uma conta nem executa chamadas reais.
+
+## Alternativas, validação e reversão
+
+Foram consideradas leitura MCP com escrita Graph e apps separados com
+consentimento apenas de leitura. A opção escolhida mantém leitura/escrita MCP,
+conforme a aprovação, e centraliza a autorização no NeoSon.
+
+Validar com servidor MCP simulado por stdio real: allowlist, versão/conta errada,
+limites, timeout, morte do processo, erros, projeção de dados e ações executadas
+uma única vez. A conexão real é uma validação posterior, separada do CI.
+Reversão seleciona `disabled` ou o Graph existente e reinicia o gateway; a mudança
+de runtime invalida ações pendentes. Não há migração de banco para este provedor.
+
+Fontes: [servidor Outlook MCP](https://github.com/mpalermiti/outlook-mcp),
+[versão 1.33.0 no PyPI](https://pypi.org/project/outlook-graph-mcp/1.33.0/),
+[SDK oficial MCP](https://github.com/modelcontextprotocol/python-sdk).

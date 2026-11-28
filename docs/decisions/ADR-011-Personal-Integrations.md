@@ -71,3 +71,9 @@ Operação e limites no [runbook](../runbooks/personal-integrations.md).
 O [ADR-012](ADR-012-Personal-Writes.md) acrescenta um modo de escrita separado,
 com seleção, login e cache próprios. O cache de leitura mantém a validação dos
 escopos mínimos acima e recusa tokens com escopos de escrita.
+
+## Provedor Outlook MCP
+
+O provedor opcional `outlook_mcp` segue o [ADR-020](ADR-020-Outlook-MCP.md),
+com consentimento amplo aprovado e ferramentas limitadas pelo NeoSon. As regras
+de escopos do provedor Graph próprio continuam aplicáveis a `microsoft`.
