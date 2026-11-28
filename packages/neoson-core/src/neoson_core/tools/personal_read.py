@@ -16,6 +16,11 @@ from neoson_core.engine.tools import RiskLevel, ToolContext
 from neoson_core.tools.registry import Tool, ToolOutput
 
 ERRORS = {
+    "account_binding": "A conta autenticada não corresponde à conta configurada.",
+    "permissions": "O fornecedor não está habilitado para essa operação.",
+    "mcp_version": "Versão ou identidade do servidor MCP incompatível.",
+    "mcp_failure": "Servidor MCP indisponível. Confira a configuração local.",
+    "response_size": "A resposta do fornecedor excedeu o limite.",
     "approval": "A escrita exige uma ação aprovada pelo fluxo autenticado de revisão.",
     "disabled": "Integração desativada. Selecione um fornecedor explicitamente.",
     "credentials": "Credencial indisponível ou expirada. Refaça o login local.",

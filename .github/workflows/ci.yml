@@ -34,19 +34,19 @@ jobs:
         run: uv python install
 
       - name: Instalar workspace
-        run: uv sync --locked --all-packages --extra documents
+        run: uv sync --locked --all-packages --extra documents --extra outlook
 
       - name: Ruff (lint)
-        run: uv run --locked --all-packages --extra documents ruff check .
+        run: uv run --locked --all-packages --extra documents --extra outlook ruff check .
 
       - name: Ruff (formatação)
-        run: uv run --locked --all-packages --extra documents ruff format --check .
+        run: uv run --locked --all-packages --extra documents --extra outlook ruff format --check .
 
       - name: mypy
-        run: uv run --locked --all-packages --extra documents mypy
+        run: uv run --locked --all-packages --extra documents --extra outlook mypy
 
       - name: Import Linter
-        run: uv run --locked --all-packages --extra documents lint-imports
+        run: uv run --locked --all-packages --extra documents --extra outlook lint-imports
 
       - name: pytest
-        run: uv run --locked --all-packages --extra documents pytest
+        run: uv run --locked --all-packages --extra documents --extra outlook pytest

@@ -122,11 +122,23 @@ class ServerSettings(BaseSettings):
 
     api_token: SecretStr | None = None
 
-    personal_provider: Literal["disabled", "fake", "microsoft"] = "disabled"
+    personal_provider: Literal["disabled", "fake", "microsoft", "outlook_mcp"] = (
+        "disabled"
+    )
     microsoft_client_id: str | None = None
     microsoft_tenant: str = "consumers"
     microsoft_token_path: Path = Path("data/credentials/microsoft.bin")
-    personal_write_provider: Literal["disabled", "fake", "microsoft"] = "disabled"
+    personal_write_provider: Literal["disabled", "fake", "microsoft", "outlook_mcp"] = (
+        "disabled"
+    )
+    outlook_mcp_command: list[Annotated[str, Field(min_length=1, max_length=1000)]] = (
+        Field(default_factory=list, max_length=8)
+    )
+    outlook_mcp_account_id: str | None = Field(
+        default=None, min_length=1, max_length=256, pattern=r"^[A-Za-z0-9_-]+$"
+    )
+    outlook_mcp_config_dir: Path | None = None
+    outlook_mcp_version: Literal["1.33.0"] = "1.33.0"
     microsoft_write_token_path: Path = Path("data/credentials/microsoft-write.bin")
     personal_sandbox_db_path: Path = Path("data/personal-sandbox.db")
 

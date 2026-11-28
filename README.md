@@ -135,7 +135,8 @@ suspendem a execução com `needs_approval` ([ADR-003](docs/decisions/ADR-003-Se
 Ferramentas disponíveis:
 
 - `calendar_list` e `email_list`: leitura de agenda e metadados do inbox, desativada por padrão.
-  Fornecedor fake explícito ou Microsoft Graph com OAuth mínimo; consulte o
+  Fornecedor fake explícito, Microsoft Graph com OAuth mínimo ou
+  [Outlook MCP local](docs/runbooks/outlook-mcp.md); consulte o
   [runbook de integrações pessoais](docs/runbooks/personal-integrations.md).
 - `calendar_create` e `email_draft`: compromisso sem convidados ou rascunho sem envio,
   com aprovação persistente por ação e destino separado, desativado por padrão.
@@ -322,6 +323,12 @@ O [`.env.example`](.env.example) lista todas as variáveis, com os padrões e os
 
 Para preparar unidades de usuário no Linux, revisar a instalação com `--dry-run`
 e gravar um corpus local de voz, consulte [serviços contínuos](docs/runbooks/servicos-continuos.md).
+
+Para reproduzir a suíte completa do CI, instale também os extras opcionais:
+`uv sync --locked --all-packages --extra documents --extra outlook`. Preserve
+esses extras nos comandos de verificação abaixo, por exemplo
+`uv run --no-sync pytest` após o sync. O servidor Outlook externo não é necessário
+nos testes; eles usam um processo MCP simulado, sem conta nem rede.
 
 ```bash
 uv run pytest                  # testes

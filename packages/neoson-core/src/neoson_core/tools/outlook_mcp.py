@@ -1,0 +1,262 @@
+"""Outlook MCP: metadados e efeitos aprovados, sem expor o catálogo do servidor."""
+
+import json
+import re
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from neoson_core.engine.integrations import (
+    CalendarItem,
+    IntegrationError,
+    MailItem,
+    PersonalEffect,
+    ReadPage,
+)
+from neoson_core.tools.mcp_stdio import MCPConnection, MCPStdioClient
+from neoson_core.tools.microsoft_read import text, timestamp
+
+ALLOWED_TOOLS = frozenset(
+    {
+        "outlook_auth_status",
+        "outlook_whoami",
+        "outlook_list_inbox",
+        "outlook_list_events",
+        "outlook_find_event_by_key",
+        "outlook_get_event",
+        "outlook_create_event",
+        "outlook_create_draft",
+    }
+)
+
+
+def identifier(value: object) -> str:
+    result = text(value, 1024)
+    if not result:
+        raise IntegrationError("response")
+    return result
+
+
+def account_identifier(value: object) -> str:
+    account = identifier(value)
+    if re.fullmatch(r"[A-Za-z0-9_-]{1,256}", account) is None:
+        raise IntegrationError("account_binding")
+    return account
+
+
+def event_time(value: object) -> datetime:
+    raw = text(value, 160)
+    if " (" not in raw:
+        return timestamp(raw)
+    try:
+        moment, zone = raw.rsplit(" (", 1)
+        if not zone.endswith(")"):
+            raise ValueError
+        parsed = datetime.fromisoformat(moment.replace("Z", "+00:00"))
+        local = ZoneInfo(zone[:-1])
+        return parsed.replace(tzinfo=local) if parsed.tzinfo is None else parsed
+    except (ValueError, ZoneInfoNotFoundError):
+        raise IntegrationError("response") from None
+
+
+def rows(
+    body: dict[str, Any], key: str, limit: int
+) -> tuple[list[dict[str, Any]], bool]:
+    items, more = body.get(key), body.get("has_more", False)
+    if (
+        not isinstance(items, list)
+        or not all(isinstance(item, dict) for item in items)
+        or not isinstance(more, bool)
+    ):
+        raise IntegrationError("response")
+    return items[:limit], more or len(items) > limit
+
+
+class OutlookMCP:
+    def __init__(
+        self,
+        command: Sequence[str],
+        zone: ZoneInfo,
+        *,
+        account_id: str | None,
+        config_dir: Path | None = None,
+        version: str = "1.33.0",
+        write: bool = False,
+    ) -> None:
+        environment = {
+            "OUTLOOK_MCP_READ_ONLY": "false" if write else "true",
+            "OUTLOOK_MCP_TIMEZONE": "UTC",
+            "OUTLOOK_MCP_TOOLSETS": "mail,calendar,drafts",
+            "OUTLOOK_MCP_ALLOW_CATEGORIES": json.dumps(
+                ["calendar_write", "mail_drafts"]
+            ),
+            "OUTLOOK_MCP_ALLOW_UNENCRYPTED_TOKEN_CACHE": "false",
+        }
+        if config_dir is not None:
+            environment["OUTLOOK_MCP_CONFIG_DIR"] = str(config_dir.resolve())
+        self.client = MCPStdioClient(
+            command,
+            ALLOWED_TOOLS,
+            expected_name="outlook-mcp",
+            expected_version=version,
+            environment=environment,
+        )
+        self.zone, self.account_id, self.write = zone, account_id, write
+
+    async def diagnose(self) -> dict[str, object]:
+        async with self.client.session() as peer:
+            status = await peer.call("outlook_auth_status", {})
+            authenticated = status.get("authenticated") is True
+            account = None
+            if authenticated:
+                account = account_identifier(
+                    (await peer.call("outlook_whoami", {})).get("id")
+                )
+            return {
+                "authenticated": authenticated,
+                "account_id": account,
+                "version": self.client.version,
+            }
+
+    @asynccontextmanager
+    async def _operation(self) -> AsyncIterator[MCPConnection]:
+        if not self.account_id:
+            raise IntegrationError("account_binding")
+        async with self.client.session() as peer:
+            status = await peer.call("outlook_auth_status", {})
+            if status.get("authenticated") is not True:
+                raise IntegrationError("credentials")
+            if self.write and status.get("read_only") is not False:
+                raise IntegrationError("permissions")
+            account = await peer.call("outlook_whoami", {})
+            if account_identifier(account.get("id")) != self.account_id:
+                raise IntegrationError("account_binding")
+            yield peer
+
+    async def list_events(self, day: date, limit: int) -> ReadPage[CalendarItem]:
+        if not 1 <= limit <= 50:
+            raise IntegrationError("request")
+        start = datetime.combine(day, time(), self.zone)
+        end = datetime.combine(day + timedelta(days=1), time(), self.zone)
+        async with self._operation() as peer:
+            body = await peer.call(
+                "outlook_list_events",
+                {
+                    "after": start.isoformat(),
+                    "before": end.isoformat(),
+                    "count": limit,
+                    "calendar": "primary",
+                    "concise": True,
+                },
+            )
+        items, more = rows(body, "events", limit)
+        events = tuple(
+            CalendarItem(
+                identifier(row.get("id")),
+                text(row.get("subject", ""), 1024),
+                event_time(row.get("start")),
+                event_time(row.get("end")),
+            )
+            for row in items
+        )
+        if any(event.end < event.start for event in events):
+            raise IntegrationError("response")
+        return ReadPage(events, more)
+
+    async def list_mail(self, limit: int) -> ReadPage[MailItem]:
+        if not 1 <= limit <= 50:
+            raise IntegrationError("request")
+        async with self._operation() as peer:
+            body = await peer.call(
+                "outlook_list_inbox",
+                {"folder": "inbox", "count": limit, "concise": True},
+            )
+        items, more = rows(body, "messages", limit)
+        return ReadPage(
+            tuple(
+                MailItem(
+                    identifier(row.get("id")),
+                    text(row.get("subject", ""), 1024),
+                    text(row.get("from_email", ""), 320),
+                    timestamp(row.get("received")),
+                )
+                for row in items
+            ),
+            more,
+        )
+
+    def _approve(self, action_id: UUID) -> None:
+        if not self.write or not isinstance(action_id, UUID):
+            raise IntegrationError("approval")
+
+    async def create_event(
+        self, title: str, start: datetime, end: datetime, action_id: UUID
+    ) -> PersonalEffect:
+        self._approve(action_id)
+        async with self._operation() as peer:
+            found = await peer.call(
+                "outlook_find_event_by_key",
+                {"key": str(action_id), "calendar": "primary"},
+            )
+            matches, more = rows(found, "events", 2)
+            if more or len(matches) > 1:
+                raise IntegrationError("idempotency")
+            if matches:
+                event_id = identifier(matches[0].get("id"))
+                old = await peer.call("outlook_get_event", {"event_id": event_id})
+                if (
+                    old.get("key") != str(action_id)
+                    or old.get("subject") != title
+                    or event_time(old.get("start")) != start
+                    or event_time(old.get("end")) != end
+                    or old.get("attendees") != []
+                ):
+                    raise IntegrationError("idempotency")
+                return PersonalEffect(event_id)
+            created = await peer.call(
+                "outlook_create_event",
+                {
+                    "subject": title,
+                    "start": start.isoformat(),
+                    "end": end.isoformat(),
+                    "timezone": self.zone.key,
+                    "calendar": "primary",
+                    "key": str(action_id),
+                    "attendees": [],
+                    "is_online": False,
+                    "is_all_day": False,
+                },
+            )
+            if created.get("status") != "created":
+                raise IntegrationError("response")
+            return PersonalEffect(identifier(created.get("event_id")))
+
+    async def create_draft(
+        self, recipient: str, subject: str, body: str, action_id: UUID
+    ) -> PersonalEffect:
+        self._approve(action_id)
+        async with self._operation() as peer:
+            created = await peer.call(
+                "outlook_create_draft",
+                {
+                    "to": [recipient],
+                    "subject": subject,
+                    "body": body,
+                    "cc": [],
+                    "bcc": [],
+                    "reply_to": [],
+                    "is_html": False,
+                    "is_markdown": False,
+                },
+            )
+            if (
+                created.get("status") != "created"
+                or created.get("to") != [recipient]
+                or any(created.get(key) != [] for key in ("cc", "bcc", "reply_to"))
+            ):
+                raise IntegrationError("response")
+            return PersonalEffect(identifier(created.get("draft_id")))

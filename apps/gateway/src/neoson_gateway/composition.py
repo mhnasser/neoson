@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 from neoson_core.engine import (
@@ -62,6 +62,9 @@ from neoson_core.tools.personal_sandbox import (
 )
 from neoson_core.tools.personal_write import CalendarCreate, EmailDraft
 from neoson_core.tools.registry import Tool, ToolRegistry
+
+if TYPE_CHECKING:
+    from neoson_core.tools.outlook_mcp import OutlookMCP
 from neoson_core.tools.web_fetch import WebFetch, WebFetcher
 from neoson_gateway.queries import QueryConfig
 from neoson_gateway.routing_runtime import (
@@ -329,6 +332,7 @@ def build_tools(
         "disabled": "integração desativada",
         "fake": "sandbox local simulado, sem efeito na conta real",
         "microsoft": "conta Microsoft do consentimento local de escrita",
+        "outlook_mcp": "conta Microsoft vinculada no servidor Outlook MCP",
     }[settings.personal_write_provider]
     tools: list[Tool[Any]] = [
         CalendarList(calendar),
@@ -403,6 +407,9 @@ def personal_readers(
             raise ConfigError("Integrações fake não são permitidas em produção.")
         fake = FakePersonalReader.demo(clock)
         return fake, fake
+    if settings.personal_provider == "outlook_mcp":
+        mcp_reader = outlook_personal(settings)
+        return mcp_reader, mcp_reader
     reader = MicrosoftPersonalReader(
         microsoft_oauth(settings), ZoneInfo(settings.timezone)
     )
@@ -422,8 +429,40 @@ def personal_writers(
             raise ConfigError("Sandbox exige banco separado das conversas.")
         sandbox = SqlitePersonalSandbox(settings.personal_sandbox_db_path)
         return sandbox, sandbox
+    if settings.personal_write_provider == "outlook_mcp":
+        mcp_writer = outlook_personal(settings, write=True)
+        return mcp_writer, mcp_writer
     writer = MicrosoftPersonalWriter(microsoft_oauth(settings, write=True, bind=True))
     return writer, writer
+
+
+def outlook_personal(
+    settings: ServerSettings, *, write: bool = False, diagnostic: bool = False
+) -> "OutlookMCP":
+    if not settings.outlook_mcp_command or (
+        not diagnostic and not settings.outlook_mcp_account_id
+    ):
+        raise ConfigError(
+            "Configure NEOSON_OUTLOOK_MCP_COMMAND e NEOSON_OUTLOOK_MCP_ACCOUNT_ID; "
+            "use mcp-status após o login local."
+        )
+    try:
+        from neoson_core.tools.outlook_mcp import OutlookMCP
+    except ImportError:
+        raise ConfigError("Outlook MCP requer o extra opcional outlook.") from None
+    try:
+        return OutlookMCP(
+            settings.outlook_mcp_command,
+            ZoneInfo(settings.timezone),
+            account_id=settings.outlook_mcp_account_id,
+            config_dir=settings.outlook_mcp_config_dir,
+            version=settings.outlook_mcp_version,
+            write=write,
+        )
+    except ValueError:
+        raise ConfigError(
+            "Configuração Outlook MCP inválida; o comando exige caminho absoluto."
+        ) from None
 
 
 def api_token(settings: ServerSettings) -> str:

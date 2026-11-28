@@ -7,6 +7,10 @@ O acesso de rede é somente GET; os POSTs OAuth são exclusivos para autenticaç
 
 ## Selecionar fornecedor
 
+O provedor alternativo `outlook_mcp` usa servidor local separado e consentimento
+mais amplo; instalação, vinculação de conta e limites estão no
+[runbook Outlook MCP](outlook-mcp.md). Os passos Graph abaixo são do provedor `microsoft`.
+
 O padrão `NEOSON_PERSONAL_PROVIDER=disabled` devolve erro explícito ao consultar;
 não inventa agenda. Para demonstração local, configure `fake` fora de produção.
 Resultados fake têm `simulated:true` e conteúdo fictício. O modo `echo` do motor

@@ -7,6 +7,10 @@ etapas diferentes. O modo `echo` não chama ferramentas.
 
 ## Destino
 
+Também é possível selecionar `outlook_mcp`, com o mesmo fluxo de aprovação e sem
+envio; siga o [runbook Outlook MCP](outlook-mcp.md) para configurar o servidor local.
+As instruções de consentimento Graph abaixo são do provedor `microsoft`.
+
 O padrão é `NEOSON_PERSONAL_WRITE_PROVIDER=disabled`. Para teste local:
 
 ```dotenv

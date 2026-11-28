@@ -13,6 +13,8 @@ from neoson_core.tools.oauth_store import LocalTokenStore
 
 
 def write_binding(settings: ServerSettings) -> str:
+    if settings.personal_write_provider == "outlook_mcp":
+        return digest(outlook_binding(settings))
     if settings.personal_write_provider != "microsoft":
         return settings.personal_write_provider
     try:
@@ -21,6 +23,20 @@ def write_binding(settings: ServerSettings) -> str:
         return tokens.binding
     except (IntegrationError, ValueError, TypeError):
         return "unavailable"
+
+
+def outlook_binding(settings: ServerSettings) -> dict[str, object]:
+    return {
+        "command": settings.outlook_mcp_command,
+        "account": settings.outlook_mcp_account_id,
+        "config_dir": str(settings.outlook_mcp_config_dir.resolve())
+        if settings.outlook_mcp_config_dir
+        else None,
+        "version": settings.outlook_mcp_version,
+        "interface": "outlook-mcp-v1",
+        "timeout": 20,
+        "max_bytes": 1048576,
+    }
 
 
 def binding_for(settings: ServerSettings) -> ModelBinding:
@@ -53,6 +69,12 @@ def runtime_hash(settings: ServerSettings) -> str:
             if settings.personal_write_provider == "fake"
             else None,
             "runtime_version": "session-routing-v1",
+            **(
+                {"outlook_mcp": outlook_binding(settings)}
+                if "outlook_mcp"
+                in (settings.personal_provider, settings.personal_write_provider)
+                else {}
+            ),
             # Opcionais só entram ligados: o hash das instalações sem eles não muda.
             **(
                 {"memory_graph": "graph-search-v1"}

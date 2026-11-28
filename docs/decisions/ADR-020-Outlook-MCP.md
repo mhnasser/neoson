@@ -16,9 +16,10 @@ do workspace. O Robot não ganha dependências. Atualizações de servidor exige
 revisão e novo pin, não atualização automática.
 
 O transporte é stdio local, sem shell, com processo/contexto por operação e
-encerramento ao terminar, falhar ou cancelar. O prazo total é 20 segundos e o
-retorno aceito tem até 1 MiB. Validar identidade `outlook-mcp` e versão 1.33.0,
-autenticação e ID da conta esperada antes de consultar ou escrever. Configuração,
+encerramento ao terminar, falhar ou cancelar. O processamento tem prazo de 20
+segundos, seguido do encerramento limitado do subprocesso pelo SDK. O retorno
+aceito tem até 1 MiB após decodificação pelo SDK. Validar identidade `outlook-mcp`,
+versão 1.33.0, autenticação e ID da conta esperada antes de consultar ou escrever. Configuração,
 identidade, versão e permissões relevantes entram no hash do runtime.
 
 ## Escopos e autoridade
