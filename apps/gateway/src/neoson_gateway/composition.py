@@ -16,6 +16,7 @@ from neoson_core.engine import (
 )
 from neoson_core.engine.actions import ActionService, action_context
 from neoson_core.engine.circuit import CircuitBreakerProvider
+from neoson_core.engine.compute import ComputeQueue
 from neoson_core.engine.delegation import DelegationLimits
 from neoson_core.engine.integrations import (
     CalendarReader,
@@ -35,7 +36,9 @@ from neoson_core.infrastructure.actions import SqliteActionStore
 from neoson_core.infrastructure.config import ConfigError, ServerSettings
 from neoson_core.infrastructure.speech_usage import SqliteSpeechUsage
 from neoson_core.memory.curated import SqliteCuratedMemory
+from neoson_core.memory.document_jobs import DocumentExtractor
 from neoson_core.memory.document_search import SqliteDocumentSearch
+from neoson_core.memory.documents import DocumentLimits, DocumentStore
 from neoson_core.memory.graph_backend import graph_store
 from neoson_core.memory.search import SqliteHistorySearch
 from neoson_core.memory.session_store import SqliteConversationStore
@@ -173,6 +176,42 @@ def build_actions(settings: ServerSettings) -> ActionService | None:
         action_context(runtime_hash(settings), policy, tools),
         settings.run_timeout_seconds,
         SqliteSkillRegistry(settings.db_path),
+    )
+
+
+def build_compute(settings: ServerSettings) -> ComputeQueue | None:
+    if not settings.compute_enabled:
+        return None
+    if (
+        settings.compute_api_token is None
+        or not settings.compute_api_token.get_secret_value()
+    ):
+        raise ConfigError(
+            "NEOSON_COMPUTE_API_TOKEN é obrigatório com processamento remoto."
+        )
+    if settings.compute_api_token == settings.api_token:
+        raise ConfigError(
+            "NEOSON_COMPUTE_API_TOKEN deve ser diferente de NEOSON_API_TOKEN."
+        )
+    return DocumentExtractor(
+        DocumentStore(
+            settings.db_path,
+            settings.documents_path,
+            settings.vault_path,
+            DocumentLimits(
+                max_bytes=settings.document_max_bytes,
+                max_chars=settings.document_max_chars,
+                chunk_chars=settings.document_chunk_chars,
+                pdf_max_bytes=settings.document_pdf_max_bytes,
+                image_max_bytes=settings.document_image_max_bytes,
+                max_pages=settings.document_max_pages,
+                max_pixels=settings.document_max_pixels,
+                extract_timeout_seconds=settings.document_extract_timeout_seconds,
+                ocr_timeout_seconds=settings.document_ocr_timeout_seconds,
+                ocr_min_confidence=settings.document_ocr_min_confidence,
+                tesseract_command=tuple(settings.document_tesseract_command),
+            ),
+        )
     )
 
 

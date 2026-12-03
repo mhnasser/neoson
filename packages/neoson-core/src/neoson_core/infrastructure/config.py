@@ -71,6 +71,8 @@ class ServerSettings(BaseSettings):
     skills_path: Path = Path("skill_library")
     # Originais dos documentos ingeridos (privados, fora do vault e do backup SQLite).
     documents_path: Path = Path("data/documents")
+    compute_enabled: bool = False
+    compute_api_token: SecretStr | None = None
     document_max_bytes: int = Field(default=2_000_000, ge=1024, le=20_000_000)
     document_max_chars: int = Field(default=200_000, ge=100, le=2_000_000)
     document_chunk_chars: int = Field(default=3000, ge=200, le=20_000)

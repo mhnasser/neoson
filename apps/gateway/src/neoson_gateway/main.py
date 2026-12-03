@@ -6,6 +6,7 @@ from neoson_gateway.app import create_app
 from neoson_gateway.composition import (
     api_token,
     build_actions,
+    build_compute,
     build_engine,
     build_queries,
     build_voice,
@@ -19,6 +20,7 @@ def main() -> None:
         token = api_token(settings)
         engine = build_engine(settings)
         voice = build_voice(settings, engine)
+        compute = build_compute(settings)
     except ConfigError as error:
         raise SystemExit(str(error)) from None
 
@@ -38,6 +40,10 @@ def main() -> None:
             actions=build_actions(settings),
             voice=voice,
             queries=build_queries(settings),
+            compute=compute,
+            compute_api_token=settings.compute_api_token.get_secret_value()
+            if settings.compute_api_token is not None
+            else None,
             voice_replay=VoiceReplayGuard(
                 settings.db_path, settings.voice_request_window_seconds
             )

@@ -20,10 +20,12 @@ from neoson_contracts.api.v1.messages import (
 from neoson_contracts.api.v1.queries import ReadyResponse
 from neoson_core.engine import Engine, RunStatus, SessionNotFound, UserMessage
 from neoson_core.engine.actions import ActionConflict, ActionNotFound, ActionService
+from neoson_core.engine.compute import ComputeQueue
 from neoson_core.engine.voice import VoicePipeline
 from neoson_core.memory.queries import readiness
 from neoson_gateway import __version__
 from neoson_gateway.actions import HTTP_OWNER, actions_router
+from neoson_gateway.compute import compute_router
 from neoson_gateway.queries import QueryConfig, queries_router
 from neoson_gateway.voice import voice_router, warm_speech
 from neoson_gateway.voice_replay import VoiceReplayGuard
@@ -119,9 +121,17 @@ def create_app(
     voice: VoicePipeline | None = None,
     queries: QueryConfig | None = None,
     voice_replay: VoiceReplayGuard | None = None,
+    compute: ComputeQueue | None = None,
+    compute_api_token: str | None = None,
 ) -> FastAPI:
     if not api_token:
         raise ValueError("O gateway exige um token de API.")
+    if compute is not None and (
+        not compute_api_token or compute_api_token == api_token
+    ):
+        raise ValueError(
+            "Processamento exige token próprio, diferente do proprietário."
+        )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -134,6 +144,9 @@ def create_app(
     app = FastAPI(title="NeoSon Gateway", version=__version__, lifespan=lifespan)
     app.include_router(health)
     app.include_router(messages_router(engine, api_token))
+    if compute is not None and compute_api_token is not None:
+        app.include_router(compute_router(compute, require_token(compute_api_token)))
+
     if queries is not None:
         app.include_router(queries_router(queries, require_token(api_token)))
 

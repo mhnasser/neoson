@@ -1,0 +1,73 @@
+# Processamento de documentos no notebook
+
+O gateway oferece uma API opcional para um nó buscar PDFs e imagens já ingeridos
+na fila de extração. A reserva é compartilhada com `neoson-docs process`: somente
+um trabalho de extração fica em execução, local ou remoto. Não há uma segunda fila.
+Documentos pendentes continuam pendentes quando nenhum nó busca trabalhos.
+
+Esta API não participa da conversa por voz. Não altera STT, síntese ou reprodução,
+não espera o notebook e não executa OCR no gateway. Operações de arquivo/banco
+rodam em threads; não há middleware adicional no caminho da voz. Isso não comprova
+latência no equipamento real: antes de habilitar a integração, comparar a conversa
+com documentos em processamento conforme [ADR-022](../decisions/ADR-022-Pi-Core-Compute-Node.md).
+
+## Configuração
+
+`NEOSON_COMPUTE_ENABLED=false` é o padrão; as rotas não existem nesse modo.
+Para preparar uma instalação autorizada, configurar `NEOSON_COMPUTE_ENABLED=true`
+e `NEOSON_COMPUTE_API_TOKEN` com segredo próprio, diferente de `NEOSON_API_TOKEN`.
+Guardar somente em ambiente privado. O token do nó não autoriza mensagens,
+aprovações ou consultas pessoais; o token do proprietário não autentica esta API.
+Restringir o acesso à rede autorizada e proteger o transporte (rede confiável,
+túnel SSH ou TLS). Não enviar tokens em URLs, logs ou comandos publicados.
+
+A migração 24 acrescenta recibos à fila existente. Antes de atualizar a instalação
+real, parar escritores e criar/verificar backup conforme o
+[runbook de backup](backup-restauracao.md). Este documento não executa implantação.
+
+## Contrato v1
+
+Todas as rotas exigem `Authorization: Bearer` com o token do nó e usam `no-store`
+nas respostas com dados. Corpos JSON são lidos com limite antes de decodificar;
+argumentos extras são recusados. IDs de trabalho são hashes, nunca caminhos.
+
+| Operação | Requisição | Resposta |
+|---|---|---|
+| `POST /api/v1/compute/claim` | `{"capabilities":["pdf","image"]}` | Trabalho reservado ou 204 sem trabalho |
+| `POST /api/v1/compute/jobs/{job_id}/input` | `lease_id`, `source_sha256` | Bytes limitados da fonte reservada |
+| `POST /api/v1/compute/jobs/{job_id}/complete` | Identidade da reserva e `pages` ou `error` | 204 aceito; duplicata idêntica também retorna 204 |
+
+O trabalho informa `protocol_version`, `job_id`, `lease_id`, `source_sha256`,
+`expires_at`, `kind`, `size_bytes` e limites numéricos de páginas, caracteres,
+pixels e prazos. Não contém comandos de OCR, caminhos, credenciais de provedores
+ou nomes originais. O nó decide somente entre implementações locais conhecidas
+para `pdf` e `image`; capacidades de STT não são aceitas neste incremento.
+
+Cada página contém `page` sequencial desde 1, `route` (`text`, `empty`, `ocr`),
+`text`, `confidence` opcional de 0 a 100 e `warning` opcional
+`no_embedded_image`. A soma dos textos respeita o limite configurado no servidor;
+metadados desconhecidos e texto acima desse limite são recusados. O resultado é
+dado externo e segue a renderização protegida das notas de documentos.
+
+Falhas usam códigos fixos do contrato, sem traceback ou texto do documento.
+`timeout` permite nova tentativa após 60 s, até três reservas; outras falhas são
+terminais e podem ser reagendadas pelo comando local de retry. A reserva dura o
+prazo de extração mais 30 s. Após expirar, o segredo muda; o anterior não pode ler
+a fonte nem concluir outra tentativa. Só hashes dos segredos são persistidos.
+
+Token/hash errado, fonte alterada/indisponível/esquecida ou reserva antiga retorna
+409, sem efeitos. Resultado inválido retorna 422; corpo grande, 413; autenticação
+ausente/incorreta, 401. A confirmação repetida tem recibo durável; conteúdo diferente
+para a mesma conclusão é recusado. Esquecer a fonte também invalida o recibo.
+
+## Reversão e validação
+
+Desativar `NEOSON_COMPUTE_ENABLED` remove a API; o processamento local pode retomar
+após expirar a reserva remota. Não reiniciar ou reenviar a conversa por esse motivo.
+Manter o código compatível com a migração aplicada; restauração de banco exige
+procedimento de manutenção e backup compatível.
+
+Testes sintéticos cobrem reservas concorrentes, expiração, autenticação, limites,
+idempotência, fonte esquecida e uma consulta de voz concluída enquanto a fila está
+parada artificialmente. Medições reais de voz, instalação do worker no notebook e
+observação de uma semana permanecem etapas operacionais posteriores.

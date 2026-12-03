@@ -6,16 +6,20 @@ import importlib.util
 import json
 import math
 import os
+import secrets
 import signal
+import sqlite3
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from neoson_core.engine.compute import ComputeConflict, ComputeLease, DocumentKind
 from neoson_core.infrastructure.db import transaction
 from neoson_core.memory.documents import (
     NOTES_DIR,
@@ -179,20 +183,28 @@ def parse(
     data: bytes, limits: DocumentLimits, *, kind: str = "pdf"
 ) -> list[dict[str, Any]]:
     result = _run_parser(data, limits, kind=kind)
+    return validate_pages(result.get("pages"), limits)
+
+
+def validate_pages(pages: object, limits: DocumentLimits) -> list[dict[str, Any]]:
     try:
-        pages = result["pages"]
         if not isinstance(pages, list) or not 1 <= len(pages) <= limits.max_pages:
             raise ValueError
         chars = 0
         for number, page in enumerate(pages, 1):
             if (
-                page["page"] != number
+                not isinstance(page, dict)
+                or set(page) - {"page", "route", "text", "confidence", "warning"}
+                or type(page["page"]) is not int
+                or page["page"] != number
                 or page["route"] not in {"text", "empty", "ocr"}
                 or not isinstance(page["text"], str)
             ):
                 raise ValueError
             page["text"] = normalize(page["text"])
             confidence = page.get("confidence")
+            page["confidence"] = confidence
+            page["warning"] = page.get("warning")
             if confidence is not None and (
                 not isinstance(confidence, (int, float))
                 or not math.isfinite(confidence)
@@ -229,10 +241,16 @@ class DocumentExtractor:
                 )
         return bool(changed)
 
-    def process_once(self) -> bool:
+    def claim(
+        self, kinds: Sequence[DocumentKind] = ("pdf", "image")
+    ) -> ComputeLease | None:
         store = self.store
         now = store._clock().astimezone(UTC)
-        token = str(uuid4())
+        extensions = tuple("pdf" if kind == "pdf" else "png" for kind in kinds)
+        if not extensions or any(kind not in ("pdf", "image") for kind in kinds):
+            raise ValueError("Capacidade inválida.")
+        token = secrets.token_urlsafe(32)
+        expires = now + timedelta(seconds=store.limits.extract_timeout_seconds + 30)
         with store._connection() as c, transaction(c):
             c.execute(
                 "UPDATE document_extraction_jobs SET status='failed', "
@@ -249,84 +267,189 @@ class DocumentExtractor:
                 "lease_until > ?",
                 (now.isoformat(),),
             ).fetchone():
-                return False
+                return None
             job = c.execute(
                 "SELECT j.*, d.extension, d.size_bytes, d.title, d.note_path, "
                 "d.original_name, d.ingested_at, d.stored_sha256 "
                 "FROM document_extraction_jobs j "
                 "JOIN documents d ON d.id=j.document_id WHERE d.status='active' AND"
-                " ((j.status='pending' AND (j.retry_at IS NULL OR j.retry_at <= ?))"
+                f" d.extension IN ({','.join('?' for _ in extensions)}) AND "
+                "((j.status='pending' AND (j.retry_at IS NULL OR j.retry_at <= ?))"
                 " OR (j.status='leased' AND j.lease_until <= ?)) ORDER BY "
                 "j.created_at, j.document_id LIMIT 1",
-                (now.isoformat(), now.isoformat()),
+                (*extensions, now.isoformat(), now.isoformat()),
             ).fetchone()
             if job is None:
-                return False
+                return None
             c.execute(
                 "UPDATE document_extraction_jobs SET status='leased', "
-                "attempts=attempts+1, lease_id=?, lease_until=? WHERE document_id=?",
+                "attempts=attempts+1, lease_id=?, lease_until=?, "
+                "completed_lease_hash=NULL, "
+                "completed_result_hash=NULL WHERE document_id=?",
                 (
-                    token,
-                    (
-                        now
-                        + timedelta(seconds=store.limits.extract_timeout_seconds + 30)
-                    ).isoformat(),
+                    _lease_hash(token),
+                    expires.isoformat(),
                     job["document_id"],
                 ),
             )
-        document_id = job["document_id"]
-        pages: list[dict[str, Any]] = []
-        error: str | None = None
+        return ComputeLease(
+            job["document_id"],
+            token,
+            job["stored_sha256"] or job["document_id"],
+            expires,
+            "pdf" if job["extension"] == "pdf" else "image",
+            job["size_bytes"],
+            {
+                "max_pages": store.limits.max_pages,
+                "max_chars": store.limits.max_chars,
+                "max_pixels": store.limits.max_pixels,
+                "extract_timeout_seconds": store.limits.extract_timeout_seconds,
+                "ocr_timeout_seconds": store.limits.ocr_timeout_seconds,
+                "ocr_min_confidence": store.limits.ocr_min_confidence,
+            },
+        )
+
+    @property
+    def max_result_bytes(self) -> int:
+        return self.store.limits.max_chars * 12 + 100_000
+
+    def _owned(
+        self, c: sqlite3.Connection, job_id: str, lease_id: str, source_sha256: str
+    ) -> sqlite3.Row | None:
+        row: sqlite3.Row | None = c.execute(
+            "SELECT j.*, d.extension, d.size_bytes, d.title, d.note_path, "
+            "d.original_name, d.ingested_at FROM document_extraction_jobs j "
+            "JOIN documents d ON d.id=j.document_id WHERE j.document_id=? "
+            "AND j.lease_id=? AND j.status='leased' AND j.lease_until > ? "
+            "AND d.status='active' AND COALESCE(d.stored_sha256,d.id)=?",
+            (
+                job_id,
+                _lease_hash(lease_id),
+                self.store._clock().astimezone(UTC).isoformat(),
+                source_sha256,
+            ),
+        ).fetchone()
+        return row
+
+    def read_input(self, job_id: str, lease_id: str, source_sha256: str) -> bytes:
+        with self.store._connection() as c:
+            job = self._owned(c, job_id, lease_id, source_sha256)
+        if job is None:
+            raise ComputeConflict("reservation_unavailable")
         try:
-            with (store._store / f"{document_id}.{job['extension']}").open(
-                "rb"
-            ) as source:
-                data = source.read(
-                    max(store.limits.pdf_max_bytes, store.limits.image_max_bytes) + 1
+            with (self.store._store / f"{job_id}.{job['extension']}").open("rb") as src:
+                data = src.read(
+                    max(
+                        self.store.limits.pdf_max_bytes,
+                        self.store.limits.image_max_bytes,
+                    )
+                    + 1
                 )
-            if len(data) != job["size_bytes"] or hashlib.sha256(data).hexdigest() != (
-                job["stored_sha256"] or document_id
-            ):
-                raise DocumentRejected("source_changed")
+        except OSError:
+            raise ComputeConflict("source_unavailable") from None
+        if (
+            len(data) != job["size_bytes"]
+            or hashlib.sha256(data).hexdigest() != source_sha256
+        ):
+            raise ComputeConflict("source_changed")
+        with self.store._connection() as c:
+            if self._owned(c, job_id, lease_id, source_sha256) is None:
+                raise ComputeConflict("reservation_unavailable")
+        return data
+
+    def process_once(self) -> bool:
+        lease = self.claim()
+        if lease is None:
+            return False
+        pages: list[dict[str, Any]] = []
+        error = None
+        try:
+            data = self.read_input(lease.job_id, lease.lease_id, lease.source_sha256)
             pages = (
-                parse(data, store.limits)
-                if job["extension"] == "pdf"
-                else parse(data, store.limits, kind="image")
+                parse(data, self.store.limits)
+                if lease.kind == "pdf"
+                else parse(data, self.store.limits, kind="image")
             )
-        except DocumentRejected as rejected:
+        except (DocumentRejected, ComputeConflict) as rejected:
             error = (
                 str(rejected)
-                if str(rejected)
-                in {
-                    "dependency",
-                    "encrypted",
-                    "page_limit",
-                    "character_limit",
-                    "timeout",
-                    "invalid",
-                    "invalid_output",
-                    "parser_failure",
-                    "source_changed",
-                    "ocr_dependency",
-                    "ocr_failure",
-                    "pixels",
-                    "image_limit",
-                    "image_type",
-                    "image_frames",
-                }
+                if str(rejected) in EXTRACTION_ERRORS
                 else "parser_failure"
             )
-        except OSError:
-            error = "source_unavailable"
-        with store._connection() as c, transaction(c):
-            owned = c.execute(
-                "SELECT j.attempts FROM document_extraction_jobs j JOIN documents d"
-                " ON d.id=j.document_id WHERE j.document_id=? AND j.lease_id=? AND "
-                "j.status='leased' AND j.lease_until > ? AND d.status='active'",
-                (document_id, token, store._clock().astimezone(UTC).isoformat()),
+        try:
+            self.complete(
+                lease.job_id, lease.lease_id, lease.source_sha256, pages, error
+            )
+        except ComputeConflict:
+            pass  # Outra reserva ou esquecimento venceu; resultado local é descartado.
+        return True
+
+    def _receipt(
+        self,
+        c: sqlite3.Connection,
+        job_id: str,
+        lease_id: str,
+        source_sha256: str,
+        digest: str,
+    ) -> bool:
+        return (
+            c.execute(
+                "SELECT 1 FROM document_extraction_jobs j JOIN documents d "
+                "ON d.id=j.document_id WHERE j.document_id=? "
+                "AND j.completed_lease_hash=? AND j.completed_result_hash=? "
+                "AND d.status='active' AND COALESCE(d.stored_sha256,d.id)=?",
+                (job_id, _lease_hash(lease_id), digest, source_sha256),
             ).fetchone()
+            is not None
+        )
+
+    def complete(
+        self,
+        job_id: str,
+        lease_id: str,
+        source_sha256: str,
+        pages: Sequence[Mapping[str, object]],
+        error: str | None = None,
+    ) -> None:
+        if error is not None and (error not in EXTRACTION_ERRORS or pages):
+            raise DocumentRejected("invalid_output")
+        output = (
+            []
+            if error
+            else validate_pages([dict(page) for page in pages], self.store.limits)
+        )
+        digest = hashlib.sha256(
+            json.dumps(
+                {"pages": output, "error": error}, sort_keys=True, ensure_ascii=True
+            ).encode()
+        ).hexdigest()
+        store = self.store
+        document_id, token = job_id, lease_id
+        now = store._clock().astimezone(UTC)
+        with store._connection() as c:
+            if self._receipt(c, job_id, lease_id, source_sha256, digest):
+                return
+        if error is None:
+            try:
+                self.read_input(job_id, lease_id, source_sha256)
+            except ComputeConflict:
+                with store._connection() as c:
+                    if self._receipt(c, job_id, lease_id, source_sha256, digest):
+                        return
+                raise
+        pages = output
+        with store._connection() as c, transaction(c):
+            owned = self._owned(c, job_id, lease_id, source_sha256)
             if owned is None:
-                return True
+                if self._receipt(c, job_id, lease_id, source_sha256, digest):
+                    return
+                raise ComputeConflict("reservation_unavailable")
+            job = owned
+            c.execute(
+                "UPDATE document_extraction_jobs SET completed_lease_hash=?, "
+                "completed_result_hash=? WHERE document_id=?",
+                (_lease_hash(token), digest, document_id),
+            )
             if error:
                 retry = error == "timeout" and owned["attempts"] < 3
                 c.execute(
@@ -345,7 +468,7 @@ class DocumentExtractor:
                     "UPDATE documents SET extraction_state=? WHERE id=?",
                     ("pending" if retry else "failed", document_id),
                 )
-                return True
+                return
             quality = {
                 "pages": len(pages),
                 "text_pages": sum(p["route"] == "text" for p in pages),
@@ -442,4 +565,28 @@ class DocumentExtractor:
                 "lease_id=NULL, last_error=NULL WHERE document_id=?",
                 (document_id,),
             )
-        return True
+        return
+
+
+def _lease_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+EXTRACTION_ERRORS = {
+    "dependency",
+    "encrypted",
+    "page_limit",
+    "character_limit",
+    "timeout",
+    "invalid",
+    "invalid_output",
+    "parser_failure",
+    "source_changed",
+    "source_unavailable",
+    "ocr_dependency",
+    "ocr_failure",
+    "pixels",
+    "image_limit",
+    "image_type",
+    "image_frames",
+}
