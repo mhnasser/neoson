@@ -1,5 +1,5 @@
 """Rosto que acorda com "Ei NeoSon" e, depois de cada resposta, segue escutando por
-2 s sem a wake word; somente health é repetido, nunca um pedido.
+~3 s sem a wake word; somente health é repetido, nunca um pedido.
 
 O rosto não mostra texto: o estado (escutando, pensando, falando) vai para o
 display do peito e muda a expressão dos olhos, assim como o emoji da frase falada.
@@ -326,7 +326,9 @@ class ContinuousRobot:
         def turn() -> None:
             try:
                 outcome = self.controller.interact(True, self.stop.is_set)
-                self.answered = outcome.feedback is Feedback.NONE
+                self.answered = outcome.feedback is Feedback.NONE and not (
+                    outcome.response is not None and outcome.response.end_conversation
+                )
                 if outcome.state == RobotState.OFFLINE:
                     self.online.clear()
                 elif (

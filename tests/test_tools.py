@@ -1,6 +1,7 @@
 import asyncio
 from datetime import UTC, date, datetime, time, timedelta
 from typing import ClassVar
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -23,10 +24,11 @@ from neoson_core.engine import (
     Verdict,
 )
 from neoson_core.engine.loop import TOOL_DENIED
-from neoson_core.engine.tools import fingerprint
+from neoson_core.engine.tools import ApprovalMode, fingerprint
 from neoson_core.providers.fake import ScriptedProvider, call_tool, reply
 from neoson_core.routing.rules import RulesRouter
 from neoson_core.tools.calendar_fake import CalendarEvent, FakeCalendar
+from neoson_core.tools.conversation import EndConversation
 from neoson_core.tools.registry import TOOL_FAILED, Tool, ToolOutput, ToolRegistry
 
 DAY = date(2026, 10, 21)
@@ -82,6 +84,68 @@ def calendar_call(day: object = "2026-10-21", call_id: str = "c1") -> ToolCall:
 
 
 # --- Policy Engine ---
+
+
+def test_end_conversation_is_per_turn_and_only_advertised_in_voice() -> None:
+    provider = ScriptedProvider(
+        [call_tool("end_conversation"), reply("Até mais!"), reply("Olá!")]
+    )
+    agent = AgentLoop(
+        provider,
+        RulesRouter("balanced"),
+        Budget(3, 5),
+        tools=ToolRegistry([EndConversation()]),
+    )
+    first = asyncio.run(agent.run(UserMessage("Tchau!", channel="voice")))
+    second = asyncio.run(agent.run(UserMessage("Olá!", session_id=first.session_id)))
+    assert first.end_conversation and first.status is RunStatus.COMPLETED
+    assert not second.end_conversation and first.session_id == second.session_id
+    assert "end_conversation" in {s.name for s in provider.requests[0].tools}
+    assert "end_conversation" not in {s.name for s in provider.requests[-1].tools}
+
+
+@pytest.mark.parametrize(
+    "channel,arguments,mode,status",
+    [
+        ("http", {}, "required_for_sensitive", RunStatus.COMPLETED),
+        ("voice", {"unexpected": True}, "required_for_sensitive", RunStatus.COMPLETED),
+        ("voice", {}, "always", RunStatus.NEEDS_APPROVAL),
+    ],
+)
+def test_end_conversation_rejected_or_pending_does_not_close_listening(
+    channel: str,
+    arguments: dict[str, object],
+    mode: ApprovalMode,
+    status: RunStatus,
+) -> None:
+    provider = ScriptedProvider(
+        [call_tool("end_conversation", arguments), reply("Ok.")]
+    )
+    agent = AgentLoop(
+        provider,
+        RulesRouter("balanced"),
+        Budget(3, 5),
+        tools=ToolRegistry([EndConversation()]),
+        policy=PolicyEngine(mode),
+    )
+    result = asyncio.run(agent.run(UserMessage("Tchau!", channel=channel)))
+    assert not result.end_conversation and result.status is status
+
+
+def test_failed_end_conversation_does_not_close_listening(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(EndConversation, "run", AsyncMock(side_effect=RuntimeError))
+    provider = ScriptedProvider([call_tool("end_conversation"), reply("Não consegui.")])
+    agent = AgentLoop(
+        provider,
+        RulesRouter("balanced"),
+        Budget(3, 5),
+        tools=ToolRegistry([EndConversation()]),
+    )
+    result = asyncio.run(agent.run(UserMessage("Tchau!", channel="voice")))
+    assert not result.end_conversation
+    assert provider.requests[-1].messages[-1].content == TOOL_FAILED
 
 
 def test_policy_follows_the_risk_level() -> None:

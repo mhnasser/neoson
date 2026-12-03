@@ -107,6 +107,7 @@ def _response(value: VoiceResult, pipeline: VoicePipeline) -> VoiceResponse:
         session_id=result.session_id,
         text=result.text,
         status=statuses[result.status],
+        end_conversation=result.end_conversation,
         audio_base64=None
         if value.audio is None
         else base64.b64encode(value.audio.wav).decode("ascii"),

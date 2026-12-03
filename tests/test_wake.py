@@ -73,14 +73,15 @@ def test_long_wait_keeps_only_the_start_of_speech() -> None:
     assert (len(audio) - 44) // FRAME_BYTES == PRE_ROLL_FRAMES + 7 + END_SILENCE_FRAMES
 
 
-def test_follow_up_window_closes_after_2_seconds_of_silence() -> None:
+def test_follow_up_window_closes_after_3_seconds_of_silence() -> None:
     speech = [tone(900)] * 10 + [tone(100)] * 30
-    # Fala que começa em 1,76 s (vira fala aos 2 s, com 3 trechos) entra na conversa.
-    spoken = request([tone(100)] * 22 + speech)
+    assert FOLLOW_UP_FRAMES * FRAME / 16000 == pytest.approx(3.04)
+    # Fala que começa em 2,8 s (vira fala aos 3,04 s) entra na conversa.
+    spoken = request([tone(100)] * (FOLLOW_UP_FRAMES - 3) + speech)
     spoken.patience = FOLLOW_UP_FRAMES
     check_audio(spoken.record(lambda: False))
-    # Depois de 2 s de silêncio, só com a wake word de novo.
-    spoken = request([tone(100)] * 25 + speech)
+    # Depois de ~3 s de silêncio, só com a wake word de novo.
+    spoken = request([tone(100)] * FOLLOW_UP_FRAMES + speech)
     spoken.patience = FOLLOW_UP_FRAMES
     with pytest.raises(Cancelled):
         spoken.record(lambda: False)

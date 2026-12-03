@@ -36,6 +36,7 @@ class RunResult:
     usage: Usage = field(default_factory=Usage)
     model: str | None = None
     session_id: UUID | None = None
+    end_conversation: bool = False
 
 
 class Engine(Protocol):

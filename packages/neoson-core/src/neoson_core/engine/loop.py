@@ -52,6 +52,7 @@ from neoson_core.engine.skill_context import (
 )
 from neoson_core.engine.skills import SkillIntegrityError, SkillRef, SkillRegistry
 from neoson_core.engine.tools import (
+    END_CONVERSATION,
     PolicyEngine,
     RiskLevel,
     ToolCatalog,
@@ -78,7 +79,11 @@ VOICE_NOTE = (
     "frases curtas e naturais, sem markdown, listas ou links. Emojis não são falados: "
     "um emoji numa frase muda a expressão dos seus olhos enquanto você a fala "
     "(😊 feliz, 😮 surpreso, 😢 triste, 🥰 carinho, 🤔 pensando). Quando a resposta "
-    "tiver uma emoção clara, use o emoji dela, no máximo um por frase."
+    "tiver uma emoção clara, use o emoji dela, no máximo um por frase. Ao ouvir "
+    "uma despedida ou pedido para encerrar/parar de escutar, use end_conversation "
+    "e responda com uma despedida breve, sem perguntas. Não encerre por saudação "
+    "inicial (como boa noite), agradecimento isolado, negação, citação ou menção "
+    "a uma despedida; considere a intenção do pedido atual."
 )
 CHANNEL_NOTES = {"voice": VOICE_NOTE}
 TOOL_UNAVAILABLE = "Ferramenta indisponível no momento."
@@ -169,6 +174,7 @@ class AgentLoop:
         run = _Run(context, self._on_state, self._skills, self._delegation_limits)
         run.on_activity = message.on_activity
         run.on_text = message.on_text
+        run.channel = message.channel
         user = Message(role=Role.USER, content=message.text)
         try:
             text, model = await self._execute(run, message, history, user)
@@ -295,7 +301,11 @@ class AgentLoop:
                     model_profile=route.primary_model_profile,
                     messages=tuple(messages),
                     tools=run.skills.specs(
-                        (self._tools.specs() if self._tools else ())
+                        tuple(
+                            spec
+                            for spec in (self._tools.specs() if self._tools else ())
+                            if spec.name != END_CONVERSATION or run.channel == "voice"
+                        )
                         + ((DELEGATE_SPEC,) if run.delegation is not None else ())
                     ),
                     on_text=run.on_text,
@@ -366,6 +376,9 @@ class AgentLoop:
         """Valida e consulta a política de todos os pedidos antes de executar algum."""
         decisions: list[tuple[ToolCall, Verdict | None, str | None]] = []
         for call in calls:
+            if call.name == END_CONVERSATION and run.channel != "voice":
+                decisions.append((call, None, TOOL_UNAVAILABLE))
+                continue
             skill = run.skills.active
             if skill is not None and call.name not in skill.allowed_tools:
                 decisions.append((call, None, SKILL_TOOL_DENIED))
@@ -423,6 +436,11 @@ class AgentLoop:
                     run.on_activity("thinking")
                 if result.status is ToolResultStatus.REQUIRES_APPROVAL:
                     raise _Suspend([call.name])
+                if (
+                    call.name == END_CONVERSATION
+                    and result.status is ToolResultStatus.OK
+                ):
+                    run.end_conversation = True
                 text = result.summary
             replies.append(_tool_message(call, text))
         return replies
@@ -488,6 +506,8 @@ class _Run:
         self.pending_actions: list[PendingAction] = []
         self.on_activity: ActivityObserver | None = None
         self.on_text: TextObserver | None = None
+        self.channel = ""
+        self.end_conversation = False
         self._on_state = on_state
         self._notify()
 
@@ -503,6 +523,7 @@ class _Run:
             usage=self.usage,
             model=self.model,
             session_id=self.context.session_id,
+            end_conversation=self.end_conversation,
         )
 
     def check_limits(self) -> None:

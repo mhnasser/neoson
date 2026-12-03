@@ -11,6 +11,8 @@ from uuid import UUID, uuid4
 from neoson_core.engine.llm import ToolSpec
 from neoson_core.engine.messages import ToolCall, ToolResult
 
+END_CONVERSATION = "end_conversation"
+
 
 class RiskLevel(StrEnum):
     READ = "read"

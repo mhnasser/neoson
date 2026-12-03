@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
 from neoson_contracts.api.v1.voice import VoiceResponse
+from neoson_contracts.events.v1.robot import VOICE_EVENT, VoiceCompleted
 from neoson_core.engine import (
     AgentLoop,
     Budget,
@@ -38,8 +39,9 @@ from neoson_core.infrastructure.actions import SqliteActionStore
 from neoson_core.infrastructure.config import ConfigError, ServerSettings
 from neoson_core.infrastructure.db import connect
 from neoson_core.memory.session_store import SqliteConversationStore
-from neoson_core.providers.fake import ScriptedProvider, call_tool
+from neoson_core.providers.fake import ScriptedProvider, call_tool, reply
 from neoson_core.routing.rules import RulesRouter
+from neoson_core.tools.conversation import EndConversation
 from neoson_core.tools.registry import Tool, ToolOutput, ToolRegistry
 from neoson_gateway.app import create_app
 from neoson_gateway.composition import build_voice
@@ -112,6 +114,42 @@ def client(pipeline: VoicePipeline) -> TestClient:
 
 async def audio() -> bytes:
     return WAV
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("tts_failed", [False, True])
+def test_farewell_tool_reaches_voice_result_even_if_synthesis_fails(
+    stream: bool,
+    tts_failed: bool,
+) -> None:
+    provider = ScriptedProvider([call_tool("end_conversation"), reply("Até mais!")])
+    engine = AgentLoop(
+        provider,
+        RulesRouter("balanced"),
+        Budget(3, 5),
+        tools=ToolRegistry([EndConversation()]),
+    )
+    speech = Speech()
+    speech.text = "Por hoje é só, até mais!"
+    speech.fault = "tts" if tts_failed else None
+    pipeline = VoicePipeline(engine, speech, speech)
+    with client(pipeline) as http:
+        response = http.post(
+            "/api/v1/voice/stream" if stream else "/api/v1/voice",
+            content=WAV,
+            headers={"X-Neoson-Speech": "stream"} if stream else {},
+        )
+    assert response.status_code == 200
+    if stream:
+        event = VOICE_EVENT.validate_json(response.content.splitlines()[-1])
+        assert isinstance(event, VoiceCompleted)
+        value = event.result
+    else:
+        value = VoiceResponse.model_validate(response.json())
+    assert value.end_conversation and value.text == "Até mais!"
+    assert value.audio_status == (
+        "synthesis_failed" if tts_failed else "streamed" if stream else "ready"
+    )
 
 
 @pytest.mark.parametrize(("provider", "calls"), [("piper", ["Oi."]), ("openai", [])])

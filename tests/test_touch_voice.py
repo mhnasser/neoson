@@ -1,3 +1,4 @@
+import base64
 import sys
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
@@ -11,10 +12,11 @@ import httpx2
 import pytest
 
 from neoson_contracts.api.v1.actions import ActionResponse
-from neoson_contracts.events.v1.robot import RobotState, VoiceEvent
+from neoson_contracts.api.v1.voice import VoiceResponse
+from neoson_contracts.events.v1.robot import RobotState, VoiceCompleted, VoiceEvent
 from neoson_robot import face
 from neoson_robot.client import GatewayError
-from neoson_robot.fake_devices import FakeCapture, FakePlayback
+from neoson_robot.fake_devices import FakeCapture, FakePlayback, silent_wav
 from neoson_robot.touch_voice import (
     FETCH_FAILED,
     TOO_LONG,
@@ -154,6 +156,42 @@ def test_after_an_answer_it_keeps_listening_without_the_wake_word() -> None:
     for feedback in (Feedback.ERROR, Feedback.APPROVAL):
         turns.feedback = [feedback]
         assert wake.step() and not turns.feedback and not robot.answered
+
+
+@pytest.mark.parametrize("tts_failed", [False, True])
+def test_farewell_returns_to_wake_word_and_a_new_call_can_start_again(
+    tts_failed: bool,
+) -> None:
+    response = VoiceResponse(
+        run_id=uuid4(),
+        session_id=uuid4(),
+        text="Até mais!",
+        status="completed",
+        end_conversation=True,
+        audio_status="synthesis_failed" if tts_failed else "ready",
+        audio_base64=None if tts_failed else base64.b64encode(silent_wav()).decode(),
+    )
+
+    class Gateway:
+        def events(self, *args: Any) -> Iterator[VoiceEvent]:
+            yield VoiceCompleted(result=response)
+
+    capture, playback, display = FakeCapture(), FakePlayback(), StatusDisplay()
+    controller = VoiceController(capture, playback, display, Gateway())
+    robot = ContinuousRobot(controller, display, lambda: True, start=lambda w: w())
+    robot.check()
+    wake, mic, detector = listener(robot)
+    assert wake.step()
+    assert capture.calls == 1 and playback.calls == (0 if tts_failed else 1)
+    assert not robot.answered and robot.available() and not robot.stop.is_set()
+    assert wake.request.patience == NO_SPEECH_FRAMES
+    assert mic.cleared == detector.resets == 1
+    assert controller.session_id == response.session_id
+    # O próximo chamado mantém o histórico e pode abrir uma nova janela.
+    response.end_conversation = False
+    response.audio_status = "ready"
+    response.audio_base64 = base64.b64encode(silent_wav()).decode()
+    assert robot.activate() and robot.answered and capture.calls == 2
 
 
 def test_offline_or_stopped_robot_never_wakes() -> None:

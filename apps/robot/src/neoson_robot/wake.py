@@ -36,7 +36,7 @@ FLOOR_FRAMES = 62  # ~5 s de ruído de fundo
 MIN_SPEECH_FRAMES = 3  # 240 ms: menos que isso é estalo, não pedido
 END_SILENCE_FRAMES = 8  # ~0,64 s de silêncio encerra o pedido
 NO_SPEECH_FRAMES = 50  # ~4 s sem fala depois da wake word: volta ao repouso
-FOLLOW_UP_FRAMES = 25  # 2 s: depois de uma resposta, escuta sem a wake word
+FOLLOW_UP_FRAMES = 38  # ~3 s: depois de uma resposta, escuta sem a wake word
 PRE_ROLL_FRAMES = 6  # ~0,5 s antes do começo da fala vão junto no pedido
 MAX_REQUEST_SECONDS = 15.0
 

@@ -48,6 +48,7 @@ from neoson_core.providers.whisper_speech import WhisperError, WhisperSpeech
 from neoson_core.routing.policy_registry import PolicyRegistry
 from neoson_core.routing.session_router import SessionRouter
 from neoson_core.skills.registry import SqliteSkillRegistry
+from neoson_core.tools.conversation import EndConversation
 from neoson_core.tools.memory_facts import MemoryForget, MemorySave
 from neoson_core.tools.memory_search import MemorySearch
 from neoson_core.tools.microsoft_oauth import MicrosoftOAuth
@@ -76,6 +77,7 @@ from neoson_gateway.routing_runtime import (
 
 # Ferramentas que o gateway registra; as skills só podem declarar estas.
 TOOL_NAMES = (
+    EndConversation.name,
     CalendarList.name,
     EmailList.name,
     CalendarCreate.name,
@@ -335,6 +337,7 @@ def build_tools(
         "outlook_mcp": "conta Microsoft vinculada no servidor Outlook MCP",
     }[settings.personal_write_provider]
     tools: list[Tool[Any]] = [
+        EndConversation(),
         CalendarList(calendar),
         EmailList(email),
         CalendarCreate(calendar_writer, destination),

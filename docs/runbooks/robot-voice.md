@@ -44,10 +44,17 @@ O pedido termina com cerca de 0,64 s de silêncio (no máximo `--seconds`, padr�
 até 15 s); se cortar quem pausa no meio da frase, subir `END_SILENCE_FRAMES` em
 `wake.py` para 10 (0,8 s). Sem fala em ~4 s depois da wake word, o robô volta ao
 repouso sem enviar nada.
-Depois de cada resposta falada, o robô continua escutando por 2 s sem a wake word
+Depois de cada resposta falada, o robô continua escutando por cerca de 3 s sem a wake word
 (rosto "escutando" e `Escutando...` no peito): é só continuar a conversa. Se ninguém
-começar a falar nesses 2 s, volta a precisar de "Ei NeoSon". Ruído que a transcrição
+começar a falar nesses 3 s, volta a precisar de "Ei NeoSon". Ruído que a transcrição
 não entende volta ao repouso sem aviso de erro.
+Quando você se despede ("tchau", "até mais", "por hoje é só") ou pede para parar de
+escutar, o modelo usa a ferramenta `end_conversation`. O robô responde e volta ao
+repouso sem abrir outra janela. Para conversar de novo, diga "Ei NeoSon". O detector
+local da wake word continua ativo; o histórico é preservado. Um agradecimento
+isolado ou uma frase que apenas menciona uma despedida não deve encerrar a conversa.
+O gateway envia `end_conversation` (padrão `false`) no resultado JSON e no evento
+NDJSON `completed`; atualize gateway e Robot juntos para habilitar o comportamento.
 O limiar de fala acompanha o ruído da sala também durante a conversa: som contínuo,
 como chuva ou ventilador, vira fundo. Som que dura o pedido inteiro sem nenhuma pausa
 (até `--seconds`) não é tratado como pedido: nada vai para a transcrição e o robô
