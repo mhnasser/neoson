@@ -1,7 +1,8 @@
 # ADR-022 — Núcleo na Raspberry Pi e notebook de processamento
 
-- **Status:** proposed
+- **Status:** accepted
 - **Data:** 2026-11-28
+- **Aceite:** 2026-12-03, condicionado a preservar a latência da conversa por voz.
 - **Referências:** [ADR-002](ADR-002-Persistencia.md),
   [ADR-004](ADR-004-Packaging.md), [ADR-021](ADR-021-Multimodal-Ingestion.md).
 
@@ -42,6 +43,24 @@ flowchart LR
   configuração explícita; documentos não passam ao multimodal automaticamente.
   O núcleo deve continuar respondendo com o notebook desligado.
 
+## Condição de latência da voz
+
+O processamento remoto começa pelos trabalhos em segundo plano. Captura,
+transcrição, geração e reprodução da conversa mantêm o caminho atual; uma fala
+não espera documentos, OCR, exportações ou disponibilidade do notebook. A fila
+fica desligada por padrão e não altera os provedores de voz selecionados.
+
+Não promover STT remoto para a conversa antes de comparar a latência com a base
+atual, na mesma rede e com as mesmas frases. Medir fim da fala até primeiro áudio
+e resposta completa, incluindo p50/p95, falhas, notebook indisponível e documentos
+em processamento. A promoção exige evidência de ausência de regressão além da
+variação da medição. Disputas por CPU, disco e banco também entram nessa validação;
+não executar extração pesada no laço HTTP nem manter transações durante chamadas
+de rede. Se a voz piorar, desativar a integração e manter o caminho anterior.
+
+O aceite do desenho não comprova esse desempenho: a implantação depende das
+medições no equipamento real e da janela de manutenção com backup verificado.
+
 ## Dados, riscos e reversão
 
 O banco já está na Pi: o banco antigo do PC não deve originar outro servidor.
@@ -60,8 +79,8 @@ reservas antigas; mudanças de esquema exigem código e backup compatíveis.
 ## Implementação e validação futura
 
 Dividir em quatro entregas: API da fila e contratos; worker do notebook;
-exportação/backup pela rede; implantação e observação de uma semana. Antes de
-implementá-las, aprovar esta proposta.
+exportação/backup pela rede; implantação e observação de uma semana. O desenho
+foi aprovado com a condição de latência acima; implementar os incrementos nessa ordem.
 
 Validar queda e retorno do notebook, lease expirado e resultado duplicado,
 fonte esquecida, rede indisponível, limite de recursos e restauração de backup
