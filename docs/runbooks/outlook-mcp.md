@@ -42,6 +42,8 @@ After=neoson-robot-touch.service
 Type=oneshot
 ExecStartPre=/bin/sleep 75
 ExecStart=/usr/bin/python3 -I %h/neoson-ferramentas/destravar_chaveiro.py
+# O script tira o rosto da frente enquanto pede a senha; aqui ele volta.
+ExecStopPost=/usr/bin/systemctl --user start neoson-robot-touch
 TimeoutStartSec=600
 
 [Install]
@@ -49,11 +51,21 @@ WantedBy=default.target
 ```
 
 O script usa o Python do sistema (`gi`, `Secret`): se a coleção `default` estiver
-trancada, chama `Secret.Service.unlock_sync` com um `Gio.Cancellable` cancelado
-após 5 minutos, e o `gcr-prompter` mostra a janela de senha na tela (o ambiente do
-systemd do usuário precisa ter `WAYLAND_DISPLAY`/`DISPLAY`). Sem resposta, a janela
-fecha e o Outlook pede de novo no próximo uso. Para pedir outra vez sem reiniciar:
-`systemctl --user start neoson-chaveiro`. O servidor externo também pode ficar num
+trancada, para o `neoson-robot-touch` (o rosto em tela cheia cobre a janela de senha)
+e chama `Secret.Service.unlock_sync` com um `Gio.Cancellable` cancelado após 5
+minutos; o `gcr-prompter` mostra a janela na tela (o ambiente do systemd do usuário
+precisa ter `WAYLAND_DISPLAY`/`DISPLAY`) e o teclado da tela aparece no campo. O
+`ExecStopPost` traz o rosto de volta, destrancado ou não; sem escuta nesse intervalo.
+Sem resposta, o Outlook falha até o próximo pedido. Para pedir de novo sem
+reiniciar: `systemctl --user start neoson-chaveiro` (espera os 75 s) ou rode o script
+com `systemd-run --user` e o mesmo `ExecStopPost`.
+
+Se ninguém souber a senha do chaveiro existente, não há como abri-lo: com o
+`gnome-keyring-daemon` parado, renomeie `~/.local/share/keyrings/<nome>.keyring`
+para um nome que não termine em `.keyring` (fica guardado e pode voltar) e crie um
+chaveiro novo com `Secret.Collection.create_sync(service, "<rótulo>", "default", ...)`;
+a janela pede a senha nova na tela. Segredos do chaveiro antigo (por exemplo,
+senhas salvas do navegador) ficam inacessíveis até ele voltar. O servidor externo também pode ficar num
 venv criado com `--system-site-packages` a partir do Python do sistema, para usar o
 `gi` da distribuição sem compilar o PyGObject.
 
