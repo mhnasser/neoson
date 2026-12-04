@@ -64,10 +64,11 @@ def test_direct_reply_completes_with_usage_and_model() -> None:
     ]
     (sent,) = provider.requests
     assert sent.model_profile == "balanced"
-    system, user = sent.messages
+    system, now, user = sent.messages
     assert system.role is Role.SYSTEM
     assert system.content.startswith(SYSTEM_PROMPT)
     assert "Hoje é " in system.content
+    assert now.role is Role.SYSTEM and now.content.startswith("Hora atual: ")
     assert (user.role, user.content) == (Role.USER, "Olá")
 
 

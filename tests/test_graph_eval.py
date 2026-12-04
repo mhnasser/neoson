@@ -121,7 +121,7 @@ def test_live_mode_scores_answers_tokens_and_cost(tmp_path: Path) -> None:
     assert (history["input_tokens"], hybrid["input_tokens"]) == (200, 400)
     assert hybrid["cost_usd"] == pytest.approx((400 + 2 * 15) / 1e6)
     # Cada pergunta roda sem armazenamento: não polui o histórico semeado.
-    assert all(len(r.messages) == 2 for r in provider.requests)
+    assert all(len(r.messages) == 3 for r in provider.requests)
 
 
 def test_panel_has_only_aggregates_and_case_ids(tmp_path: Path) -> None:

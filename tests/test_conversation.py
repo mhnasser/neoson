@@ -91,11 +91,13 @@ def test_conversation_continues_with_history_and_survives_a_restart(db: Path) ->
     assert first.session_id is not None
     assert second.session_id == first.session_id
     sent = [(m.role, m.content) for m in provider.requests[0].messages[1:]]
-    assert sent == [
+    # A nota de hora vai só no pedido atual: não entra no histórico gravado.
+    assert sent[:2] == [
         (Role.USER, "Meu número favorito é 42."),
         (Role.ASSISTANT, "Anotado: 42."),
-        (Role.USER, "Qual é meu número favorito?"),
     ]
+    assert sent[2][0] is Role.SYSTEM and sent[2][1].startswith("Hora atual: ")
+    assert sent[3] == (Role.USER, "Qual é meu número favorito?")
 
 
 def test_each_run_is_recorded_with_its_event(db: Path) -> None:
@@ -140,7 +142,7 @@ def test_suspended_run_keeps_the_history_without_orphan_tool_calls(db: Path) -> 
     )
 
     assert suspended.status is RunStatus.NEEDS_APPROVAL
-    history = provider.requests[0].messages[1:-1]
+    history = provider.requests[0].messages[1:-2]
     assert [(m.role, bool(m.tool_calls)) for m in history] == [
         (Role.USER, False),
         (Role.ASSISTANT, False),
@@ -192,10 +194,7 @@ def test_gateway_returns_the_session_and_continues_it(db: Path) -> None:
     )
 
     assert second["session_id"] == first["session_id"]
-    assert [m.content for m in provider.requests[1].messages[1:]] == [
-        "oi",
-        "Olá!",
-        "oi de novo",
-    ]
+    contents = [m.content for m in provider.requests[1].messages[1:]]
+    assert contents[:2] + contents[3:] == ["oi", "Olá!", "oi de novo"]
     assert missing.status_code == 404
     assert missing.json()["code"] == "session_not_found"

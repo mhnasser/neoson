@@ -66,6 +66,7 @@ from neoson_core.tools.personal_sandbox import (
 )
 from neoson_core.tools.personal_write import CalendarCreate, EmailDraft
 from neoson_core.tools.registry import Tool, ToolRegistry
+from neoson_core.tools.weather import WeatherForecast
 
 if TYPE_CHECKING:
     from neoson_core.tools.outlook_mcp import OutlookMCP
@@ -90,7 +91,7 @@ TOOL_NAMES = (
     MemoryForget.name,
 )
 # Registradas só quando ligadas; skills podem declará-las mesmo assim.
-OPTIONAL_TOOL_NAMES = (WebFetch.name,)
+OPTIONAL_TOOL_NAMES = (WebFetch.name, WeatherForecast.name)
 SKILL_TOOL_NAMES = TOOL_NAMES + OPTIONAL_TOOL_NAMES
 
 
@@ -400,6 +401,17 @@ def build_tools(
                 ),
                 settings.web_fetch_allowed_domains,
                 settings.web_fetch_max_chars,
+            )
+        )
+    latitude, longitude = settings.weather_latitude, settings.weather_longitude
+    if (latitude is None) != (longitude is None):
+        raise ConfigError(
+            "NEOSON_WEATHER_LATITUDE e NEOSON_WEATHER_LONGITUDE vão juntas."
+        )
+    if latitude is not None and longitude is not None:
+        tools.append(
+            WeatherForecast(
+                latitude, longitude, settings.timezone, settings.weather_place
             )
         )
     return ToolRegistry(tools)

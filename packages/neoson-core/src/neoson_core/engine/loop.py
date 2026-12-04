@@ -285,9 +285,12 @@ class AgentLoop:
             await run.skills.prepare()
         except SkillIntegrityError:
             raise _Stop("integridade de skill", SKILL_UNAVAILABLE) from None
+        now = self._clock()
         messages = [
             await self._system_message(run.skills.system_index(), message.channel),
             *history,
+            # Hora só aqui, fora do histórico: o início do prompt segue igual (cache).
+            Message(role=Role.SYSTEM, content=f"Hora atual: {now:%H:%M}."),
             user,
         ]
         run.transcript.append(user)

@@ -92,6 +92,11 @@ def runtime_hash(settings: ServerSettings) -> str:
                 else {}
             ),
             **(
+                {"weather": "weather-forecast-v1"}
+                if settings.weather_latitude is not None
+                else {}
+            ),
+            **(
                 {
                     "delegation": {
                         "attempts": settings.max_subagents,

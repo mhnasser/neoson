@@ -155,6 +155,11 @@ class ServerSettings(BaseSettings):
     web_fetch_max_bytes: int = Field(default=1_000_000, ge=1024, le=5_000_000)
     web_fetch_max_chars: int = Field(default=6000, ge=200, le=20000)
 
+    # Previsão do tempo (Open-Meteo, sem chave): ligada só com as duas coordenadas.
+    weather_latitude: float | None = Field(default=None, ge=-90, le=90)
+    weather_longitude: float | None = Field(default=None, ge=-180, le=180)
+    weather_place: str | None = Field(default=None, min_length=1, max_length=80)
+
     voice_provider: Literal["disabled", "fake", "openai"] = "disabled"
     voice_max_bytes: int = Field(default=1048576, ge=44, le=2097152)
     voice_max_seconds: float = Field(default=15, gt=0, le=30)
