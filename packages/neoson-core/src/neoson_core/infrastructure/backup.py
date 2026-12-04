@@ -8,6 +8,7 @@ não entram no backup. Manifestos sem `documents` continuam válidos.
 
 import hashlib
 import json
+import re
 import shutil
 import sqlite3
 from collections.abc import Mapping
@@ -22,6 +23,8 @@ MANIFEST = "manifest.json"
 DB_FILE = "neoson.db"
 VAULT_DIR = "vault"
 DOCUMENTS_DIR = "documents"
+NAME = re.compile(r"neoson-backup-\d{8}-\d{6}")
+MIRROR_MARKER = ".neoson-espelho"
 COUNTED_TABLES = (
     "sessions",
     "messages",
@@ -171,6 +174,62 @@ def restore(
     if not integrity_ok(db_path) or _schema_version(db_path) != info.schema_version:
         raise BackupError("O banco restaurado não confere com o backup.")
     return kept
+
+
+def prune(destination: Path, keep: int, current: Path) -> list[Path]:
+    """Mantém `current` e os `keep - 1` outros mais novos do padrão; apaga o resto."""
+    if keep < 1:
+        raise ValueError("Mantenha ao menos um backup.")
+    # `current` fica fora da conta: a Pi sem RTC pode criá-lo com relógio atrasado.
+    backups = sorted(
+        path
+        for path in destination.iterdir()
+        if path.is_dir() and NAME.fullmatch(path.name) and path != current
+    )
+    old = backups[: max(len(backups) - (keep - 1), 0)]
+    for path in old:
+        shutil.rmtree(path)
+    return old
+
+
+def mirror_vault(backup_dir: Path, mirror: Path) -> None:
+    """Troca o espelho pelo vault de um backup verificado, conferido antes da troca."""
+    manifest = json.loads((backup_dir / MANIFEST).read_text(encoding="utf-8"))
+    incoming, previous = (
+        mirror.with_name(f"{mirror.name}.{suffix}")
+        for suffix in ("entrada", "anterior")
+    )
+    for path in (mirror, incoming, previous):
+        if path.exists() and not (path / MIRROR_MARKER).is_file():
+            raise BackupError(f"{path} existe e não é um espelho do NeoSon.")
+    for path in (incoming, previous):
+        if path.exists():
+            shutil.rmtree(path)
+    incoming.mkdir(parents=True)
+    (incoming / MIRROR_MARKER).write_text(
+        "Cópia do vault da Pi, substituída a cada exportação; não edite aqui.\n",
+        encoding="utf-8",
+    )
+    shutil.copytree(backup_dir / VAULT_DIR, incoming, dirs_exist_ok=True)
+    copied = _vault_hashes(incoming)
+    copied.pop(MIRROR_MARKER, None)
+    if copied != manifest["vault"]:
+        shutil.rmtree(incoming)
+        raise BackupError("A cópia do vault não confere com o manifesto.")
+    if (mirror / ".obsidian").is_dir():  # Configuração do Obsidian é do PC.
+        shutil.copytree(
+            mirror / ".obsidian", incoming / ".obsidian", dirs_exist_ok=True
+        )
+    if mirror.exists():
+        mirror.rename(previous)
+    try:
+        incoming.rename(mirror)
+    except OSError:
+        if previous.exists():
+            previous.rename(mirror)
+        raise
+    if previous.exists():
+        shutil.rmtree(previous)
 
 
 def _db_files(db_path: Path) -> list[Path]:

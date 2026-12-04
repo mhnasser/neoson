@@ -25,7 +25,19 @@ SERVICES = {
     "robot-touch": ("neoson-robot", "neoson_robot.touch_voice"),
     # Notebook: busca trabalhos no gateway da Pi; não abre porta.
     "compute": ("neoson-worker", "neoson_worker.compute_main"),
+    # Pi: backup verificado pelo timer diário; mantém os 7 mais novos.
+    "backup": ("neoson-worker", "neoson_worker.backup_main", "create", "--keep", "7"),
 }
+ONESHOT = {"robot", "backup"}
+BACKUP_TIMER = (
+    "[Unit]\n"
+    "Description=NeoSon backup diário\n"
+    "\n[Timer]\n"
+    "OnCalendar=*-*-* 03:30:00\n"
+    "RandomizedDelaySec=10min\n"
+    "Persistent=true\n"
+    "\n[Install]\nWantedBy=timers.target\n"
+)
 
 
 def quoted(value: str) -> str:
@@ -48,7 +60,7 @@ def unit_text(service: str, checkout: Path, environment: Path) -> str:
     # ':' desliga expansão de $ no ExecStart; %% mantém percentuais literais.
     start = ":" + quoted(executable) + " -m " + " ".join(command[1:])
     restart = (
-        "Type=oneshot\n" if service == "robot" else "Restart=on-failure\nRestartSec=5\n"
+        "Type=oneshot\n" if service in ONESHOT else "Restart=on-failure\nRestartSec=5\n"
     )
     return (
         "[Unit]\n"
@@ -60,7 +72,7 @@ def unit_text(service: str, checkout: Path, environment: Path) -> str:
         + "Environment=PYTHONUNBUFFERED=1\n"
         + "UMask=0077\nNoNewPrivileges=true\nTimeoutStopSec=30\n"
         + f"ExecStart={start}\n"
-        + ("" if service == "robot" else "\n[Install]\nWantedBy=default.target\n")
+        + ("" if service in ONESHOT else "\n[Install]\nWantedBy=default.target\n")
     )
 
 
@@ -83,6 +95,8 @@ def install(
         units / f"neoson-{name}.service": unit_text(name, checkout, environment)
         for name in dict.fromkeys(services)
     }
+    if "backup" in services:
+        rendered[units / "neoson-backup.timer"] = BACKUP_TIMER
     commands: list[list[str]] = []
     if repository:
         url = urlsplit(repository)

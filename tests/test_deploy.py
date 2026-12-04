@@ -20,7 +20,7 @@ def test_units_use_existing_modules_without_shell_or_automatic_capture(
     assert "EnvironmentFile=/srv/private env%%.env\n" in unit
     assert 'ExecStart=:"/srv/Neo Son%%$HOME/.venv/bin/python" -m ' in unit
     assert "UMask=0077" in unit
-    if service == "robot":
+    if service in ("robot", "backup"):
         assert "Type=oneshot" in unit
         assert "Restart=" not in unit and "WantedBy=" not in unit
     else:
