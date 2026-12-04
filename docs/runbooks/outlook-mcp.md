@@ -29,6 +29,34 @@ bibliotecas de desenvolvimento correspondentes da distribuição. Teste o login
 nessa mesma sessão; executar por SSH ou serviço sem D-Bus/keyring não equivale
 ao desktop autenticado. Não habilite cache de tokens sem criptografia.
 
+Numa Raspberry com login automático na sessão gráfica, o chaveiro padrão continua
+trancado (o login sem senha não o destranca). Um serviço de usuário pode pedir a
+senha na própria tela a cada boot, depois que o rosto abriu:
+
+```ini
+# ~/.config/systemd/user/neoson-chaveiro.service
+[Unit]
+After=neoson-robot-touch.service
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sleep 75
+ExecStart=/usr/bin/python3 -I %h/neoson-ferramentas/destravar_chaveiro.py
+TimeoutStartSec=600
+
+[Install]
+WantedBy=default.target
+```
+
+O script usa o Python do sistema (`gi`, `Secret`): se a coleção `default` estiver
+trancada, chama `Secret.Service.unlock_sync` com um `Gio.Cancellable` cancelado
+após 5 minutos, e o `gcr-prompter` mostra a janela de senha na tela (o ambiente do
+systemd do usuário precisa ter `WAYLAND_DISPLAY`/`DISPLAY`). Sem resposta, a janela
+fecha e o Outlook pede de novo no próximo uso. Para pedir outra vez sem reiniciar:
+`systemctl --user start neoson-chaveiro`. O servidor externo também pode ficar num
+venv criado com `--system-site-packages` a partir do Python do sistema, para usar o
+`gi` da distribuição sem compilar o PyGObject.
+
 Configure o `config.json` externo, por padrão em `~/.outlook-mcp/`, com aplicativo
 público próprio registrado para conta pessoal e login interativo, sem segredo:
 
