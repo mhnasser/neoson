@@ -66,7 +66,8 @@ somem sozinhos. O rosto não mostra texto, exceto o painel de aprovação. Esfre
 é carinho; três toques rápidos abrem a câmera e dois voltam; segurar 3 s com o dedo
 parado, ou Esc, fecha (gestos no [runbook do rosto](rosto-do-robo.md)). No serviço
 `robot-touch`, fechar encerra o processo e o systemd reabre o rosto depois de 15 s
-(`RestartSec=15`), tempo para usar outro app na tela; nesse intervalo não há escuta.
+(`Restart=always`, `RestartSec=15`), tempo para usar outro app na tela; nesse intervalo
+não há escuta. Só `systemctl --user stop` deixa o rosto fechado.
 Enquanto processa (transcrição, modelo ou ferramenta), os olhos viram dois pontos
 girando ("carregando"). Emojis da resposta mudam a expressão por 4 s: 😊 feliz,
 😂 rindo, 😉 piscadela, 🤩 empolgado, 😮 surpreso, 😕 confuso, 🤔 pensando,

@@ -24,10 +24,12 @@ def test_units_use_existing_modules_without_shell_or_automatic_capture(
         assert "Type=oneshot" in unit
         assert "Restart=" not in unit and "WantedBy=" not in unit
     else:
-        assert "Restart=on-failure" in unit and "WantedBy=default.target" in unit
-        # O rosto fechado pelo toque longo só volta depois de ~15 s.
-        pause = "RestartSec=15" if service == "robot-touch" else "RestartSec=5"
-        assert pause in unit
+        assert "WantedBy=default.target" in unit
+        # O rosto fechado pelo toque longo (saída 0) volta, mas só depois de ~15 s.
+        if service == "robot-touch":
+            assert "Restart=always\nRestartSec=15\n" in unit
+        else:
+            assert "Restart=on-failure\nRestartSec=5\n" in unit
 
 
 def test_dry_run_clones_and_syncs_selected_packages_without_side_effects(
