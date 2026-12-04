@@ -154,6 +154,11 @@ def test_emojis_and_emoticons_are_dropped_from_speech() -> None:
     )
     assert expression("Valeu 👍🏽 de verdade 😢") == "feliz"
     assert expression("Sem expressão conhecida :P 🚀") is None
+    assert [expression(t) for t in ("Kkk 😂", "Combinado 😉", "Boa noite 😴")] == [
+        "rindo",
+        "piscadela",
+        "sonolento",
+    ]
     # O rosto do Robot conhece todas as expressões que o núcleo manda.
     assert set(FACES.values()) == set(get_args(Expression))
 

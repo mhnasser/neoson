@@ -36,15 +36,17 @@ EMOTES = re.compile(rf"[{EMOJI}]|(?<!\S)(?:[:;=]-?[()DPpOo/*3|]|\^_?\^|<3)(?!\S)
 FACES = {
     emote: face
     for face, emotes in (
-        (
-            "feliz",
-            "😀 😃 😄 😁 😆 😂 🤣 😅 😊 🙂 ☺ 😉 😎 🥳 🎉 👍 "
-            ":) :-) :D :-D =) ;) ;-) ^^ ^_^",
-        ),
+        ("feliz", "😀 😃 😄 😁 😅 😊 🙂 ☺ 😎 👍 :) :-) :D :-D =) ^^ ^_^"),
+        ("rindo", "😂 🤣 😆"),
+        ("piscadela", "😉 😜 ;) ;-)"),
+        ("empolgado", "🤩 🥳 🎉"),
         ("surpreso", "😮 😯 😲 😳 🤯 😱 😧 😦 😵 :O :o :-O"),
+        ("confuso", "😕 🤨 :/ :-/"),
+        ("pensando", "🤔 🧐"),
         ("triste", "😢 😭 😞 😔 🙁 ☹ 😟 😥 😓 💔 :( :-( =("),
+        ("bravo", "😠 😡 🤬 😤"),
+        ("sonolento", "😴 🥱 💤"),
         ("carinho", "🥰 😍 😘 😚 🤗 ❤ 💙 💜 💖 💕 <3 :*"),
-        ("pensando", "🤔 🧐 🤨 😕 :/ :-/"),
     )
     for emote in emotes.split()
 }

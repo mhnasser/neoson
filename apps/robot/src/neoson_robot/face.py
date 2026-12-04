@@ -2,7 +2,7 @@
 
 Em repouso, o rosto fica 30 min acordado (olhando para os lados e piscando) e 30 min
 dormindo, com transições suaves; depois de uma conversa recomeça acordado. Durante
-a conversa o rosto segue o estado do robô (escutando, pensando, falando, triste no
+a conversa o rosto segue o estado do robô (escutando, carregando, falando, triste no
 erro, sonolento sem servidor) e um emoji da resposta muda a expressão por alguns
 segundos. Esfregar a tela é carinho: os olhos viram arcos
 felizes e balançam enquanto o dedo se move. Três toques rápidos (dedo parado)
@@ -118,10 +118,24 @@ EXPRESSIONS: dict[str, Face] = {
     "carinho": _pair(150, 256, 170, 170, 85, smile=1.0),
     # Estados do robô (e alguns emojis da resposta).
     "escutando": _pair(150, 236, 164, 200, 72),
-    # Olha para o alto, um olho meio fechado: "hmm".
+    # Olha para o alto, um olho meio fechado: "hmm" (emoji 🤔).
     "pensando": Face(
         Eye(250, 220, 140, 140, 56, lid=0.35), Eye(550, 212, 150, 168, 60)
     ),
+    # Enquanto processa: os olhos viram dois pontos girando, como um "carregando".
+    "carregando": Face(Eye(310, 240, 64, 64, 32), Eye(490, 240, 64, 64, 32)),
+    "rindo": _pair(155, 250, 184, 150, 75, smile=1.0),
+    # Um olho aberto e o outro fechado num arco.
+    "piscadela": Face(
+        Eye(250, 240, 150, 180, 60), Eye(550, 254, 172, 172, 86, smile=1.0)
+    ),
+    "empolgado": _pair(160, 226, 200, 200, 100),
+    # Olhos de tamanhos diferentes, um meio fechado e inclinado.
+    "confuso": Face(
+        Eye(250, 248, 128, 128, 50, lid=0.28, tilt=-0.3), Eye(550, 234, 172, 192, 70)
+    ),
+    # Pálpebras descem do lado de dentro (tilt < 0).
+    "bravo": _pair(150, 246, 160, 150, 56, lid=0.32, tilt=-0.5),
     "falando": _pair(150, 240, 150, 176, 60),
     "triste": _pair(150, 258, 150, 150, 58, lid=0.32, tilt=0.4),
     "sonolento": _pair(150, 256, 150, 170, 60, lid=0.55),
@@ -136,9 +150,9 @@ NEUTRAL_LOOP = 8.0  # s: o olhar e as piscadas do neutro se repetem
 # Expressão de cada estado do robô; estado fora daqui (repouso) é o loop.
 STATE_FACES = {
     "listening": "escutando",
-    "transcribing": "pensando",
-    "thinking": "pensando",
-    "using_tool": "pensando",
+    "transcribing": "carregando",
+    "thinking": "carregando",
+    "using_tool": "carregando",
     "speaking": "falando",
     "error": "triste",
     "offline": "sonolento",
@@ -268,6 +282,31 @@ def behave(name: str, u: float, duration: float) -> Face:
         # Olhar para o alto, indo e voltando devagar para o lado.
         drift = 45.0 + 12.0 * math.sin(2 * math.pi * 0.25 * u)
         face = face.each(lambda eye: eye.moved(drift))
+    elif name == "carregando":
+        # Os dois pontos giram em volta do centro, em lados opostos (~1 volta/s).
+        angle = 2 * math.pi * 0.9 * u
+        dx, dy = 90.0 * math.cos(angle), 90.0 * math.sin(angle)
+        left, right = face.left, face.right
+        face = Face(
+            left.moved(DESIGN_W / 2 - dx - left.x, DESIGN_H / 2 - dy - left.y),
+            right.moved(DESIGN_W / 2 + dx - right.x, DESIGN_H / 2 + dy - right.y),
+        )
+    elif name == "rindo":
+        # Gargalhada: sacode rápido para cima e para baixo.
+        shake = abs(math.sin(math.pi * 4.0 * u)) * 10.0
+        face = face.each(lambda eye: eye.moved(dy=-shake))
+    elif name == "empolgado":
+        # Olhos grandes que pulsam e pulam.
+        pulse = 1.0 + 0.08 * abs(math.sin(math.pi * 2.0 * u))
+        hop = abs(math.sin(math.pi * 2.0 * u)) * 8.0
+        face = face.each(lambda eye: eye.scaled(pulse).moved(dy=-hop))
+    elif name == "confuso":
+        # Cabeça inclinando de um lado para o outro.
+        tilt = math.sin(2 * math.pi * 0.5 * u) * 10.0
+        face = Face(face.left.moved(dy=tilt), face.right.moved(dy=-tilt))
+    elif name == "bravo":
+        tremble = math.sin(2 * math.pi * 7.0 * u) * 2.0
+        face = face.each(lambda eye: eye.moved(dx=tremble))
     elif name == "falando":
         # Pequenos saltos no ritmo da fala.
         bob = abs(math.sin(math.pi * 2.6 * u)) * 6.0

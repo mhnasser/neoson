@@ -25,7 +25,19 @@ class VoiceProgress(BaseModel):
 
 
 # Expressão do rosto pedida por um emoji da resposta (o emoji não é falado).
-Expression = Literal["feliz", "surpreso", "triste", "carinho", "pensando"]
+Expression = Literal[
+    "feliz",
+    "rindo",
+    "piscadela",
+    "empolgado",
+    "surpreso",
+    "confuso",
+    "pensando",
+    "triste",
+    "bravo",
+    "sonolento",
+    "carinho",
+]
 
 
 class VoiceSpeech(BaseModel):

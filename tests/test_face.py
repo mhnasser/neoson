@@ -1,3 +1,4 @@
+import math
 import struct
 import subprocess
 from collections.abc import Sequence
@@ -175,8 +176,9 @@ def test_face_follows_robot_states_smoothly_and_returns_to_the_loop() -> None:
 
     animator.follow("thinking", 120.0)
     animator.frame(3.0)
-    assert animator.frame(3.0 + TRANSITION).left.lid == pytest.approx(
-        EXPRESSIONS["pensando"].left.lid
+    # Processando, os olhos viram os pontos do "carregando".
+    assert animator.frame(3.0 + TRANSITION).left.w == pytest.approx(
+        EXPRESSIONS["carregando"].left.w
     )
     animator.follow("idle", 0.0)
     animator.frame(4.0)
@@ -207,7 +209,7 @@ def test_emoji_expression_shows_for_a_while_over_the_state() -> None:
     animator = Animator()
     animator.follow("speaking", 120.0)
     animator.express("feliz")
-    animator.express("bravo")  # desconhecida: ignorada, a anterior continua
+    animator.express("zangado")  # desconhecida: ignorada, a anterior continua
     animator.frame(2.0)
     assert animator.frame(2.0 + 1.0).left.smile == pytest.approx(1.0)
     assert animator.frame(2.0 + MOOD + 0.1).left.smile == 0.0
@@ -235,6 +237,30 @@ def test_upper_lid_droops_on_the_outer_side_when_sad() -> None:
     calm = scene(EXPRESSIONS["neutro"], 800, 480)
     glow_top = bounds(calm[0])[1]
     assert max(calm[per_eye - 1][1::2]) <= glow_top  # neutro: toda acima do olho
+
+
+def test_loading_dots_spin_around_the_center() -> None:
+    def center(eye: Eye) -> tuple[float, float]:
+        return eye.x - 400, eye.y - 240
+
+    for u in (0.0, 0.3, 0.7, 1.1):
+        dots = behave("carregando", u, math.inf)
+        (lx, ly), (rx, ry) = center(dots.left), center(dots.right)
+        assert (lx + rx, ly + ry) == pytest.approx((0.0, 0.0), abs=1e-9)
+        assert math.hypot(lx, ly) == pytest.approx(90.0)
+    # Começa onde a expressão parada está: a transição não dá salto.
+    assert gap(behave("carregando", 0.0, math.inf), EXPRESSIONS["carregando"]) < 1e-9
+    assert behave("carregando", 0.3, math.inf).left.y != 240
+
+
+def test_wink_closes_one_eye_and_anger_lowers_the_inner_lids() -> None:
+    wink = EXPRESSIONS["piscadela"]
+    assert (wink.left.smile, wink.right.smile) == (0.0, 1.0)
+    per_eye = len(LAYERS) + 2
+    angry = scene(EXPRESSIONS["bravo"], 800, 480)
+    left, right = angry[per_eye - 1], angry[2 * per_eye - 1]
+    assert left[5] > left[7]  # olho esquerdo: o lado de dentro é o da direita
+    assert right[7] > right[5]
 
 
 def test_animator_rejects_phases_shorter_than_the_transition() -> None:
@@ -334,7 +360,7 @@ def test_cli_without_display_and_bad_options(
     bad_options = (
         ["--fps", "2"],
         ["--seconds", "-1"],
-        ["--expression", "bravo"],
+        ["--expression", "zangado"],
         ["--color", "azul"],
         ["--color", "#12345"],
         ["--color", "#gg0000"],

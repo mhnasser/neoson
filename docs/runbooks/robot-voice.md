@@ -64,8 +64,14 @@ O peito mostra `Escutando...`, `Pensando...`, `Consultando...` e `Falando...` e 
 para CPU/RAM no fim; avisos curtos (`Nao consegui`, `Aprove na tela`, `Sem servidor`)
 somem sozinhos. O rosto não mostra texto, exceto o painel de aprovação. Esfregar a tela
 é carinho; três toques rápidos abrem a câmera e dois voltam; segurar 3 s com o dedo
-parado, ou Esc, fecha (gestos no [runbook do rosto](rosto-do-robo.md)). Não execute
-outra instância do rosto ou do Robot junto.
+parado, ou Esc, fecha (gestos no [runbook do rosto](rosto-do-robo.md)). No serviço
+`robot-touch`, fechar encerra o processo e o systemd reabre o rosto depois de 15 s
+(`RestartSec=15`), tempo para usar outro app na tela; nesse intervalo não há escuta.
+Enquanto processa (transcrição, modelo ou ferramenta), os olhos viram dois pontos
+girando ("carregando"). Emojis da resposta mudam a expressão por 4 s: 😊 feliz,
+😂 rindo, 😉 piscadela, 🤩 empolgado, 😮 surpreso, 😕 confuso, 🤔 pensando,
+😢 triste, 😠 bravo, 😴 sono e 🥰 carinho. Não execute outra instância do rosto ou
+do Robot junto.
 
 Modelos da wake word (fora do Git), em `~/neoson-wake` ou `--wake-dir`:
 `melspectrogram.onnx` e `embedding_model.onnx` (openWakeWord v0.5.1) e

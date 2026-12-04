@@ -59,8 +59,13 @@ def unit_text(service: str, checkout: Path, environment: Path) -> str:
     executable = (checkout / ".venv/bin/python").as_posix()
     # ':' desliga expansão de $ no ExecStart; %% mantém percentuais literais.
     start = ":" + quoted(executable) + " -m " + " ".join(command[1:])
+    # Segurar o rosto 3 s fecha o robot-touch; a pausa maior deixa ~15 s para usar
+    # outros apps na tela antes de o rosto voltar.
+    pause = 15 if service == "robot-touch" else 5
     restart = (
-        "Type=oneshot\n" if service in ONESHOT else "Restart=on-failure\nRestartSec=5\n"
+        "Type=oneshot\n"
+        if service in ONESHOT
+        else f"Restart=on-failure\nRestartSec={pause}\n"
     )
     return (
         "[Unit]\n"
