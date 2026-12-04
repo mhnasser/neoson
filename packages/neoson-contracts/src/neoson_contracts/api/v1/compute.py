@@ -7,6 +7,22 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 DocumentKind = Literal["pdf", "image"]
+ExtractionError = Literal[
+    "timeout",
+    "parser_failure",
+    "dependency",
+    "ocr_dependency",
+    "ocr_failure",
+    "invalid",
+    "encrypted",
+    "page_limit",
+    "character_limit",
+    "pixels",
+    "image_limit",
+    "image_type",
+    "image_frames",
+    "invalid_output",
+]
 
 
 class ClaimRequest(BaseModel):
@@ -40,25 +56,7 @@ class ExtractedPage(BaseModel):
 
 class CompleteRequest(LeaseIdentity):
     pages: list[ExtractedPage] = Field(default_factory=list, max_length=200)
-    error: (
-        Literal[
-            "timeout",
-            "parser_failure",
-            "dependency",
-            "ocr_dependency",
-            "ocr_failure",
-            "invalid",
-            "encrypted",
-            "page_limit",
-            "character_limit",
-            "pixels",
-            "image_limit",
-            "image_type",
-            "image_frames",
-            "invalid_output",
-        ]
-        | None
-    ) = None
+    error: ExtractionError | None = None
 
     @model_validator(mode="after")
     def result_or_failure(self) -> Self:

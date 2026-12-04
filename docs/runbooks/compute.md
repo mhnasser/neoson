@@ -60,14 +60,56 @@ Token/hash errado, fonte alterada/indisponível/esquecida ou reserva antiga reto
 ausente/incorreta, 401. A confirmação repetida tem recibo durável; conteúdo diferente
 para a mesma conclusão é recusado. Esquecer a fonte também invalida o recibo.
 
+## Worker do notebook
+
+`neoson-compute` roda no notebook e só inicia requisições: reserva um trabalho, baixa
+os bytes, confere tamanho e SHA-256, extrai com o mesmo parser local de
+`neoson-docs process` e devolve as páginas ou o código de falha. Não abre porta, não
+acessa o SQLite da Pi e não participa da voz.
+
+Preparar o ambiente do notebook com o extra de documentos e o Tesseract em português
+(o worker recusa iniciar sem eles, para um nó incompleto não falhar trabalhos):
+
+```bash
+uv sync --locked --no-dev --inexact --all-packages --extra documents
+sudo apt install tesseract-ocr tesseract-ocr-por
+```
+
+O gateway da Pi escuta em loopback. Levar a porta até o notebook por um túnel SSH
+iniciado no notebook, por exemplo `ssh -N -L 8001:127.0.0.1:8000 neoson-pi.local`
+numa unidade de usuário própria. No ambiente privado do notebook:
+
+```bash
+NEOSON_COMPUTE_GATEWAY_URL=http://127.0.0.1:8001
+NEOSON_COMPUTE_API_TOKEN=<mesmo segredo configurado no gateway>
+NEOSON_WORKER_POLL_SECONDS=10
+```
+
+A URL precisa ser HTTPS ou HTTP em loopback (túnel), sem credenciais. O intervalo
+mínimo entre consultas sem trabalho é 5 s, porque cada reserva escreve no banco da
+Pi; com o gateway inacessível ou respondendo erro, a espera é seis vezes maior. Token
+recusado (401) encerra o worker em vez de insistir. Limites enviados pela Pi só podem
+apertar os do notebook. Bytes que não conferem são abandonados sem resultado; a
+reserva expira e o trabalho volta à fila.
+
+Testar uma vez com `uv run --no-sync python -m neoson_worker.compute_main --once`.
+Para serviço contínuo, `python infra/install.py --checkout <checkout> --environment
+<ambiente> --services compute --no-sync` cria `neoson-compute.service` (reinicia em
+falha); iniciá-lo explicitamente depois de preencher o ambiente.
+
 ## Reversão e validação
 
 Desativar `NEOSON_COMPUTE_ENABLED` remove a API; o processamento local pode retomar
 após expirar a reserva remota. Não reiniciar ou reenviar a conversa por esse motivo.
+Parar `neoson-compute` no notebook tem o mesmo efeito: trabalhos pendentes continuam
+pendentes e nenhuma tentativa é consumida enquanto ele está parado.
 Manter o código compatível com a migração aplicada; restauração de banco exige
 procedimento de manutenção e backup compatível.
 
 Testes sintéticos cobrem reservas concorrentes, expiração, autenticação, limites,
 idempotência, fonte esquecida e uma consulta de voz concluída enquanto a fila está
-parada artificialmente. Medições reais de voz, instalação do worker no notebook e
-observação de uma semana permanecem etapas operacionais posteriores.
+parada artificialmente. O worker é testado contra o gateway real em memória: extração
+completa, códigos de falha, esquecimento durante o trabalho, bytes adulterados,
+limites, URL insegura, token recusado e espera sem trabalho. Instalação no notebook,
+túnel real, medições de voz e observação de uma semana permanecem etapas operacionais
+posteriores.

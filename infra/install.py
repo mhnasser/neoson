@@ -23,6 +23,8 @@ SERVICES = {
     "graph": ("neoson-worker", "neoson_worker.graph_main", "run"),
     "documents": ("neoson-worker", "neoson_worker.docs_main", "process"),
     "robot-touch": ("neoson-robot", "neoson_robot.touch_voice"),
+    # Notebook: busca trabalhos no gateway da Pi; não abre porta.
+    "compute": ("neoson-worker", "neoson_worker.compute_main"),
 }
 
 

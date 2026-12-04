@@ -592,11 +592,15 @@ name = "neoson-worker"
 version = "0.1.0"
 source = { editable = "apps/worker" }
 dependencies = [
+    { name = "httpx2" },
     { name = "neoson-core" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "neoson-core", editable = "packages/neoson-core" }]
+requires-dist = [
+    { name = "httpx2", specifier = ">=2.14.0" },
+    { name = "neoson-core", editable = "packages/neoson-core" },
+]
 
 [[package]]
 name = "neoson-workspace"

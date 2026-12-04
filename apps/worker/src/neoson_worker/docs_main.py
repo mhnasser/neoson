@@ -11,24 +11,28 @@ from neoson_core.memory.documents import DocumentLimits, DocumentRejected, Docum
 from neoson_worker.panels import refresh_memory_panel
 
 
+def limits_for(settings: ServerSettings) -> DocumentLimits:
+    return DocumentLimits(
+        max_bytes=settings.document_max_bytes,
+        max_chars=settings.document_max_chars,
+        chunk_chars=settings.document_chunk_chars,
+        pdf_max_bytes=settings.document_pdf_max_bytes,
+        max_pages=settings.document_max_pages,
+        extract_timeout_seconds=settings.document_extract_timeout_seconds,
+        image_max_bytes=settings.document_image_max_bytes,
+        max_pixels=settings.document_max_pixels,
+        ocr_timeout_seconds=settings.document_ocr_timeout_seconds,
+        ocr_min_confidence=settings.document_ocr_min_confidence,
+        tesseract_command=tuple(settings.document_tesseract_command),
+    )
+
+
 def store_for(settings: ServerSettings) -> DocumentStore:
     return DocumentStore(
         settings.db_path,
         settings.documents_path,
         settings.vault_path,
-        DocumentLimits(
-            max_bytes=settings.document_max_bytes,
-            max_chars=settings.document_max_chars,
-            chunk_chars=settings.document_chunk_chars,
-            pdf_max_bytes=settings.document_pdf_max_bytes,
-            max_pages=settings.document_max_pages,
-            extract_timeout_seconds=settings.document_extract_timeout_seconds,
-            image_max_bytes=settings.document_image_max_bytes,
-            max_pixels=settings.document_max_pixels,
-            ocr_timeout_seconds=settings.document_ocr_timeout_seconds,
-            ocr_min_confidence=settings.document_ocr_min_confidence,
-            tesseract_command=tuple(settings.document_tesseract_command),
-        ),
+        limits_for(settings),
     )
 
 
