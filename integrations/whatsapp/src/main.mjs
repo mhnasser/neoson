@@ -4,7 +4,7 @@ import pino from 'pino';
 import qr from 'qrcode-terminal';
 import { config, privateDirectory } from './config.mjs';
 import { Store } from './store.mjs';
-import { authState } from './auth.mjs';
+import { authState, paired } from './auth.mjs';
 import { Bridge, Gateway } from './bridge.mjs';
 
 process.umask(0o077);
@@ -29,7 +29,7 @@ async function main() {
   privateDirectory(settings.directory);
   store = new Store(settings.directory);
   auth = authState(join(settings.directory, 'auth.sqlite'));
-  if (!auth.state.creds.registered && !pairing) {
+  if (!paired(auth.state.creds) && !pairing) {
     log('pairing_required');
     return stop(78);
   }

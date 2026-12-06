@@ -5,7 +5,12 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { config, privateDirectory } from '../src/config.mjs';
-import { authState } from '../src/auth.mjs';
+import { authState, paired } from '../src/auth.mjs';
+
+test('QR-linked device counts as paired by me.id, not by the pairing-code flag', () => {
+  assert.equal(paired({ registered: true }), false);
+  assert.equal(paired({ registered: false, me: { id: '15550001111:1@s.whatsapp.net' } }), true);
+});
 
 test('configuration fails closed without owner/token and accepts only loopback', () => {
   const base = { NEOSON_WHATSAPP_OWNER: '+15550001111', NEOSON_API_TOKEN: 'fake-token' };

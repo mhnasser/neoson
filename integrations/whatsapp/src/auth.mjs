@@ -1,6 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
 import { BufferJSON, initAuthCreds, proto } from '@whiskeysockets/baileys';
 
+// Baileys sets `registered` only for pairing codes; a QR-linked device is identified by me.id.
+export const paired = creds => Boolean(creds.me?.id);
+
 // Same serialization as Baileys' SQLite adapter, using Node's built-in driver.
 export function authState(path) {
   const db = new DatabaseSync(path);
