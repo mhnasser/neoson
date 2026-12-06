@@ -151,7 +151,10 @@ scp neoson-pi.local:/tmp/rosto.png .
 ## Ajustes
 
 As expressões ficam em `EXPRESSIONS` (posição, tamanho e arredondamento de cada olho, e
-`smile` de 0 a 1 para o arco) e a ordem e a duração em `PROGRAM`. A espessura das camadas
+`smile` de 0 a 1 para o arco) e a ordem e a duração em `PROGRAM`. A boca e os três
+pontinhos do "pensando" são partes do mesmo tipo dos olhos (`mouth` e `dots` do `Face`):
+recolhidas (largura e altura 0) não aparecem; `lid=0.5` faz o sorriso "D" e `smile=1` a boca
+triste. `talking` abre e fecha a boca enquanto o robô fala. A espessura das camadas
 de cada olho fica em `LAYERS`; as cores saem de uma cor base por `palette` (brilho externo a
 30% da cor, borda na cor e miolo 10% mais perto do branco). Uma expressão nova precisa de uma
 entrada em `EXPRESSIONS` e, se tiver movimento próprio, de um caso em `behave`.

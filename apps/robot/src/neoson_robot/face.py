@@ -1,15 +1,16 @@
-"""Rosto do robô na tela de 7": dois olhos animados, em tela cheia, sobre fundo preto.
+"""Rosto do robô na tela de 7": olhos animados (e boca), em tela cheia, sobre preto.
 
 Em repouso, o rosto fica 30 min acordado (olhando para os lados e piscando) e 30 min
 dormindo, com transições suaves; depois de uma conversa recomeça acordado. Durante
-a conversa o rosto segue o estado do robô (escutando, carregando, falando, triste no
-erro, sonolento sem servidor) e um emoji da resposta muda a expressão por alguns
-segundos. Esfregar a tela é carinho: os olhos viram arcos
-felizes e balançam enquanto o dedo se move. Três toques rápidos (dedo parado)
-mostram a câmera em tela cheia e dois voltam ao rosto; segurar 3 s com o dedo
-parado, ou Esc, fecha. Dedo que se move não conta como toque nem como segurar,
-então os gestos não se confundem. A lógica (formas, linha do tempo, cena em pixels
-e gestos) não depende de tela e é testada sem Tk; só `run_window` desenha.
+a conversa o rosto segue o estado do robô (escutando, pensando com três pontinhos,
+falando com a boca abrindo e fechando, triste no erro, sonolento sem servidor) e um
+emoji da resposta muda a expressão por alguns segundos, com boca. Esfregar a tela
+é carinho: os olhos viram arcos felizes e balançam enquanto o dedo se move. Três
+toques rápidos (dedo parado) mostram a câmera em tela cheia e dois voltam ao rosto;
+segurar 3 s com o dedo parado, ou Esc, fecha. Dedo que se move não conta como toque
+nem como segurar, então os gestos não se confundem. A lógica (formas, linha do tempo,
+cena em pixels e gestos) não depende de tela e é testada sem Tk; só `run_window`
+desenha.
 Usa só a biblioteca padrão, então também roda copiado sozinho para a Pi
 (`python3 face.py`).
 """
@@ -85,13 +86,35 @@ class Eye:
         )
 
 
+MOUTH_Y = 390.0
+# Partes recolhidas (sem tamanho) não aparecem: a boca e os pontinhos só crescem quando
+# a expressão tem boca ou está pensando.
+NO_MOUTH = Eye(DESIGN_W / 2, MOUTH_Y, 0, 0, 0)
+NO_DOTS = tuple(Eye(DESIGN_W / 2 + dx, MOUTH_Y, 0, 0, 0) for dx in (-52, 0, 52))
+
+
 @dataclass(frozen=True)
 class Face:
     left: Eye
     right: Eye
+    mouth: Eye = NO_MOUTH
+    dots: tuple[Eye, ...] = NO_DOTS  # três pontinhos de "pensando"
 
     def each(self, change: Callable[[Eye], Eye]) -> "Face":
-        return Face(change(self.left), change(self.right))
+        """Muda só os olhos."""
+        return replace(self, left=change(self.left), right=change(self.right))
+
+    def shifted(self, dx: float = 0.0, dy: float = 0.0) -> "Face":
+        """Move o rosto inteiro (olhos, boca e pontinhos)."""
+        return Face(
+            self.left.moved(dx, dy),
+            self.right.moved(dx, dy),
+            self.mouth.moved(dx, dy),
+            tuple(dot.moved(dx, dy) for dot in self.dots),
+        )
+
+    def parts(self) -> tuple[Eye, ...]:
+        return (self.left, self.right, self.mouth, *self.dots)
 
 
 def _pair(
@@ -111,33 +134,57 @@ def _pair(
     )
 
 
+def _grin(w: float, h: float) -> Eye:
+    """Sorriso aberto: a pálpebra de cima cobre a metade, sobra a de baixo ("D")."""
+    return Eye(400, MOUTH_Y, w, h, h / 2, lid=0.5)
+
+
+TALK = Eye(400, MOUTH_Y, 100, 56, 28)
+_HMM = (Eye(250, 220, 140, 140, 56, lid=0.35), Eye(550, 212, 150, 168, 60))
+
 EXPRESSIONS: dict[str, Face] = {
     "neutro": _pair(150, 240, 150, 180, 60),
-    "feliz": _pair(155, 252, 176, 176, 88, smile=1.0),
-    "surpreso": _pair(160, 232, 196, 196, 98),
-    "carinho": _pair(150, 256, 170, 170, 85, smile=1.0),
+    "feliz": replace(_pair(155, 252, 176, 176, 88, smile=1.0), mouth=_grin(96, 64)),
+    "surpreso": replace(
+        _pair(160, 232, 196, 196, 98), mouth=Eye(400, MOUTH_Y + 2, 46, 52, 23)
+    ),
+    "carinho": replace(_pair(150, 256, 170, 170, 85, smile=1.0), mouth=_grin(70, 48)),
     # Estados do robô (e alguns emojis da resposta).
     "escutando": _pair(150, 236, 164, 200, 72),
-    # Olha para o alto, um olho meio fechado: "hmm" (emoji 🤔).
-    "pensando": Face(
-        Eye(250, 220, 140, 140, 56, lid=0.35), Eye(550, 212, 150, 168, 60)
+    # Olha para o alto, um olho meio fechado e a boca de lado: "hmm" (emoji 🤔).
+    "pensando": Face(_HMM[0], _HMM[1], Eye(436, MOUTH_Y, 44, 14, 7)),
+    # Enquanto processa: o mesmo "hmm" e três pontinhos no lugar da boca, que sobem
+    # um depois do outro, como alguém digitando.
+    "carregando": Face(
+        _HMM[0],
+        _HMM[1],
+        dots=tuple(Eye(400 + dx, MOUTH_Y, 30, 30, 15) for dx in (-52, 0, 52)),
     ),
-    # Enquanto processa: os olhos viram dois pontos girando, como um "carregando".
-    "carregando": Face(Eye(310, 240, 64, 64, 32), Eye(490, 240, 64, 64, 32)),
-    "rindo": _pair(155, 250, 184, 150, 75, smile=1.0),
+    "rindo": replace(_pair(155, 250, 184, 150, 75, smile=1.0), mouth=_grin(130, 84)),
     # Um olho aberto e o outro fechado num arco.
     "piscadela": Face(
-        Eye(250, 240, 150, 180, 60), Eye(550, 254, 172, 172, 86, smile=1.0)
+        Eye(250, 240, 150, 180, 60),
+        Eye(550, 254, 172, 172, 86, smile=1.0),
+        _grin(84, 56),
     ),
-    "empolgado": _pair(160, 226, 200, 200, 100),
-    # Olhos de tamanhos diferentes, um meio fechado e inclinado.
+    "empolgado": replace(_pair(160, 226, 200, 200, 100), mouth=_grin(120, 80)),
+    # Olhos de tamanhos diferentes, um meio fechado e inclinado; boca de lado.
     "confuso": Face(
-        Eye(250, 248, 128, 128, 50, lid=0.28, tilt=-0.3), Eye(550, 234, 172, 192, 70)
+        Eye(250, 248, 128, 128, 50, lid=0.28, tilt=-0.3),
+        Eye(550, 234, 172, 192, 70),
+        Eye(430, MOUTH_Y + 2, 56, 16, 8),
     ),
-    # Pálpebras descem do lado de dentro (tilt < 0).
-    "bravo": _pair(150, 246, 160, 150, 56, lid=0.32, tilt=-0.5),
-    "falando": _pair(150, 240, 150, 176, 60),
-    "triste": _pair(150, 258, 150, 150, 58, lid=0.32, tilt=0.4),
+    # Pálpebras descem do lado de dentro (tilt < 0); boca num arco curto para baixo.
+    "bravo": replace(
+        _pair(150, 246, 160, 150, 56, lid=0.32, tilt=-0.5),
+        mouth=Eye(400, MOUTH_Y + 8, 90, 50, 25, smile=1.0),
+    ),
+    # Boca em pílula, que abre e fecha no ritmo da fala (`talking`).
+    "falando": replace(_pair(150, 240, 150, 176, 60), mouth=TALK),
+    "triste": replace(
+        _pair(150, 258, 150, 150, 58, lid=0.32, tilt=0.4),
+        mouth=Eye(400, MOUTH_Y + 10, 100, 60, 30, smile=1.0),
+    ),
     "sonolento": _pair(150, 256, 150, 170, 60, lid=0.55),
     "dormindo": _pair(150, 262, 150, 14, 7),  # olhos fechados: dois traços
 }
@@ -175,6 +222,7 @@ _BLINKS = {"neutro": (1.0, 4.2, 6.9, 7.25), "surpreso": (2.4,)}
 _REPEAT = {
     "escutando": (3.5, 2.0),
     "pensando": (4.0, 3.0),
+    "carregando": (4.0, 3.0),
     "falando": (3.2, 1.5),
     "triste": (4.5, 2.5),
     "sonolento": (6.0, 4.0),
@@ -228,7 +276,12 @@ def mix_eye(a: Eye, b: Eye, t: float) -> Eye:
 
 
 def mix_face(a: Face, b: Face, t: float) -> Face:
-    return Face(mix_eye(a.left, b.left, t), mix_eye(a.right, b.right, t))
+    return Face(
+        mix_eye(a.left, b.left, t),
+        mix_eye(a.right, b.right, t),
+        mix_eye(a.mouth, b.mouth, t),
+        tuple(mix_eye(x, y, t) for x, y in zip(a.dots, b.dots, strict=True)),
+    )
 
 
 def blink_factor(u: float, times: Sequence[float]) -> float:
@@ -250,6 +303,21 @@ def track(u: float, keys: Sequence[tuple[float, float]]) -> float:
     return keys[-1][1]
 
 
+def talking(face: Face, u: float) -> Face:
+    """A boca abre e fecha umas 4 vezes por segundo, com força variando, como sílabas.
+
+    Sem boca na expressão, fala com a pílula do "falando".
+    """
+    opening = abs(math.sin(math.pi * 4.2 * u)) * (
+        0.6 + 0.4 * math.sin(2 * math.pi * 0.8 * u)
+    )
+    mouth = face.mouth if face.mouth.w > 0 else TALK
+    # Aberta, a boca fica um pouco mais estreita; fechada, vira um traço largo.
+    return replace(
+        face, mouth=mouth.scaled(1.08 - 0.16 * opening, 0.25 + 0.75 * opening)
+    )
+
+
 def behave(name: str, u: float, duration: float) -> Face:
     """Expressão `name` no instante `u` da sua fase, com seus movimentos."""
     face = EXPRESSIONS[name]
@@ -258,18 +326,19 @@ def behave(name: str, u: float, duration: float) -> Face:
         dx = track(u, _GLANCE)
         # O olho do lado para onde ele olha fica um pouco maior.
         lean = dx / 60.0 * 0.04
-        face = Face(
-            face.left.moved(dx).scaled(1.0, 1.0 - lean),
-            face.right.moved(dx).scaled(1.0, 1.0 + lean),
+        face = replace(
+            face,
+            left=face.left.moved(dx).scaled(1.0, 1.0 - lean),
+            right=face.right.moved(dx).scaled(1.0, 1.0 + lean),
         )
     elif name == "feliz":
         envelope = min(1.0, max(0.0, (u - TRANSITION) / 0.3), (duration - u) / 0.4)
         hop = abs(math.sin(math.pi * 2.2 * u)) * 12.0 * max(0.0, envelope)
-        face = face.each(lambda eye: eye.moved(dy=-hop))
+        face = face.shifted(dy=-hop)
     elif name == "carinho":
         # Olhos fechados de gosto, balançando devagar de um lado para o outro.
         sway = math.sin(2 * math.pi * 0.8 * u) * 14.0
-        face = face.each(lambda eye: eye.moved(dx=sway))
+        face = face.shifted(dx=sway)
     elif name == "surpreso" and TRANSITION <= u < TRANSITION + 0.5:
         # Já redondos, os olhos dão um salto rápido e voltam ao tamanho.
         pop = 1.0 + 0.12 * math.sin(math.pi * (u - TRANSITION) / 0.5)
@@ -278,39 +347,40 @@ def behave(name: str, u: float, duration: float) -> Face:
         # Atento: sem olhar para os lados, os olhos "respiram" devagar.
         breath = 1.0 + 0.03 * math.sin(2 * math.pi * 0.6 * u)
         face = face.each(lambda eye: eye.scaled(breath))
-    elif name == "pensando":
+    elif name in ("pensando", "carregando"):
         # Olhar para o alto, indo e voltando devagar para o lado.
         drift = 45.0 + 12.0 * math.sin(2 * math.pi * 0.25 * u)
         face = face.each(lambda eye: eye.moved(drift))
-    elif name == "carregando":
-        # Os dois pontos giram em volta do centro, em lados opostos (~1 volta/s).
-        angle = 2 * math.pi * 0.9 * u
-        dx, dy = 90.0 * math.cos(angle), 90.0 * math.sin(angle)
-        left, right = face.left, face.right
-        face = Face(
-            left.moved(DESIGN_W / 2 - dx - left.x, DESIGN_H / 2 - dy - left.y),
-            right.moved(DESIGN_W / 2 + dx - right.x, DESIGN_H / 2 + dy - right.y),
-        )
+        if name == "carregando":
+            # Cada pontinho sobe e volta, um depois do outro, e depois todos param.
+            dots = []
+            for i, dot in enumerate(face.dots):
+                phase = (1.3 * u - 0.2 * i) % 1.0
+                bump = math.sin(math.pi * phase / 0.4) if phase < 0.4 else 0.0
+                dots.append(dot.moved(dy=-16.0 * bump).scaled(1.0 + 0.2 * bump))
+            face = replace(face, dots=tuple(dots))
     elif name == "rindo":
         # Gargalhada: sacode rápido para cima e para baixo.
         shake = abs(math.sin(math.pi * 4.0 * u)) * 10.0
-        face = face.each(lambda eye: eye.moved(dy=-shake))
+        face = face.shifted(dy=-shake)
     elif name == "empolgado":
         # Olhos grandes que pulsam e pulam.
         pulse = 1.0 + 0.08 * abs(math.sin(math.pi * 2.0 * u))
         hop = abs(math.sin(math.pi * 2.0 * u)) * 8.0
-        face = face.each(lambda eye: eye.scaled(pulse).moved(dy=-hop))
+        face = face.each(lambda eye: eye.scaled(pulse)).shifted(dy=-hop)
     elif name == "confuso":
         # Cabeça inclinando de um lado para o outro.
         tilt = math.sin(2 * math.pi * 0.5 * u) * 10.0
-        face = Face(face.left.moved(dy=tilt), face.right.moved(dy=-tilt))
+        face = replace(
+            face, left=face.left.moved(dy=tilt), right=face.right.moved(dy=-tilt)
+        )
     elif name == "bravo":
         tremble = math.sin(2 * math.pi * 7.0 * u) * 2.0
-        face = face.each(lambda eye: eye.moved(dx=tremble))
+        face = face.shifted(dx=tremble)
     elif name == "falando":
         # Pequenos saltos no ritmo da fala.
         bob = abs(math.sin(math.pi * 2.6 * u)) * 6.0
-        face = face.each(lambda eye: eye.moved(dy=-bob))
+        face = talking(face.each(lambda eye: eye.moved(dy=-bob)), u)
     elif name == "sonolento":
         nod = math.sin(2 * math.pi * 0.15 * u) * 6.0  # cochilando
         face = face.each(lambda eye: eye.moved(dy=nod))
@@ -407,6 +477,8 @@ class Animator:
             return face
         weight = ease(min(1.0, r / 0.3, left / 0.4))
         over = behave(self._reacting, r + TRANSITION, self._until - self._reaction)
+        if self._mode == "falando":  # emoji durante a fala: a boca da emoção fala
+            over = talking(over, t - self._since)
         return mix_face(face, over, weight)
 
     def _apply(self, t: float) -> None:
@@ -450,7 +522,14 @@ def rounded_rect(
     return points
 
 
+def _shown(eye: Eye) -> float:
+    """1 para uma parte de verdade; vai a 0 quando ela se recolhe (sem tamanho), para
+    o brilho e as pálpebras de uma boca ou pontinho escondido não aparecerem."""
+    return min(1.0, max(eye.w, eye.h) / 20.0)
+
+
 def eye_outline(eye: Eye, grow: float = 0.0) -> list[float]:
+    grow *= _shown(eye)
     half_w, half_h = eye.w / 2 + grow, eye.h / 2 + grow
     return rounded_rect(
         eye.x - half_w,
@@ -467,7 +546,7 @@ def eyelid_box(eye: Eye) -> list[float]:
     Em smile=0 fica logo abaixo do olho; em smile=1 sobe e recorta o olho redondo
     num arco de pontas finas, como "^".
     """
-    outer = LAYERS[0]
+    outer = LAYERS[0] * _shown(eye)
     half_w, half_h = eye.w / 2 + outer, eye.h / 2 + outer
     hidden = eye.y + 2 * half_h
     smiling = eye.y + 0.43 * eye.h
@@ -481,7 +560,7 @@ def upper_lid(eye: Eye) -> list[float]:
     `lid` diz quanto da altura fica coberto e `tilt` inclina a linha (> 0 baixa o
     lado de fora, como triste). Em lid=0 e tilt=0 fica toda acima do olho.
     """
-    outer = LAYERS[0]
+    outer = LAYERS[0] * _shown(eye)
     x0, x1 = eye.x - eye.w / 2 - outer, eye.x + eye.w / 2 + outer
     top = eye.y - eye.h / 2 - outer
     base = top + eye.lid * (eye.h + 2 * outer)
@@ -497,9 +576,9 @@ def upper_lid(eye: Eye) -> list[float]:
 def scene(face: Face, width: float, height: float) -> list[list[float]]:
     """Coordenadas em pixels de cada item, na ordem de desenho.
 
-    Por olho: as camadas de LAYERS (polígonos), a pálpebra de baixo (oval) e a de
-    cima (polígono). O projeto de 800x480 é escalado para caber na tela e
-    centralizado.
+    Por parte (olhos, boca e os três pontinhos): as camadas de LAYERS (polígonos), a
+    pálpebra de baixo (oval) e a de cima (polígono). O projeto de 800x480 é escalado
+    para caber na tela e centralizado.
     """
     scale = min(width / DESIGN_W, height / DESIGN_H)
     ox, oy = (width - DESIGN_W * scale) / 2, (height - DESIGN_H * scale) / 2
@@ -511,7 +590,7 @@ def scene(face: Face, width: float, height: float) -> list[list[float]]:
         ]
 
     items: list[list[float]] = []
-    for eye in (face.left, face.right):
+    for eye in face.parts():
         items += [place(eye_outline(eye, grow)) for grow in LAYERS]
         items.append(place(eyelid_box(eye)))
         items.append(place(upper_lid(eye)))
@@ -830,7 +909,7 @@ def run_window(
     )
     flat = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
     items: list[int] = []
-    for _ in range(2):
+    for _ in EXPRESSIONS["neutro"].parts():
         for color in colors:
             items.append(canvas.create_polygon(*flat, fill=color, outline=""))
         items.append(canvas.create_oval(0, 0, 0, 0, fill=BACKGROUND, outline=""))

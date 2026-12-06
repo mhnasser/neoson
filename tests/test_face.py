@@ -53,10 +53,10 @@ def bounds(points: list[float]) -> tuple[float, float, float, float]:
 
 
 def gap(a: Face, b: Face) -> float:
-    """Maior diferença entre parâmetros de dois rostos."""
+    """Maior diferença entre parâmetros de dois rostos (olhos, boca e pontinhos)."""
     pairs = zip(
-        astuple(a.left) + astuple(a.right),
-        astuple(b.left) + astuple(b.right),
+        [v for eye in a.parts() for v in astuple(eye)],
+        [v for eye in b.parts() for v in astuple(eye)],
         strict=True,
     )
     return float(max(abs(x - y) for x, y in pairs))
@@ -239,18 +239,35 @@ def test_upper_lid_droops_on_the_outer_side_when_sad() -> None:
     assert max(calm[per_eye - 1][1::2]) <= glow_top  # neutro: toda acima do olho
 
 
-def test_loading_dots_spin_around_the_center() -> None:
-    def center(eye: Eye) -> tuple[float, float]:
-        return eye.x - 400, eye.y - 240
+def test_thinking_shows_three_dots_rising_one_after_another() -> None:
+    rest = [dot.y for dot in EXPRESSIONS["carregando"].dots]
+    assert EXPRESSIONS["carregando"].mouth.w == 0  # pontinhos no lugar da boca
+    raised = []  # qual pontinho está mais alto, ao longo de uma volta
+    for k in range(40):
+        dots = behave("carregando", k / 40 / 1.3, math.inf).dots
+        lift = [base - dot.y for base, dot in zip(rest, dots, strict=True)]
+        assert all(0.0 <= value <= 16.0 + 1e-9 for value in lift)
+        if max(lift) > 1.0:
+            raised.append(lift.index(max(lift)))
+    # Sobem da esquerda para a direita e depois todos param juntos.
+    assert raised == sorted(raised) and set(raised) == {0, 1, 2}
+    # Fora do "pensando", os pontinhos ficam recolhidos e não desenham nada.
+    assert all(dot.w == 0 for dot in EXPRESSIONS["neutro"].dots)
 
-    for u in (0.0, 0.3, 0.7, 1.1):
-        dots = behave("carregando", u, math.inf)
-        (lx, ly), (rx, ry) = center(dots.left), center(dots.right)
-        assert (lx + rx, ly + ry) == pytest.approx((0.0, 0.0), abs=1e-9)
-        assert math.hypot(lx, ly) == pytest.approx(90.0)
-    # Começa onde a expressão parada está: a transição não dá salto.
-    assert gap(behave("carregando", 0.0, math.inf), EXPRESSIONS["carregando"]) < 1e-9
-    assert behave("carregando", 0.3, math.inf).left.y != 240
+
+def test_mouth_talks_while_speaking_and_keeps_talking_with_an_emoji() -> None:
+    assert EXPRESSIONS["neutro"].mouth.w == 0  # em repouso, sem boca
+    animator = Animator()
+    animator.follow("speaking", 120.0)
+    animator.frame(1.0)
+    heights = [animator.frame(2.0 + i / 30).mouth.h for i in range(60)]
+    assert min(heights) < 0.4 * max(heights)  # abre e fecha
+    assert max(heights) == pytest.approx(EXPRESSIONS["falando"].mouth.h, rel=0.1)
+    animator.express("feliz")
+    animator.frame(5.0)
+    smiles = [animator.frame(6.0 + i / 30).mouth for i in range(30)]
+    assert all(mouth.lid == pytest.approx(0.5) for mouth in smiles)  # sorriso "D"
+    assert len({round(mouth.h) for mouth in smiles}) > 5  # que continua falando
 
 
 def test_wink_closes_one_eye_and_anger_lowers_the_inner_lids() -> None:
@@ -273,7 +290,11 @@ def test_animator_rejects_phases_shorter_than_the_transition() -> None:
 def test_scene_scales_and_centers_on_any_screen() -> None:
     calm = EXPRESSIONS["neutro"]
     items = scene(calm, 800, 480)
-    assert len(items) == 2 * (len(LAYERS) + 2)  # camadas e as duas pálpebras
+    # Olhos, boca e três pontinhos, cada um com camadas e as duas pálpebras.
+    per_part = len(LAYERS) + 2
+    assert len(items) == 6 * per_part
+    hidden = items[2 * per_part :]  # boca e pontinhos recolhidos: sem área nenhuma
+    assert all(len({round(v, 6) for v in points[::2]}) == 1 for points in hidden)
     assert bounds(items[2]) == pytest.approx(bounds(eye_outline(calm.left)))
 
     double = scene(calm, 1600, 960)
