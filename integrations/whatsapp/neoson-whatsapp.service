@@ -1,0 +1,21 @@
+[Unit]
+Description=NeoSon WhatsApp bridge
+After=network-online.target neoson-gateway.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=%h/neoson/integrations/whatsapp
+EnvironmentFile=%h/.config/neoson/whatsapp.env
+ExecStart=/usr/bin/env node src/main.mjs
+Restart=on-failure
+RestartSec=15
+RestartPreventExitStatus=78
+TimeoutStopSec=150
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

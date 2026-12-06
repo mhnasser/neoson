@@ -1,30 +1,123 @@
-# Canal de mensagens: WhatsApp planejado
+# WhatsApp local com Baileys
 
-O WhatsApp será usado localmente na Raspberry Pi, aberto em um navegador ou
-em um aplicativo próprio. A escolha entre essas interfaces e a integração
-automática com o motor ficam para uma entrega futura. A versão atual atende
-por voz no Robot e pela API/CLI autenticada; a sessão do WhatsApp ainda não
-foi configurada.
+A ponte em `integrations/whatsapp/` vincula a conta dedicada do NeoSon como um
+dispositivo do WhatsApp. É um processo Node separado na Raspberry Pi; usa a API
+autenticada existente em loopback, sem alterar o motor, banco principal ou voz.
+Baileys é **não oficial**: mudanças do WhatsApp podem quebrar a conexão, exigir
+novo pareamento ou restringir a conta. Use uma conta dedicada.
 
-## Capacidades previstas
+## Comportamento
 
-- Conversar pelo mesmo motor e manter sessão por canal/remetente autorizado.
-- Apresentar ações concretas para aprovação, reutilizando prazo, uso único e
-  revalidação do serviço de ações. Uma resposta textual genérica não aprova ações.
-- Encaminhar documentos e fotos, após confirmação, à ingestão local do
-  [ADR-021](../decisions/ADR-021-Multimodal-Ingestion.md), com os mesmos limites,
-  sanitização e revisão de fatos.
+- Texto privado de **um proprietário** configurado com DDI, diferente da conta do
+  NeoSon. Identidades por telefone/LID são verificadas pelos metadados do Baileys.
+  Número escrito na mensagem não concede acesso.
+- Sessão persistida por proprietário. Grupos, status, histórico importado,
+  mensagens próprias, anexos e mensagens sem texto são ignorados.
+- Ações sensíveis mostram ferramenta, argumentos, validade e os comandos
+  `/aprovar ID` e `/negar ID`. Só ações apresentadas pela ponte são aceitas; o
+  gateway revalida a ação e garante uso único. Um "sim" genérico não aprova.
+- Reentregas são deduplicadas em SQLite. Se o processo cair durante chamada ou
+  envio, o resultado fica **incerto**, sem repetição automática. Confira o efeito
+  na interface autenticada antes de fazer outro pedido.
+- Pedidos ainda não iniciados e respostas calculadas ainda não enviadas aguardam
+  conexão. Um envio já tentado e incerto não é repetido automaticamente. Pode
+  haver mensagem sem resposta; não há garantia de entrega exatamente uma vez.
 
-## Decisões para a implementação futura
+Áudios, fotos e PDFs ainda não são entradas desta ponte. Anexos futuros devem
+reutilizar o [ADR-021](../decisions/ADR-021-Multimodal-Ingestion.md), com confirmação,
+limites e sanitização. A voz do Robot independe deste canal.
 
-Escolher navegador ou aplicativo local e definir como a sessão será vinculada
-na Pi, como identificar remetentes e como proteger os dados da sessão. A eventual
-automação precisa ser especificada antes de instalar dependências. A interface
-local é a decisão de 28/11/2026; ela não cria uma integração automática por si só.
-Esses itens não bloqueiam voz, documentos ou Outlook.
+## Instalação
 
-O adaptador deverá normalizar mensagens para as interfaces existentes do motor,
-isolar sessões e recusar remetentes não autorizados. Dados de contato e conteúdo
-ficam fora dos logs. Reentregas precisam de deduplicação persistente; confirmações
-e ações mantêm seus controles de autorização. Esses comportamentos são requisitos
-futuros e ainda não foram implementados ou testados como canal WhatsApp.
+Requisitos: Node **24 ou superior**, npm e gateway funcionando em loopback.
+Não precisa de Chromium ou Selenium. Este procedimento não reinicia os serviços
+Python. Confira se os arquivos de destino já existem antes de copiá-los; guarde
+uma cópia privada antes de substituir configurações ou unidades.
+
+```bash
+cd "$HOME/neoson/integrations/whatsapp"
+npm ci --ignore-scripts --no-audit --no-fund
+npm test
+install -d -m 700 "$HOME/.config/neoson" "$HOME/.local/share/neoson/whatsapp"
+# Somente se o arquivo de destino ainda não existir:
+install -m 600 whatsapp.env.example "$HOME/.config/neoson/whatsapp.env"
+```
+
+Edite o arquivo em um editor local, sem colocar segredos em comandos/histórico:
+
+| Variável | Valor |
+|---|---|
+| `NEOSON_GATEWAY_URL` | `http://127.0.0.1:8000` ou outro loopback numérico |
+| `NEOSON_API_TOKEN` | Token do proprietário HTTP do gateway; nunca compartilhar |
+| `NEOSON_WHATSAPP_OWNER` | Seu número pessoal com DDI, somente dígitos; `+` inicial opcional |
+| `NEOSON_WHATSAPP_STATE_DIR` | Caminho absoluto do diretório privado criado acima |
+
+Use atribuições literais, sem `export`, comandos ou expansão de variáveis.
+A ponte recusa gateway externo, redirecionamentos HTTP e início sem proprietário.
+Não precisa da chave da OpenAI. O token do gateway dá autoridade de proprietário:
+trate esse arquivo como segredo.
+
+O estado guarda chaves de dispositivo, sessões, mensagens e propostas privadas.
+Diretório `0700`, arquivos `0600`, `UMask=0077`. Não copiar para vault, Git ou backups
+compartilhados. Para backup privado, pare somente a ponte e copie o diretório
+inteiro. Uma trava SQLite impede duas instâncias; o sistema a libera após queda.
+
+## Pareamento
+
+A conta dedicada precisa estar ativa no WhatsApp de um celular. Pare a unidade,
+se já existir, antes de parear para não abrir duas instâncias.
+
+```bash
+cd "$HOME/neoson/integrations/whatsapp"
+node --env-file="$HOME/.config/neoson/whatsapp.env" src/main.mjs --pair
+```
+
+No WhatsApp **da conta do NeoSon**, abra *Dispositivos conectados → Conectar
+dispositivo* e leia o QR no terminal privado. Não compartilhe QR ou capturas.
+`--pair` exige terminal interativo e não responde a mensagens. Ao aparecer
+`paired_stop_before_starting_service`, pressione Ctrl+C antes de iniciar a unidade.
+As chaves persistidas permitem reconectar sem novo QR a cada boot.
+
+## Serviço
+
+A unidade assume checkout em `~/neoson` e `node` no PATH padrão do systemd. Se o
+Node foi instalado no diretório do usuário, ajuste `ExecStart` para o caminho
+absoluto daquele executável. Confira que o diretório de unidades já existe.
+
+```bash
+install -d -m 700 "$HOME/.config/systemd/user"
+# Somente se não houver uma unidade existente:
+install -m 644 neoson-whatsapp.service "$HOME/.config/systemd/user/neoson-whatsapp.service"
+systemctl --user daemon-reload
+systemctl --user enable --now neoson-whatsapp
+systemctl --user is-active neoson-whatsapp
+```
+
+Nenhum gateway, worker, rosto ou voz é reiniciado. Para iniciar no boot sem login,
+confira linger conforme os [serviços contínuos](servicos-continuos.md). Baileys
+reconecta com espera crescente após perda de rede. Logout, substituição da conexão,
+incompatibilidade e bloqueio exigem intervenção: saída 78 impede reinício em laço.
+
+Envie uma mensagem **do número pessoal configurado** para o NeoSon. Confira
+resposta, contexto, rejeição de outro contato, reinício e aprovação de uma ação de
+teste. Os testes offline não comprovam pareamento ou entrega real pelo WhatsApp.
+
+```bash
+journalctl --user -u neoson-whatsapp -n 20 --no-pager
+systemctl --user stop neoson-whatsapp
+```
+
+Os logs próprios contêm apenas eventos operacionais, sem texto, telefone, QR ou
+credenciais. `request_uncertain` exige conferir o resultado antes de repetir.
+`pairing_required` ou `manual_repair_required` exige parar a unidade e revisar os
+dispositivos vinculados antes de parear. Se as credenciais foram revogadas, guarde
+uma cópia privada e mova apenas `auth.sqlite` e seus arquivos auxiliares WAL/SHM
+para fora do diretório, com a ponte parada, antes de pedir novo QR. Preserve
+`bridge.sqlite`: ele mantém deduplicação e vínculo de sessões. Para desativar, use `disable --now`
+somente nessa unidade; os dados e os demais serviços ficam preservados.
+
+## Referências
+
+- [Baileys](https://github.com/WhiskeySockets/Baileys).
+- [API oficial da Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started),
+  alternativa com cadastro, webhook e regras próprias.

@@ -1,0 +1,186 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { Bridge, Gateway, incoming } from '../src/bridge.mjs';
+import { Store } from '../src/store.mjs';
+
+const owner = '15550001111';
+const phone = owner + '@s.whatsapp.net';
+const lid = '12345@lid';
+const session = '11111111-1111-4111-8111-111111111111';
+const run = '22222222-2222-4222-8222-222222222222';
+const actionId = '33333333-3333-4333-8333-333333333333';
+const action = () => ({ id: actionId, run_id: run, session_id: session, tool: 'calendar_create',
+  arguments: { subject: 'Consulta de teste' }, fingerprint: 'immutable-preview',
+  expires_at: new Date(Date.now() + 600_000).toISOString(), state: 'pending' });
+const message = (id = 'M1', text = 'Olá') => ({ key: { id, remoteJid: phone, fromMe: false }, message: { conversation: text } });
+const response = { session_id: session, run_id: run, text: 'Olá!', status: 'completed' };
+
+function fixture(t, gateway = { request: async () => response }) {
+  const directory = mkdtempSync(join(tmpdir(), 'neoson-whatsapp-'));
+  const store = new Store(directory);
+  const sent = [], logs = [];
+  const bridge = new Bridge({ owner, store, gateway,
+    send: async (...args) => { sent.push(args); }, notify: event => logs.push(event) });
+  bridge.online = true;
+  t.after(() => { store.close(); rmSync(directory, { recursive: true }); });
+  return { directory, store, bridge, sent, logs };
+}
+
+test('only the configured private owner can submit text, including authenticated LID mapping', async () => {
+  assert.equal((await incoming(message(), owner)).text, 'Olá');
+  const byLid = message(); byLid.key.remoteJid = lid; byLid.key.remoteJidAlt = phone;
+  assert.equal((await incoming(byLid, owner)).chat, lid);
+  delete byLid.key.remoteJidAlt;
+  assert.ok(await incoming(byLid, owner, async () => phone));
+  assert.equal(await incoming(byLid, owner, async () => 'other' + '@s.whatsapp.net'), undefined);
+  for (const patch of [{ fromMe: true }, { participant: phone }, { remoteJid: 'group' + '@g.us' },
+    { remoteJid: 'status@broadcast' }, { remoteJid: 'other' + '@s.whatsapp.net', remoteJidAlt: phone }, { id: '' }]) {
+    const item = message(); Object.assign(item.key, patch);
+    assert.equal(await incoming(item, owner), undefined);
+  }
+  assert.equal(await incoming({ ...message(), message: { imageMessage: { caption: 'Olá' } } }, owner), undefined);
+  assert.equal((await incoming({ ...message(), message: {
+    ephemeralMessage: { message: { conversation: 'Texto temporário' } },
+  } }, owner)).text, 'Texto temporário');
+  assert.equal(await incoming(message('empty', '   '), owner), undefined);
+});
+
+test('ignores history, handles the entire live batch once, and reuses persisted sessions', async t => {
+  const requests = [];
+  const f = fixture(t, { request: async (path, body) => { requests.push(body); return response; } });
+  await f.bridge.accept({ type: 'append', messages: [message()] });
+  assert.equal(requests.length, 0);
+  await f.bridge.accept({ type: 'notify', messages: [message(), message(), message('M2', 'Tudo bem?')] });
+  assert.equal(f.sent.length, 2);
+  assert.equal(requests[0].session_id, undefined);
+  assert.equal(requests[1].session_id, session);
+  assert.equal(f.store.session('someone-else'), undefined);
+  assert.ok(f.sent.every(([, , id]) => /^[A-Z0-9]+$/.test(id)));
+  assert.throws(() => new Store(f.directory), /locked/);
+});
+
+test('concurrent events keep one consumer and one request per message', async t => {
+  let release, entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  let calls = 0;
+  const f = fixture(t, { request: async () => { calls++; entered(); await gate; return response; } });
+  const first = f.bridge.accept({ type: 'notify', messages: [message()] });
+  await started;
+  const next = f.bridge.accept({ type: 'notify', messages: [message(), message('M2')] });
+  release(); await Promise.all([first, next]);
+  assert.equal(calls, 2); assert.equal(f.sent.length, 2);
+});
+
+test('crash, processing failures and uncertain delivery never repeat a side effect', async t => {
+  let calls = 0;
+  const f = fixture(t, { request: async () => { calls++; throw new Error('private content'); } });
+  await f.bridge.accept({ type: 'notify', messages: [message()] });
+  await f.bridge.accept({ type: 'notify', messages: [message()] });
+  assert.equal(calls, 1); assert.equal(f.sent.length, 0);
+  assert.deepEqual(f.logs, ['request_uncertain']);
+  f.store.enqueue(owner, { id: 'crash', chat: phone, text: 'Do not repeat' });
+  f.store.mark(owner, 'crash', 'working');
+  f.store.close();
+  const reopened = new Store(f.directory);
+  assert.equal(reopened.next(owner), undefined);
+  assert.equal(reopened.session(owner), undefined);
+  // The fixture owns the open handle at cleanup.
+  f.store.db = reopened.db; f.store.lock = reopened.lock;
+});
+
+test('a queued reply survives disconnect; an attempted send is not automatically retried', async t => {
+  const f = fixture(t);
+  f.bridge.gateway.request = async () => { f.bridge.online = false; return response; };
+  await f.bridge.accept({ type: 'notify', messages: [message()] });
+  assert.equal(f.store.next(owner).state, 'ready'); assert.equal(f.sent.length, 0);
+  f.bridge.online = true;
+  f.bridge.send = async () => { throw new Error('uncertain send'); };
+  await f.bridge.drain(); await f.bridge.drain();
+  assert.equal(f.store.next(owner), undefined);
+  assert.deepEqual(f.logs, ['request_uncertain']);
+});
+
+test('a session and duplicate receipt survive reopening the database', async t => {
+  const f = fixture(t);
+  await f.bridge.accept({ type: 'notify', messages: [message()] });
+  f.store.close(); const reopened = new Store(f.directory);
+  assert.equal(reopened.session(owner), session);
+  assert.equal(reopened.enqueue(owner, { id: 'M1', chat: phone, text: 'Olá' }), false);
+  f.store.db = reopened.db; f.store.lock = reopened.lock;
+});
+
+test('approval shows concrete arguments and requires exact command for a presented action', async t => {
+  const calls = [], preview = action();
+  const f = fixture(t, { request: async (path, body) => {
+    calls.push([path, body]);
+    if (path === '/messages') return { ...response, status: 'needs_approval' };
+    if (path.endsWith('/actions')) return [preview];
+    if (path.endsWith('/decision')) return { ...preview, state: body.approve ? 'approved' : 'denied' };
+    if (path.endsWith('/resume')) return { ...preview, state: 'completed' };
+    return preview;
+  } });
+  assert.match(await f.bridge.answer('Crie o compromisso'), /Consulta de teste/);
+  assert.match(await f.bridge.answer('/aprovar ' + actionId), /executada/);
+  assert.deepEqual(calls.at(-2)[1], { approve: true });
+  assert.ok(calls.at(-1)[0].endsWith('/resume'));
+  const count = calls.length;
+  assert.match(await f.bridge.answer('/aprovar sim'), /Use/);
+  assert.equal(calls.length, count);
+  await f.bridge.answer('sim'); assert.equal(calls.at(-2)[0], '/messages');
+  await f.bridge.answer('/negar ' + actionId);
+  assert.deepEqual(calls.at(-1)[1], { approve: false });
+  assert.match(await f.bridge.answer('/aprovar 44444444-4444-4444-8444-444444444444'), /não apresentada/);
+});
+
+test('changed, expired, invalid and completed actions cannot be approved again', async t => {
+  let current = action(); const calls = [];
+  const f = fixture(t, { request: async path => { calls.push(path); return current; } });
+  f.store.saveAction(owner, action());
+  for (const patch of [{ fingerprint: 'changed' }, { session_id: 'other-session' },
+    { expires_at: 'invalid' }, { expires_at: '2000-01-01T00:00:00Z' }, { state: 'completed' }]) {
+    current = { ...action(), ...patch };
+    await f.bridge.answer('/aprovar ' + actionId);
+  }
+  assert.equal(calls.length, 5); assert.ok(calls.every(path => !path.endsWith('/decision')));
+});
+
+test('overlong input never reaches the gateway; oversized previews offer no approval command', async t => {
+  const f = fixture(t, { request: async path => path === '/messages'
+    ? { ...response, status: 'needs_approval' }
+    : [{ ...action(), arguments: { text: 'x'.repeat(60_000) } }] });
+  assert.match(await f.bridge.answer('x'.repeat(8001)), /8.000/);
+  assert.doesNotMatch(await f.bridge.answer('large action'), /\/aprovar/);
+  assert.equal(f.store.action(owner, actionId), undefined);
+});
+
+test('real HTTP request uses bearer, persists context and sends the response via the bridge', async t => {
+  const requests = [];
+  const server = createServer(async (req, res) => {
+    let data = ''; for await (const chunk of req) data += chunk;
+    requests.push({ path: req.url, token: req.headers.authorization, body: JSON.parse(data) });
+    res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(response));
+  });
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const gateway = new Gateway({ url: `http://127.0.0.1:${server.address().port}`, token: 'fake-local-token' });
+  const f = fixture(t, gateway);
+  await f.bridge.accept({ type: 'notify', messages: [message()] });
+  assert.equal(requests[0].token, 'Bearer fake-local-token');
+  assert.equal(requests[0].path, '/api/v1/messages');
+  assert.equal(f.sent[0][1], 'Olá!');
+});
+
+test('HTTP errors and redirects are refused without exposing content', async () => {
+  let options;
+  const gateway = new Gateway({ url: 'http://127.0.0.1', token: 'secret' }, async (_, opts) => {
+    options = opts; return { ok: false, status: 503 };
+  });
+  await assert.rejects(gateway.request('/messages', { text: 'private' }), /gateway_request_failed/);
+  assert.equal(options.redirect, 'error'); assert.ok(options.signal instanceof AbortSignal);
+});

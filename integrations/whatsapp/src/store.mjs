@@ -1,0 +1,70 @@
+import { DatabaseSync } from 'node:sqlite';
+import { join } from 'node:path';
+
+export class Store {
+  constructor(directory) {
+    // A separate SQLite lock survives reconnects and is released by the OS on crash.
+    this.lock = new DatabaseSync(join(directory, 'instance.sqlite'));
+    try {
+      this.lock.exec('BEGIN EXCLUSIVE; CREATE TABLE IF NOT EXISTS instance (id INTEGER)');
+      this.db = new DatabaseSync(join(directory, 'bridge.sqlite'));
+      this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS sessions (owner TEXT PRIMARY KEY, session TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS inbox (
+          owner TEXT NOT NULL, id TEXT NOT NULL, chat TEXT NOT NULL, text TEXT NOT NULL,
+          state TEXT NOT NULL DEFAULT 'queued', reply TEXT, reply_id TEXT,
+          PRIMARY KEY (owner, id)
+        );
+        CREATE TABLE IF NOT EXISTS actions (
+          owner TEXT NOT NULL, id TEXT NOT NULL, preview TEXT NOT NULL,
+          PRIMARY KEY (owner, id)
+        );
+        UPDATE inbox SET state = 'uncertain' WHERE state = 'working';
+      `);
+    } catch (error) {
+      this.db?.close();
+      this.lock.close();
+      throw error;
+    }
+  }
+
+  close() { this.db.close(); this.lock.close(); }
+
+  enqueue(owner, message) {
+    return this.db.prepare('INSERT OR IGNORE INTO inbox (owner,id,chat,text) VALUES (?,?,?,?)')
+      .run(owner, message.id, message.chat, message.text).changes === 1;
+  }
+
+  next(owner) {
+    return this.db.prepare("SELECT * FROM inbox WHERE owner=? AND state IN ('queued','ready') ORDER BY rowid LIMIT 1")
+      .get(owner);
+  }
+
+  mark(owner, id, state) {
+    this.db.prepare('UPDATE inbox SET state=? WHERE owner=? AND id=?').run(state, owner, id);
+  }
+
+  ready(owner, id, reply, replyId) {
+    this.db.prepare("UPDATE inbox SET state='ready', reply=?, reply_id=? WHERE owner=? AND id=?")
+      .run(reply, replyId, owner, id);
+  }
+
+  session(owner, value) {
+    if (value !== undefined) {
+      this.db.prepare('INSERT INTO sessions VALUES (?,?) ON CONFLICT(owner) DO UPDATE SET session=excluded.session')
+        .run(owner, value);
+    }
+    return this.db.prepare('SELECT session FROM sessions WHERE owner=?').get(owner)?.session;
+  }
+
+  saveAction(owner, action) {
+    this.db.prepare('INSERT INTO actions VALUES (?,?,?) ON CONFLICT(owner,id) DO UPDATE SET preview=excluded.preview')
+      .run(owner, action.id, JSON.stringify(action));
+  }
+
+  action(owner, id) {
+    const row = this.db.prepare('SELECT preview FROM actions WHERE owner=? AND id=?').get(owner, id);
+    return row ? JSON.parse(row.preview) : undefined;
+  }
+}
