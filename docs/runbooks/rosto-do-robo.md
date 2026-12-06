@@ -1,16 +1,22 @@
 # Rosto do robô na tela de 7"
 
-O `neoson-face` ocupa a tela touch de 7" com o rosto do robô: dois olhos azuis, no tom da luz
-de fundo do LCD do peito, sobre fundo preto, sem barra de tarefas nem cursor. Duas expressões
-se repetem em loop, com transições suaves de meio segundo:
+O `neoson-face` ocupa a tela touch de 7" com o rosto do robô: olhos, boca e detalhes em
+neon azul, no tom da luz de fundo do LCD do peito, sobre fundo preto, sem barra de tarefas
+nem cursor. Cada forma tem três camadas (brilho escuro, borda na cor base e miolo mais
+claro). Olhos e boca têm sempre o mesmo número de pontos, então uma expressão se transforma
+na outra em meio segundo.
 
-| Expressão | Duração | Movimento |
+| Expressão | Quando | Aparência |
 |---|---|---|
-| Neutro | 8 s | olhos ovais; olha para a esquerda e para a direita e pisca |
-| Surpreso | 4,5 s | olhos redondos e maiores, que dão um salto rápido e piscam |
-
-A expressão **carinho** (olhos fechados em arco, "^ ^", balançando devagar de um lado
-para o outro) não entra no loop: aparece quando alguém esfrega a tela.
+| neutro | repouso (30 min acordado) | olhos redondos; olha para os lados e pisca |
+| dormindo | repouso (30 min dormindo) | olhos fechados em arco, boquinha e "Z"s subindo |
+| escutando | ouvindo o pedido | olhos atentos e ondas de som dos lados |
+| carregando | transcrevendo, pensando, usando ferramenta | olhos se recolhem; anel de pontos girando |
+| falando | respondendo | olhos sorrindo ("^ ^") e barras de som na boca |
+| triste | erro (some sozinho) | pálpebras caídas para fora e lágrimas |
+| sonolento | sem servidor | olhos pesados e um "z" |
+| carinho | esfregar a tela | corações rosa batendo e balançando |
+| feliz, rindo, piscadela, empolgado, surpreso, confuso, pensando, bravo | emoji da resposta (4 s) | arcos com bochechas, "> <", piscadela, estrelas, olhos grandes com boca em "o", espirais, olho desconfiado com pontinhos, olhos vermelhos |
 
 Gestos na tela, que não se confundem: um toque é curto (menos de 0,6 s) e com o dedo
 parado; dedo que se move é carinho e nunca conta como toque nem como segurar.
@@ -67,9 +73,9 @@ labwc inicia sob demanda.
 
 | Opção | Efeito |
 |---|---|
-| `--expression neutro\|feliz\|surpreso\|carinho` | repete só essa expressão (a cada 6 s) |
+| `--expression NOME` | repete só essa expressão (a cada 6 s); nomes na tabela acima |
 | `--fps N` | quadros por segundo (padrão 30, de 5 a 60) |
-| `--color #rrggbb` | cor base dos olhos (padrão `#0a50ff`, azul saturado no tom do LCD 1602) |
+| `--color #rrggbb` | cor base do rosto (padrão `#0a50ff`, azul saturado no tom do LCD 1602) |
 | `--seconds S` | fecha depois de S segundos (padrão 0: não fecha) |
 | `--windowed` | janela de 800x480 em vez de tela cheia, para testar num computador |
 
@@ -150,8 +156,11 @@ scp neoson-pi.local:/tmp/rosto.png .
 
 ## Ajustes
 
-As expressões ficam em `EXPRESSIONS` (posição, tamanho e arredondamento de cada olho, e
-`smile` de 0 a 1 para o arco) e a ordem e a duração em `PROGRAM`. A espessura das camadas
-de cada olho fica em `LAYERS`; as cores saem de uma cor base por `palette` (brilho externo a
-30% da cor, borda na cor e miolo 10% mais perto do branco). Uma expressão nova precisa de uma
-entrada em `EXPRESSIONS` e, se tiver movimento próprio, de um caso em `behave`.
+As expressões ficam em `EXPRESSIONS`: dois olhos e a boca (`Mark`, contorno fechado com `N`
+pontos, feito por `oval`, `stroke` sobre um `arc`, `star` ou `heart`) e detalhes soltos
+(lágrimas, "Z"s, bochechas), que trocam no meio da transição. `lid`/`tilt` do `oval` fazem
+as pálpebras. A ordem e a duração do repouso ficam em `PROGRAM`. A espessura das camadas fica
+em `LAYERS`; as cores saem de uma cor base por `palette` (brilho externo a 28% da cor, borda
+na cor e miolo 30% mais perto do branco); corações e bochechas usam `PINK` e bravo `RED`.
+Uma expressão nova precisa de uma entrada em `EXPRESSIONS` e, se tiver movimento próprio,
+de um caso em `behave`.

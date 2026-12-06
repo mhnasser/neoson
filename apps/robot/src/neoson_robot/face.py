@@ -1,15 +1,15 @@
-"""Rosto do robô na tela de 7": dois olhos animados, em tela cheia, sobre fundo preto.
+"""Rosto do robô na tela de 7": olhos, boca e detalhes em neon sobre fundo preto.
 
 Em repouso, o rosto fica 30 min acordado (olhando para os lados e piscando) e 30 min
 dormindo, com transições suaves; depois de uma conversa recomeça acordado. Durante
-a conversa o rosto segue o estado do robô (escutando, carregando, falando, triste no
-erro, sonolento sem servidor) e um emoji da resposta muda a expressão por alguns
-segundos. Esfregar a tela é carinho: os olhos viram arcos
-felizes e balançam enquanto o dedo se move. Três toques rápidos (dedo parado)
-mostram a câmera em tela cheia e dois voltam ao rosto; segurar 3 s com o dedo
-parado, ou Esc, fecha. Dedo que se move não conta como toque nem como segurar,
-então os gestos não se confundem. A lógica (formas, linha do tempo, cena em pixels
-e gestos) não depende de tela e é testada sem Tk; só `run_window` desenha.
+a conversa o rosto segue o estado do robô (ouvindo com ondas de som, um anel de pontos
+girando enquanto processa, barras de som na boca ao falar, triste no erro, sonolento
+sem servidor) e um emoji da resposta muda a expressão por alguns segundos. Esfregar a
+tela é carinho: olhos de coração que balançam enquanto o dedo se move. Três toques
+rápidos (dedo parado) mostram a câmera em tela cheia e dois voltam ao rosto; segurar
+3 s com o dedo parado, ou Esc, fecha. Dedo que se move não conta como toque nem como
+segurar, então os gestos não se confundem. A lógica (formas, linha do tempo, cena em
+pixels e gestos) não depende de tela e é testada sem Tk; só `run_window` desenha.
 Usa só a biblioteca padrão, então também roda copiado sozinho para a Pi
 (`python3 face.py`).
 """
@@ -26,6 +26,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from functools import cache
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -53,93 +54,421 @@ _ABSINFO = struct.Struct("6i")  # struct input_absinfo (value, min, max, ...)
 # Instantes (s) em que o rosto confere se está mesmo em tela cheia.
 FULLSCREEN_CHECKS = (0.5, 1.0, 2.0, 3.0, 5.0, 8.0, 12.0, 20.0, 30.0, 45.0, 60.0)
 DEFAULT_FPS = 30
-CORNER_STEPS = 8
 
-# Camadas de cada olho, de fora para dentro (quanto crescem além do olho): brilho
+# Camadas de cada forma, de fora para dentro (quanto crescem além dela): brilho
 # externo, borda e miolo. As cores saem de uma cor base por `palette`.
-LAYERS = (9.0, 4.0, 0.0)
+LAYERS = (14.0, 6.0, 0.0)
 DEFAULT_COLOR = "#0a50ff"  # azul saturado, no tom da luz de fundo do LCD do peito
+PINK = "#ff3f8e"  # corações e bochechas
+RED = "#ff2a10"  # bravo
 BACKGROUND = "#000000"
 Box = tuple[float, float, float, float]  # x0, y0, x1, y1
 TOO_TALL = "O pedido não cabe nesta tela. Aprove ou negue pelo canal autenticado."
 
+# Olhos e boca têm sempre N pontos: qualquer forma (círculo, arco, estrela, coração,
+# espiral) se transforma em qualquer outra ponto a ponto, sem salto.
+N = 96
+CENTER = DESIGN_W / 2
+EYE_X, EYE_Y, EYE_R = 125.0, 220.0, 70.0  # distância do centro, altura e raio
+MOUTH_Y = 345.0
+Point = tuple[float, float]
+Points = tuple[float, ...]  # x0, y0, x1, y1, ...
+
+
+def lerp(a: float, b: float, t: float) -> float:
+    return a + (b - a) * t
+
 
 @dataclass(frozen=True)
-class Eye:
-    x: float  # centro
-    y: float
-    w: float
-    h: float
-    radius: float  # raio dos cantos; metade do menor lado = pílula ou círculo
-    smile: float = 0.0  # 0..1: a pálpebra de baixo sobe e o olho vira um arco
-    lid: float = 0.0  # 0..1: quanto da altura a pálpebra de cima cobre
-    tilt: float = 0.0  # inclina a pálpebra de cima: > 0 baixa o lado de fora
+class Mark:
+    """Forma preenchida, desenhada com o brilho em volta; `color` None = cor base."""
 
-    def moved(self, dx: float = 0.0, dy: float = 0.0) -> "Eye":
-        return replace(self, x=self.x + dx, y=self.y + dy)
+    points: Points
+    color: str | None = None
 
-    def scaled(self, sx: float, sy: float | None = None) -> "Eye":
-        sy = sx if sy is None else sy
+    def center(self) -> Point:
+        xs, ys = self.points[::2], self.points[1::2]
+        return (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+
+    def size(self) -> Point:
+        xs, ys = self.points[::2], self.points[1::2]
+        return max(xs) - min(xs), max(ys) - min(ys)
+
+    @property
+    def hidden(self) -> bool:
+        return max(self.size()) < 1.0
+
+    def moved(self, dx: float = 0.0, dy: float = 0.0) -> "Mark":
+        shift = (dx, dy)
         return replace(
-            self, w=self.w * sx, h=self.h * sy, radius=self.radius * min(sx, sy)
+            self, points=tuple(v + shift[i % 2] for i, v in enumerate(self.points))
         )
+
+    def scaled(self, sx: float, sy: float | None = None) -> "Mark":
+        """Estica em volta do próprio centro (sy < 1 é piscar)."""
+        sy = sx if sy is None else sy
+        center, factor = self.center(), (sx, sy)
+        return replace(
+            self,
+            points=tuple(
+                center[i % 2] + (v - center[i % 2]) * factor[i % 2]
+                for i, v in enumerate(self.points)
+            ),
+        )
+
+    def turned(self, degrees: float) -> "Mark":
+        (cx, cy), angle = self.center(), math.radians(degrees)
+        cos, sin = math.cos(angle), math.sin(angle)
+        xs, ys = self.points[::2], self.points[1::2]
+        points: list[float] = []
+        for x, y in zip(xs, ys, strict=True):
+            points += [
+                cx + (x - cx) * cos - (y - cy) * sin,
+                cy + (x - cx) * sin + (y - cy) * cos,
+            ]
+        return replace(self, points=tuple(points))
 
 
 @dataclass(frozen=True)
 class Face:
-    left: Eye
-    right: Eye
+    """Olhos e boca (que se transformam) e detalhes soltos (lágrimas, "zzz"...)."""
 
-    def each(self, change: Callable[[Eye], Eye]) -> "Face":
-        return Face(change(self.left), change(self.right))
+    left: Mark
+    right: Mark
+    mouth: Mark
+    extras: tuple[Mark, ...] = ()
+
+    def eyes(self, change: Callable[[Mark], Mark]) -> "Face":
+        return replace(self, left=change(self.left), right=change(self.right))
+
+    def moved(self, dx: float = 0.0, dy: float = 0.0) -> "Face":
+        return Face(
+            self.left.moved(dx, dy),
+            self.right.moved(dx, dy),
+            self.mouth.moved(dx, dy),
+            tuple(mark.moved(dx, dy) for mark in self.extras),
+        )
+
+
+def outline(points: Sequence[Point], n: int | None = N) -> Points:
+    """Contorno fechado no sentido horário da tela, começando no topo.
+
+    Com `n`, os pontos são redistribuídos à mesma distância uns dos outros: duas formas
+    quaisquer então se transformam sem girar nem se embolar.
+    """
+    out = list(points)
+    if n is not None:
+        ring = [*out, out[0]]
+        steps = [math.dist(a, b) for a, b in zip(ring, ring[1:], strict=False)]
+        total, index, walked = sum(steps), 0, 0.0
+        out = []
+        for k in range(n):
+            target = total * k / n
+            while index < len(steps) - 1 and walked + steps[index] < target:
+                walked += steps[index]
+                index += 1
+            f = (target - walked) / steps[index] if steps[index] else 0.0
+            (x0, y0), (x1, y1) = ring[index], ring[index + 1]
+            out.append((lerp(x0, x1, f), lerp(y0, y1, f)))
+    turns = zip(out, out[1:] + out[:1], strict=True)
+    if sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in turns) < 0:
+        out.reverse()
+    cx = sum(x for x, _ in out) / len(out)
+    cy = sum(y for _, y in out) / len(out)
+
+    def off_top(point: Point) -> float:
+        angle = math.atan2(point[1] - cy, point[0] - cx) + math.pi / 2
+        return abs(math.atan2(math.sin(angle), math.cos(angle)))
+
+    start = min(range(len(out)), key=lambda i: off_top(out[i]))
+    return tuple(v for point in out[start:] + out[:start] for v in point)
+
+
+def oval(
+    cx: float,
+    cy: float,
+    rx: float,
+    ry: float,
+    lid: float = 0.0,
+    tilt: float = 0.0,
+    n: int = N,
+) -> Points:
+    """Olho oval; `lid` é quanto da altura a pálpebra de cima cobre e `tilt` a inclina
+    (> 0 baixa o lado de fora, como triste; < 0 o de dentro, como bravo)."""
+    outer = -1.0 if cx < CENTER else 1.0  # o lado de fora do olho esquerdo é a esquerda
+    top = cy - ry + lid * 2 * ry
+    points = []
+    for k in range(n):
+        a = 2 * math.pi * k / n
+        x, y = cx + rx * math.cos(a), cy + ry * math.sin(a)
+        points.append((x, max(y, top + tilt * ry * outer * (x - cx) / rx)))
+    return outline(points, n)
+
+
+def arc(
+    cx: float,
+    cy: float,
+    rx: float,
+    ry: float,
+    start: float,
+    end: float,
+    steps: int = 24,
+) -> list[Point]:
+    """Pontos de um arco de elipse; graus, 0 à direita e 90 para baixo (tela)."""
+    angles = (math.radians(lerp(start, end, k / steps)) for k in range(steps + 1))
+    return [(cx + rx * math.cos(a), cy + ry * math.sin(a)) for a in angles]
+
+
+def stroke(path: Sequence[Point], width: float, n: int | None = N) -> Points:
+    """Traço de espessura `width` ao longo de um caminho aberto, como contorno."""
+    half, left, right = width / 2, [], []
+    for i, (x, y) in enumerate(path):
+        (ax, ay), (bx, by) = path[max(i - 1, 0)], path[min(i + 1, len(path) - 1)]
+        length = math.hypot(bx - ax, by - ay) or 1.0
+        nx, ny = (ay - by) / length * half, (bx - ax) / length * half
+        left.append((x + nx, y + ny))
+        right.append((x - nx, y - ny))
+    return outline(left + right[::-1], n)
+
+
+def star(cx: float, cy: float, outer: float, inner: float) -> Points:
+    corners = []
+    for k in range(10):
+        r, a = (outer, inner)[k % 2], math.radians(-90 + 36 * k)
+        corners.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return outline(corners)
+
+
+def heart(cx: float, cy: float, size: float) -> Points:
+    points = []
+    for k in range(N):
+        t = 2 * math.pi * k / N
+        x = 16 * math.sin(t) ** 3
+        y = (
+            13 * math.cos(t)
+            - 5 * math.cos(2 * t)
+            - 2 * math.cos(3 * t)
+            - math.cos(4 * t)
+        )
+        points.append((cx + x * size / 16, cy + 2 - y * size / 16))
+    return outline(points)
 
 
 def _pair(
-    gap: float,
-    y: float,
-    w: float,
-    h: float,
-    radius: float,
-    smile: float = 0.0,
-    lid: float = 0.0,
-    tilt: float = 0.0,
-) -> Face:
-    center = DESIGN_W / 2
-    return Face(
-        Eye(center - gap, y, w, h, radius, smile, lid, tilt),
-        Eye(center + gap, y, w, h, radius, smile, lid, tilt),
+    make: Callable[[float, float], Points], color: str | None = None
+) -> tuple[Mark, Mark]:
+    """Os dois olhos; `make(x do centro, lado)` com lado -1 à esquerda e 1 à direita."""
+    return (
+        Mark(make(CENTER - EYE_X, -1.0), color),
+        Mark(make(CENTER + EYE_X, 1.0), color),
     )
 
 
+def _happy(cx: float, side: float) -> Points:
+    """Olho fechado de alegria, em arco para cima: "^"."""
+    return stroke(arc(cx, EYE_Y + 30, 64, 58, 205, 335), 22)
+
+
+def _shut(cx: float, side: float) -> Points:
+    """Olho fechado de sono, em arco para baixo: "◡"."""
+    return stroke(arc(cx, EYE_Y - 10, 56, 36, 25, 155), 18)
+
+
+def _chevron(cx: float, side: float) -> Points:
+    """Olho apertado de riso: ">" à esquerda e "<" à direita."""
+    arm, tip = cx + side * 34, cx - side * 30
+    path = [(lerp(arm, tip, k / 8), lerp(EYE_Y - 36, EYE_Y, k / 8)) for k in range(8)]
+    path += [(lerp(tip, arm, k / 8), lerp(EYE_Y, EYE_Y + 36, k / 8)) for k in range(9)]
+    return stroke(path, 22)
+
+
+def _spiral(cx: float, side: float, phase: float) -> Points:
+    """Olho em espiral, "@", de tontura; cada olho gira para um lado."""
+    path = []
+    for k in range(49):
+        r, a = 10 + 60 * k / 48, side * (phase + 2 * math.pi * 1.75 * k / 48)
+        path.append((cx + r * math.cos(a), EYE_Y + r * math.sin(a)))
+    return stroke(path, 14)
+
+
+def _bar(x0: float, y0: float, x1: float, y1: float, width: float) -> Points:
+    return stroke(((x0, y0), (x1, y1)), width, None)
+
+
+def _blush(out: float = 0.0, y: float = EYE_Y + 66) -> tuple[Mark, ...]:
+    """Bochechas: dois risquinhos rosa embaixo de cada olho, `out` para fora."""
+    marks = []
+    for side in (-1.0, 1.0):
+        cx = CENTER + side * (EYE_X + out)
+        for x in (cx - 14, cx + 14):
+            marks.append(Mark(_bar(x - 6, y + 9, x + 6, y - 9, 8), PINK))
+    return tuple(marks)
+
+
+def _waves(u: float) -> tuple[Mark, ...]:
+    """Ouvindo: dois arcos de som de cada lado, que pulsam para fora."""
+    marks = []
+    for side, (start, end) in ((-1.0, (150, 210)), (1.0, (-30, 30))):
+        cx = CENTER + side * EYE_X
+        for k, radius in enumerate((112.0, 146.0)):
+            r = radius + 6 * math.sin(2 * math.pi * 1.1 * u - k)
+            path = arc(cx, EYE_Y, r, r * 1.05, start, end, 12)
+            marks.append(Mark(stroke(path, 10, None)))
+    return tuple(marks)
+
+
+def _bars(u: float) -> tuple[Mark, ...]:
+    """Falando: barras de som na boca, a do meio mais alta, subindo e descendo."""
+    marks = []
+    for i, size in enumerate((0.35, 0.6, 0.85, 1.0, 0.85, 0.6, 0.35)):
+        wave = (0.5 + 0.5 * math.sin(2 * math.pi * (2.1 * u + 0.6 * i))) * (
+            0.5 + 0.5 * math.sin(2 * math.pi * (1.3 * u + 0.9 * i) + 1)
+        )
+        half = 70 * size * (0.25 + 0.75 * wave) / 2 + 2
+        x = CENTER + (i - 3) * 30
+        marks.append(Mark(_bar(x, MOUTH_Y - half, x, MOUTH_Y + half, 11)))
+    return tuple(marks)
+
+
+def _ring(u: float) -> tuple[Mark, ...]:
+    """Carregando: oito pontos em círculo, girando, cada um menor que o da frente."""
+    marks = []
+    for k in range(8):
+        a = 2 * math.pi * 0.9 * u - k * math.pi / 4
+        x, y = CENTER + 86 * math.cos(a), DESIGN_H / 2 + 86 * math.sin(a)
+        r = 6 + 12 * (1 - k / 8)
+        marks.append(Mark(oval(x, y, r, r, n=20)))
+    return tuple(marks)
+
+
+def _thought(u: float) -> tuple[Mark, ...]:
+    """Pensando: três pontos subindo até o canto, aparecendo um a um."""
+    shown = int((u % 2.0) / 0.5)  # 0 a 3 pontos, a cada meio segundo
+    dots = ((632.0, 128.0, 7.0), (664.0, 100.0, 10.0), (702.0, 68.0, 13.0))
+    return tuple(Mark(oval(x, y, r, r, n=20)) for x, y, r in dots[:shown])
+
+
+def _tears(u: float) -> tuple[Mark, ...]:
+    """Triste: uma lágrima escorrendo de cada olho, pelo lado de fora."""
+    marks = []
+    for side, offset in ((-1.0, 0.0), (1.0, 0.5)):
+        p = (u / 1.8 + offset) % 1.0
+        r = 11 * min(1.0, 5 * p, 5 * (1 - p))
+        if r < 1:
+            continue
+        cx, cy = CENTER + side * (EYE_X + 34), EYE_Y + 60 + 110 * p
+        tip = [(cx, cy - 2.2 * r)]
+        tip += arc(cx, cy, r, r, -60, 240, 20)
+        marks.append(Mark(outline(tip, None)))
+    return tuple(marks)
+
+
+def _zee(cx: float, cy: float, size: float) -> tuple[Mark, ...]:
+    """Um "Z" de três traços."""
+    half, width = size / 2, max(3.0, size / 4)
+    x0, x1, y0, y1 = cx - half, cx + half, cy - half, cy + half
+    return tuple(
+        Mark(_bar(*ends, width))
+        for ends in ((x0, y0, x1, y0), (x1, y0, x0, y1), (x0, y1, x1, y1))
+    )
+
+
+def _zees(u: float, count: int = 3, biggest: float = 30.0) -> tuple[Mark, ...]:
+    """Dormindo: "Z"s que sobem do lado do olho direito, crescendo e sumindo."""
+    marks: tuple[Mark, ...] = ()
+    for i in range(count):
+        p = (u * 0.35 + i / count) % 1.0
+        size = biggest * math.sin(math.pi * p)
+        if size >= 4:
+            marks += _zee(610 + 90 * p, 160 - 110 * p, size)
+    return marks
+
+
+def _vein(pulse: float) -> tuple[Mark, ...]:
+    """Bravo: um "estalo" de raiva no canto, quatro risquinhos em cruz."""
+    marks = []
+    for k in range(4):
+        a = math.radians(45 + 90 * k)
+        near, far = 8 * pulse, 24 * pulse
+        x0, y0 = 668 + near * math.cos(a), 92 + near * math.sin(a)
+        x1, y1 = 668 + far * math.cos(a), 92 + far * math.sin(a)
+        marks.append(Mark(_bar(x0, y0, x1, y1, 7), RED))
+    return tuple(marks)
+
+
+HIDDEN_EYE = Mark((CENTER, DESIGN_H / 2) * N)  # recolhido num ponto (carregando)
+HIDDEN_MOUTH = Mark((CENTER, MOUTH_Y) * N)  # sem boca
+SMILE = Mark(stroke(arc(CENTER, MOUTH_Y - 34, 56, 34, 25, 155), 14))
+OPEN = Mark(oval(CENTER, MOUTH_Y - 16, 60, 44, lid=0.5))  # sorriso aberto, "D"
+WAVY = Mark(
+    stroke(
+        [
+            (CENTER - 60 + 5 * k, MOUTH_Y + 7 * math.sin(2 * math.pi * 1.5 * k / 24))
+            for k in range(25)
+        ],
+        12,
+    )
+)
+
+
+def _face(
+    eyes: tuple[Mark, Mark], mouth: Mark = HIDDEN_MOUTH, extras: tuple[Mark, ...] = ()
+) -> Face:
+    return Face(eyes[0], eyes[1], mouth, extras)
+
+
 EXPRESSIONS: dict[str, Face] = {
-    "neutro": _pair(150, 240, 150, 180, 60),
-    "feliz": _pair(155, 252, 176, 176, 88, smile=1.0),
-    "surpreso": _pair(160, 232, 196, 196, 98),
-    "carinho": _pair(150, 256, 170, 170, 85, smile=1.0),
+    "neutro": _face(_pair(lambda cx, side: oval(cx, EYE_Y, EYE_R, EYE_R))),
+    "feliz": _face(_pair(_happy), extras=_blush()),
+    "surpreso": _face(
+        _pair(lambda cx, side: oval(cx, EYE_Y - 6, 84, 84)),
+        Mark(oval(CENTER, MOUTH_Y, 20, 24)),
+    ),
+    "carinho": _face(
+        _pair(lambda cx, side: heart(cx, EYE_Y - 8, 68), PINK),
+        extras=_blush(62, EYE_Y + 60),
+    ),
     # Estados do robô (e alguns emojis da resposta).
-    "escutando": _pair(150, 236, 164, 200, 72),
-    # Olha para o alto, um olho meio fechado: "hmm" (emoji 🤔).
+    "escutando": _face(
+        _pair(lambda cx, side: oval(cx, EYE_Y, 76, 82)), extras=_waves(0.0)
+    ),
+    # Um olho desconfiado e o outro erguido, boca torta e pontinhos: "hmm" (🤔).
     "pensando": Face(
-        Eye(250, 220, 140, 140, 56, lid=0.35), Eye(550, 212, 150, 168, 60)
+        Mark(oval(CENTER - EYE_X, EYE_Y + 8, 66, 66, lid=0.45, tilt=-0.15)),
+        Mark(oval(CENTER + EYE_X, EYE_Y - 14, 72, 72)),
+        Mark(stroke([(CENTER - 28, MOUTH_Y), (CENTER + 28, MOUTH_Y - 12)], 14)),
+        _thought(1.9),
     ),
-    # Enquanto processa: os olhos viram dois pontos girando, como um "carregando".
-    "carregando": Face(Eye(310, 240, 64, 64, 32), Eye(490, 240, 64, 64, 32)),
-    "rindo": _pair(155, 250, 184, 150, 75, smile=1.0),
-    # Um olho aberto e o outro fechado num arco.
+    # Enquanto processa: os olhos se recolhem e aparece um anel de pontos girando.
+    "carregando": Face(HIDDEN_EYE, HIDDEN_EYE, HIDDEN_MOUTH, _ring(0.0)),
+    "rindo": _face(_pair(_chevron), OPEN),
+    # Um olho aberto e o outro fechado num arco, com sorriso.
     "piscadela": Face(
-        Eye(250, 240, 150, 180, 60), Eye(550, 254, 172, 172, 86, smile=1.0)
+        Mark(oval(CENTER - EYE_X, EYE_Y, EYE_R, EYE_R)),
+        Mark(_happy(CENTER + EYE_X, 1.0)),
+        SMILE,
     ),
-    "empolgado": _pair(160, 226, 200, 200, 100),
-    # Olhos de tamanhos diferentes, um meio fechado e inclinado.
-    "confuso": Face(
-        Eye(250, 248, 128, 128, 50, lid=0.28, tilt=-0.3), Eye(550, 234, 172, 192, 70)
+    "empolgado": _face(_pair(lambda cx, side: star(cx, EYE_Y, 90, 40)), OPEN),
+    "confuso": _face(_pair(lambda cx, side: _spiral(cx, side, 0.0)), WAVY),
+    # Pálpebras descem do lado de dentro (tilt < 0), em vermelho.
+    "bravo": _face(
+        _pair(lambda cx, side: oval(cx, EYE_Y + 6, 74, 66, lid=0.36, tilt=-0.6), RED),
+        extras=_vein(1.0),
     ),
-    # Pálpebras descem do lado de dentro (tilt < 0).
-    "bravo": _pair(150, 246, 160, 150, 56, lid=0.32, tilt=-0.5),
-    "falando": _pair(150, 240, 150, 176, 60),
-    "triste": _pair(150, 258, 150, 150, 58, lid=0.32, tilt=0.4),
-    "sonolento": _pair(150, 256, 150, 170, 60, lid=0.55),
-    "dormindo": _pair(150, 262, 150, 14, 7),  # olhos fechados: dois traços
+    "falando": _face(_pair(_happy), extras=_bars(0.0)),
+    "triste": _face(
+        _pair(lambda cx, side: oval(cx, EYE_Y + 10, 66, 64, lid=0.3, tilt=0.5)),
+        extras=_tears(0.45),
+    ),
+    "sonolento": _face(
+        _pair(lambda cx, side: oval(cx, EYE_Y + 12, 70, 60, lid=0.6, tilt=0.15)),
+        extras=_zees(0.0, 2, 18.0),
+    ),
+    "dormindo": _face(
+        _pair(_shut),
+        Mark(stroke(arc(CENTER, MOUTH_Y - 24, 22, 10, 20, 160), 10)),
+        _zees(0.0),
+    ),
 }
 # Repouso: 30 min acordado (olhando para os lados e piscando) e 30 min dormindo.
 PROGRAM: tuple[tuple[str, float], ...] = (
@@ -175,14 +504,9 @@ _BLINKS = {"neutro": (1.0, 4.2, 6.9, 7.25), "surpreso": (2.4,)}
 _REPEAT = {
     "escutando": (3.5, 2.0),
     "pensando": (4.0, 3.0),
-    "falando": (3.2, 1.5),
     "triste": (4.5, 2.5),
     "sonolento": (6.0, 4.0),
 }
-
-
-def lerp(a: float, b: float, t: float) -> float:
-    return a + (b - a) * t
 
 
 def parse_color(value: str) -> tuple[int, int, int]:
@@ -194,6 +518,7 @@ def parse_color(value: str) -> tuple[int, int, int]:
     return red, green, blue
 
 
+@cache
 def palette(color: str) -> tuple[str, str, str]:
     """Cores das camadas a partir da cor base: brilho escuro, borda e miolo."""
     base = parse_color(color)
@@ -202,7 +527,7 @@ def palette(color: str) -> tuple[str, str, str]:
         channels = (round(lerp(c, target, amount)) for c in base)
         return "#" + "".join(f"{c:02x}" for c in channels)
 
-    return tone(0, 0.7), tone(0, 0.0), tone(255, 0.10)
+    return tone(0, 0.72), tone(0, 0.0), tone(255, 0.3)
 
 
 DEFAULT_PALETTE = palette(DEFAULT_COLOR)
@@ -214,21 +539,19 @@ def ease(t: float) -> float:
     return t * t * (3 - 2 * t)
 
 
-def mix_eye(a: Eye, b: Eye, t: float) -> Eye:
-    return Eye(
-        lerp(a.x, b.x, t),
-        lerp(a.y, b.y, t),
-        lerp(a.w, b.w, t),
-        lerp(a.h, b.h, t),
-        lerp(a.radius, b.radius, t),
-        lerp(a.smile, b.smile, t),
-        lerp(a.lid, b.lid, t),
-        lerp(a.tilt, b.tilt, t),
-    )
+def mix_mark(a: Mark, b: Mark, t: float) -> Mark:
+    points = tuple(lerp(x, y, t) for x, y in zip(a.points, b.points, strict=True))
+    return Mark(points, b.color if t >= 0.5 else a.color)
 
 
 def mix_face(a: Face, b: Face, t: float) -> Face:
-    return Face(mix_eye(a.left, b.left, t), mix_eye(a.right, b.right, t))
+    """Olhos e boca se transformam; os detalhes trocam no meio da transição."""
+    return Face(
+        mix_mark(a.left, b.left, t),
+        mix_mark(a.right, b.right, t),
+        mix_mark(a.mouth, b.mouth, t),
+        b.extras if t >= 0.5 else a.extras,
+    )
 
 
 def blink_factor(u: float, times: Sequence[float]) -> float:
@@ -258,72 +581,72 @@ def behave(name: str, u: float, duration: float) -> Face:
         dx = track(u, _GLANCE)
         # O olho do lado para onde ele olha fica um pouco maior.
         lean = dx / 60.0 * 0.04
-        face = Face(
-            face.left.moved(dx).scaled(1.0, 1.0 - lean),
-            face.right.moved(dx).scaled(1.0, 1.0 + lean),
+        face = replace(
+            face,
+            left=face.left.moved(dx).scaled(1.0, 1.0 - lean),
+            right=face.right.moved(dx).scaled(1.0, 1.0 + lean),
         )
     elif name == "feliz":
         envelope = min(1.0, max(0.0, (u - TRANSITION) / 0.3), (duration - u) / 0.4)
-        hop = abs(math.sin(math.pi * 2.2 * u)) * 12.0 * max(0.0, envelope)
-        face = face.each(lambda eye: eye.moved(dy=-hop))
+        face = face.moved(
+            dy=-abs(math.sin(math.pi * 2.2 * u)) * 12.0 * max(0.0, envelope)
+        )
     elif name == "carinho":
-        # Olhos fechados de gosto, balançando devagar de um lado para o outro.
+        # Corações batendo, balançando devagar de um lado para o outro.
+        beat = 1.0 + 0.07 * abs(math.sin(math.pi * 1.6 * u)) ** 3
         sway = math.sin(2 * math.pi * 0.8 * u) * 14.0
-        face = face.each(lambda eye: eye.moved(dx=sway))
+        face = face.eyes(lambda mark: mark.scaled(beat)).moved(dx=sway)
     elif name == "surpreso" and TRANSITION <= u < TRANSITION + 0.5:
         # Já redondos, os olhos dão um salto rápido e voltam ao tamanho.
         pop = 1.0 + 0.12 * math.sin(math.pi * (u - TRANSITION) / 0.5)
-        face = face.each(lambda eye: eye.scaled(pop))
+        face = face.eyes(lambda mark: mark.scaled(pop))
     elif name == "escutando":
-        # Atento: sem olhar para os lados, os olhos "respiram" devagar.
+        # Atento: sem olhar para os lados, os olhos "respiram" e o som pulsa.
         breath = 1.0 + 0.03 * math.sin(2 * math.pi * 0.6 * u)
-        face = face.each(lambda eye: eye.scaled(breath))
+        face = replace(face.eyes(lambda mark: mark.scaled(breath)), extras=_waves(u))
     elif name == "pensando":
-        # Olhar para o alto, indo e voltando devagar para o lado.
-        drift = 45.0 + 12.0 * math.sin(2 * math.pi * 0.25 * u)
-        face = face.each(lambda eye: eye.moved(drift))
+        # Olhar indo e voltando devagar para o lado; os pontinhos surgem um a um.
+        drift = 18.0 * math.sin(2 * math.pi * 0.25 * u)
+        face = replace(face.eyes(lambda mark: mark.moved(drift)), extras=_thought(u))
     elif name == "carregando":
-        # Os dois pontos giram em volta do centro, em lados opostos (~1 volta/s).
-        angle = 2 * math.pi * 0.9 * u
-        dx, dy = 90.0 * math.cos(angle), 90.0 * math.sin(angle)
-        left, right = face.left, face.right
-        face = Face(
-            left.moved(DESIGN_W / 2 - dx - left.x, DESIGN_H / 2 - dy - left.y),
-            right.moved(DESIGN_W / 2 + dx - right.x, DESIGN_H / 2 + dy - right.y),
-        )
+        face = replace(face, extras=_ring(u))
     elif name == "rindo":
         # Gargalhada: sacode rápido para cima e para baixo.
-        shake = abs(math.sin(math.pi * 4.0 * u)) * 10.0
-        face = face.each(lambda eye: eye.moved(dy=-shake))
+        face = face.moved(dy=-abs(math.sin(math.pi * 4.0 * u)) * 10.0)
     elif name == "empolgado":
-        # Olhos grandes que pulsam e pulam.
+        # Estrelas que pulsam, giram um pouco e pulam.
         pulse = 1.0 + 0.08 * abs(math.sin(math.pi * 2.0 * u))
-        hop = abs(math.sin(math.pi * 2.0 * u)) * 8.0
-        face = face.each(lambda eye: eye.scaled(pulse).moved(dy=-hop))
+        turn = 10.0 * math.sin(2 * math.pi * 0.7 * u)
+        face = face.eyes(lambda mark: mark.scaled(pulse).turned(turn))
+        face = face.moved(dy=-abs(math.sin(math.pi * 2.0 * u)) * 8.0)
     elif name == "confuso":
-        # Cabeça inclinando de um lado para o outro.
+        # Espirais girando e a cabeça inclinando de um lado para o outro.
         tilt = math.sin(2 * math.pi * 0.5 * u) * 10.0
-        face = Face(face.left.moved(dy=tilt), face.right.moved(dy=-tilt))
+        left, right = _pair(lambda cx, side: _spiral(cx, side, 2 * math.pi * 0.6 * u))
+        face = replace(face, left=left.moved(dy=tilt), right=right.moved(dy=-tilt))
     elif name == "bravo":
         tremble = math.sin(2 * math.pi * 7.0 * u) * 2.0
-        face = face.each(lambda eye: eye.moved(dx=tremble))
+        pulse = 1.0 + 0.15 * abs(math.sin(math.pi * 1.5 * u))
+        face = replace(face.eyes(lambda mark: mark.moved(tremble)), extras=_vein(pulse))
     elif name == "falando":
-        # Pequenos saltos no ritmo da fala.
+        # Pequenos saltos no ritmo da fala; as barras da boca sobem e descem.
         bob = abs(math.sin(math.pi * 2.6 * u)) * 6.0
-        face = face.each(lambda eye: eye.moved(dy=-bob))
+        face = replace(face.eyes(lambda mark: mark.moved(dy=-bob)), extras=_bars(u))
+    elif name == "triste":
+        face = replace(face, extras=_tears(u))
     elif name == "sonolento":
         nod = math.sin(2 * math.pi * 0.15 * u) * 6.0  # cochilando
-        face = face.each(lambda eye: eye.moved(dy=nod))
+        face = replace(face, extras=_zees(u, 2, 18.0)).moved(dy=nod)
     elif name == "dormindo":
         breath = math.sin(2 * math.pi * 0.2 * u) * 4.0  # respiração lenta
-        face = face.each(lambda eye: eye.moved(dy=breath))
+        face = replace(face, extras=_zees(u)).moved(dy=breath)
     if name in _REPEAT:
         period, at = _REPEAT[name]
         factor = blink_factor(u % period, (at,))
     else:
         factor = blink_factor(u, _BLINKS.get(name, ()))
     if factor < 1.0:
-        face = face.each(lambda eye: eye.scaled(1.0, factor))
+        face = face.eyes(lambda mark: mark.scaled(1.0, factor))
     return face
 
 
@@ -431,90 +754,27 @@ class Animator:
             self._epoch = t - TRANSITION
 
 
-def rounded_rect(
-    x0: float, y0: float, x1: float, y1: float, radius: float
-) -> list[float]:
-    """Contorno de um retângulo de cantos redondos, sempre com o mesmo nº de pontos."""
-    r = max(0.0, min(radius, (x1 - x0) / 2, (y1 - y0) / 2))
-    corners = (
-        (x1 - r, y0 + r, -90.0),
-        (x1 - r, y1 - r, 0.0),
-        (x0 + r, y1 - r, 90.0),
-        (x0 + r, y0 + r, 180.0),
-    )
-    points: list[float] = []
-    for cx, cy, start in corners:
-        for step in range(CORNER_STEPS + 1):
-            angle = math.radians(start + 90.0 * step / CORNER_STEPS)
-            points += [cx + r * math.cos(angle), cy + r * math.sin(angle)]
-    return points
+def scene(
+    face: Face, width: float, height: float, colors: Sequence[str] = DEFAULT_PALETTE
+) -> list[tuple[list[float], str, float]]:
+    """Polígonos em pixels, na ordem de desenho: (pontos, cor, espessura do contorno).
 
-
-def eye_outline(eye: Eye, grow: float = 0.0) -> list[float]:
-    half_w, half_h = eye.w / 2 + grow, eye.h / 2 + grow
-    return rounded_rect(
-        eye.x - half_w,
-        eye.y - half_h,
-        eye.x + half_w,
-        eye.y + half_h,
-        eye.radius + grow,
-    )
-
-
-def eyelid_box(eye: Eye) -> list[float]:
-    """Pálpebra de baixo: oval preto do tamanho do brilho externo do olho.
-
-    Em smile=0 fica logo abaixo do olho; em smile=1 sobe e recorta o olho redondo
-    num arco de pontas finas, como "^".
-    """
-    outer = LAYERS[0]
-    half_w, half_h = eye.w / 2 + outer, eye.h / 2 + outer
-    hidden = eye.y + 2 * half_h
-    smiling = eye.y + 0.43 * eye.h
-    cy = lerp(hidden, smiling, eye.smile)
-    return [eye.x - half_w, cy - half_h, eye.x + half_w, cy + half_h]
-
-
-def upper_lid(eye: Eye) -> list[float]:
-    """Pálpebra de cima: polígono preto do topo do brilho até uma linha no olho.
-
-    `lid` diz quanto da altura fica coberto e `tilt` inclina a linha (> 0 baixa o
-    lado de fora, como triste). Em lid=0 e tilt=0 fica toda acima do olho.
-    """
-    outer = LAYERS[0]
-    x0, x1 = eye.x - eye.w / 2 - outer, eye.x + eye.w / 2 + outer
-    top = eye.y - eye.h / 2 - outer
-    base = top + eye.lid * (eye.h + 2 * outer)
-    drop = eye.tilt * 0.5 * eye.h
-    # O lado de fora do olho esquerdo é o da esquerda.
-    if eye.x < DESIGN_W / 2:
-        left, right = base + drop, base - drop
-    else:
-        left, right = base - drop, base + drop
-    return [x0, top - 1, x1, top - 1, x1, right, x0, left]
-
-
-def scene(face: Face, width: float, height: float) -> list[list[float]]:
-    """Coordenadas em pixels de cada item, na ordem de desenho.
-
-    Por olho: as camadas de LAYERS (polígonos), a pálpebra de baixo (oval) e a de
-    cima (polígono). O projeto de 800x480 é escalado para caber na tela e
-    centralizado.
+    Cada forma visível sai uma vez por camada de LAYERS: primeiro o brilho de todas,
+    depois a borda e por fim o miolo, para o brilho de uma não cobrir a outra. A camada
+    cresce pelo contorno da mesma cor (no Tk, `width` com cantos redondos). O projeto de
+    800x480 é escalado para caber na tela e centralizado.
     """
     scale = min(width / DESIGN_W, height / DESIGN_H)
-    ox, oy = (width - DESIGN_W * scale) / 2, (height - DESIGN_H * scale) / 2
-
-    def place(points: list[float]) -> list[float]:
-        return [
-            (ox if index % 2 == 0 else oy) + value * scale
-            for index, value in enumerate(points)
-        ]
-
-    items: list[list[float]] = []
-    for eye in (face.left, face.right):
-        items += [place(eye_outline(eye, grow)) for grow in LAYERS]
-        items.append(place(eyelid_box(eye)))
-        items.append(place(upper_lid(eye)))
+    origin = ((width - DESIGN_W * scale) / 2, (height - DESIGN_H * scale) / 2)
+    marks = [
+        m for m in (face.left, face.right, face.mouth, *face.extras) if not m.hidden
+    ]
+    items = []
+    for layer, grow in enumerate(LAYERS):
+        for mark in marks:
+            tones = colors if mark.color is None else palette(mark.color)
+            points = [origin[i % 2] + v * scale for i, v in enumerate(mark.points)]
+            items.append((points, tones[layer], 2 * grow * scale))
     return items
 
 
@@ -828,13 +1088,32 @@ def run_window(
     label = (
         canvas.create_text(0, 0, fill="white", font=("sans", 22)) if status else None
     )
-    flat = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-    items: list[int] = []
-    for _ in range(2):
-        for color in colors:
-            items.append(canvas.create_polygon(*flat, fill=color, outline=""))
-        items.append(canvas.create_oval(0, 0, 0, 0, fill=BACKGROUND, outline=""))
-        items.append(canvas.create_polygon(*flat, fill=BACKGROUND, outline=""))
+    drawn: list[int] = []
+    look: list[tuple[str, float]] = []
+
+    def paint(items: list[tuple[list[float], str, float]]) -> None:
+        """Move os polígonos do quadro anterior; só os recria quando muda o que há na
+        tela (uma lágrima que some, a boca que aparece, outra cor)."""
+        wanted = [(color, width) for _, color, width in items]
+        if wanted == look:
+            for item, (points, _, _) in zip(drawn, items, strict=True):
+                canvas.coords(item, points)
+            return
+        canvas.delete("face")
+        drawn[:] = [
+            canvas.create_polygon(
+                *points,
+                fill=color,
+                outline=color if width else "",
+                width=width,
+                joinstyle="round",
+                tags="face",
+            )
+            for points, color, width in items
+        ]
+        canvas.tag_lower("face")  # embaixo do status e do painel de aprovação
+        look[:] = wanted
+
     panel: list[int] = []
     if prompt is not None:
         # Criados por último: ficam por cima do rosto e do status.
@@ -969,9 +1248,8 @@ def run_window(
             return
         if guard is not None and guard.due(t):
             keep_fullscreen()
-        coords = scene(animator.frame(t), canvas.winfo_width(), canvas.winfo_height())
-        for item, points in zip(items, coords, strict=True):
-            canvas.coords(item, points)
+        size = (canvas.winfo_width(), canvas.winfo_height())
+        paint(scene(animator.frame(t), *size, colors))
         if label is not None and status is not None:
             canvas.coords(label, canvas.winfo_width() / 2, canvas.winfo_height() - 30)
             canvas.itemconfigure(label, text=status(t))
