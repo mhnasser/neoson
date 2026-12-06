@@ -1,0 +1,79 @@
+import { join } from 'node:path';
+import makeWASocket, { Browsers, DisconnectReason } from '@whiskeysockets/baileys';
+import pino from 'pino';
+import qr from 'qrcode-terminal';
+import { config, privateDirectory } from './config.mjs';
+import { Store } from './store.mjs';
+import { authState } from './auth.mjs';
+import { Bridge, Gateway } from './bridge.mjs';
+
+process.umask(0o077);
+const log = event => process.stderr.write(JSON.stringify({ component: 'whatsapp', event }) + '\n');
+let store, auth, socket, bridge;
+let stopping = false;
+
+async function stop(code = 0) {
+  if (stopping) return;
+  stopping = true;
+  if (bridge) bridge.online = false;
+  // Allow the bounded gateway request to finish recording its outcome before closing SQLite.
+  try { await bridge?.running; await socket?.destroy(); }
+  finally { auth?.close(); store?.close(); process.exitCode = code; }
+}
+
+async function main() {
+  const pairing = process.argv.includes('--pair');
+  if (process.argv.slice(2).some(arg => arg !== '--pair')) throw new Error('Argumento inválido.');
+  if (pairing && !process.stdout.isTTY) throw new Error('Pareamento exige terminal privado interativo.');
+  const settings = config();
+  privateDirectory(settings.directory);
+  store = new Store(settings.directory);
+  auth = authState(join(settings.directory, 'auth.sqlite'));
+  if (!auth.state.creds.registered && !pairing) {
+    log('pairing_required');
+    return stop(78);
+  }
+  socket = makeWASocket({
+    auth: auth.state,
+    logger: pino({ level: 'silent' }),
+    browser: Browsers.ubuntu('NeoSon'),
+    autoConnect: false,
+    syncFullHistory: false,
+    shouldSyncHistoryMessage: () => false,
+    markOnlineOnConnect: false,
+    generateHighQualityLinkPreview: false,
+  });
+  bridge = new Bridge({
+    owner: settings.owner, store, gateway: new Gateway(settings), notify: log,
+    send: (chat, text, messageId) => socket.sendMessage(chat, { text, linkPreview: null }, { messageId }),
+  });
+  socket.ev.on('creds.update', () => auth.saveCreds().catch(() => {
+    log('state_write_failed'); void stop(1);
+  }));
+  socket.ev.on('messages.upsert', event => {
+    if (!pairing && !stopping) {
+      void bridge.accept(event, lid => socket.signalRepository.lidMapping.getPNForLID(lid))
+        .catch(() => { log('message_failed'); void stop(1); });
+    }
+  });
+  socket.ev.on('connection.update', update => {
+    bridge.online = update.connection === 'open' || (!update.connection && bridge.online);
+    if (update.qr && pairing) qr.generate(update.qr, { small: true });
+    if (update.connection === 'open') {
+      log(pairing ? 'paired_stop_before_starting_service' : 'connected');
+      if (!pairing) void bridge.drain().catch(() => { log('state_failed'); void stop(1); });
+    } else if (update.connection === 'close') {
+      log('disconnected');
+      const reason = update.lastDisconnect?.error?.output?.statusCode;
+      if ([DisconnectReason.loggedOut, DisconnectReason.forbidden, DisconnectReason.connectionReplaced,
+        DisconnectReason.multideviceMismatch].includes(reason)) {
+        log('manual_repair_required'); void stop(78);
+      }
+    }
+  });
+  process.once('SIGTERM', () => { void stop(); });
+  process.once('SIGINT', () => { void stop(); });
+  await socket.connect();
+}
+
+main().catch(async () => { log('startup_or_connection_failed'); await stop(78); });

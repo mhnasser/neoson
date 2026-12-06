@@ -24,6 +24,17 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Instalar Node para a ponte WhatsApp
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+
+      - name: Testar ponte WhatsApp sem conta ou rede externa
+        working-directory: integrations/whatsapp
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+
       - name: Instalar uv
         uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
