@@ -68,11 +68,11 @@ parado, ou Esc, fecha (gestos no [runbook do rosto](rosto-do-robo.md)). No servi
 `robot-touch`, fechar encerra o processo e o systemd reabre o rosto depois de 15 s
 (`Restart=always`, `RestartSec=15`), tempo para usar outro app na tela; nesse intervalo
 não há escuta. Só `systemctl --user stop` deixa o rosto fechado.
-Enquanto processa (transcrição, modelo ou ferramenta), os olhos se recolhem e um anel de
-pontos gira ("carregando"); ao falar, barras de som animam a boca. Emojis da resposta
-mudam a expressão por 4 s: 😊 feliz, 😂 rindo, 😉 piscadela, 🤩 empolgado, 😮 surpreso,
-😕 confuso, 🤔 pensando, 😢 triste, 😠 bravo, 😴 sono e 🥰 carinho. Não execute outra
-instância do rosto ou do Robot junto.
+Enquanto processa (transcrição, modelo ou ferramenta), os olhos viram dois pontos
+girando ("carregando"). Emojis da resposta mudam a expressão por 4 s: 😊 feliz,
+😂 rindo, 😉 piscadela, 🤩 empolgado, 😮 surpreso, 😕 confuso, 🤔 pensando,
+😢 triste, 😠 bravo, 😴 sono e 🥰 carinho. Não execute outra instância do rosto ou
+do Robot junto.
 
 Modelos da wake word (fora do Git), em `~/neoson-wake` ou `--wake-dir`:
 `melspectrogram.onnx` e `embedding_model.onnx` (openWakeWord v0.5.1) e

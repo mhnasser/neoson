@@ -2,6 +2,7 @@ import math
 import struct
 import subprocess
 from collections.abc import Sequence
+from dataclasses import astuple
 from pathlib import Path
 
 import pytest
@@ -10,38 +11,35 @@ from neoson_robot import face as face_module
 from neoson_robot.face import (
     BLINK,
     CAMERA_COMMAND,
+    CORNER_STEPS,
     DEFAULT_PALETTE,
-    DESIGN_H,
-    DESIGN_W,
     EXPRESSIONS,
     HOLD_TO_CLOSE,
     LAYERS,
     MOOD,
     PET_DISTANCE,
-    PINK,
     PROGRAM,
     REACTION,
-    RED,
     TAP,
     TRANSITION,
     Animator,
     CameraView,
+    Eye,
     Face,
     FullscreenGuard,
     Gestures,
-    Mark,
-    N,
     behave,
     blink_factor,
+    eye_outline,
+    eyelid_box,
     find_touchscreen,
     has_touch_button,
     needs_fullscreen,
-    outline,
-    oval,
     palette,
     parse_color,
     program_face,
     read_touches,
+    rounded_rect,
     scene,
     touch_changes,
 )
@@ -49,83 +47,61 @@ from neoson_robot.face import (
 CYCLE = sum(duration for _, duration in PROGRAM)
 
 
+def bounds(points: list[float]) -> tuple[float, float, float, float]:
+    xs, ys = points[::2], points[1::2]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
 def gap(a: Face, b: Face) -> float:
-    """Maior distância entre os pontos dos olhos e da boca de dois rostos."""
+    """Maior diferença entre parâmetros de dois rostos."""
     pairs = zip(
-        a.left.points + a.right.points + a.mouth.points,
-        b.left.points + b.right.points + b.mouth.points,
+        astuple(a.left) + astuple(a.right),
+        astuple(b.left) + astuple(b.right),
         strict=True,
     )
     return float(max(abs(x - y) for x, y in pairs))
 
 
-def height(mark: Mark) -> float:
-    return mark.size()[1]
+def test_rounded_rect_keeps_point_count_and_bounds() -> None:
+    for radius in (0.0, 20.0, 1000.0):  # 1000: vira pílula sem sair da caixa
+        points = rounded_rect(10, 20, 110, 220, radius)
+        assert len(points) == 2 * 4 * (CORNER_STEPS + 1)
+        assert bounds(points) == pytest.approx((10, 20, 110, 220))
 
 
-def lid_tops(mark: Mark) -> tuple[float, float]:
-    """Topo do olho na parte da esquerda e na da direita (y cresce para baixo)."""
-    cx = mark.center()[0]
-    pairs = list(zip(mark.points[::2], mark.points[1::2], strict=True))
-    return (
-        min(y for x, y in pairs if x < cx - 20),
-        min(y for x, y in pairs if x > cx + 20),
-    )
+def test_glow_layers_grow_around_the_eye() -> None:
+    eye = Eye(400, 240, 150, 180, 46)
+    core = bounds(eye_outline(eye))
+    outer = bounds(eye_outline(eye, LAYERS[0]))
+    assert core == pytest.approx((325, 150, 475, 330))
+    assert outer == pytest.approx((316, 141, 484, 339))
 
 
-def test_every_expression_morphs_point_by_point_and_fits_the_screen() -> None:
-    glow = LAYERS[0]
-    for name in EXPRESSIONS:
-        for u in (0.0, 0.7, 1.3, 2.9):
-            face = behave(name, u, math.inf)
-            for mark in (face.left, face.right, face.mouth):
-                assert len(mark.points) == 2 * N, name
-            for mark in (face.left, face.right, face.mouth, *face.extras):
-                xs, ys = mark.points[::2], mark.points[1::2]
-                assert glow <= min(xs) and max(xs) <= DESIGN_W - glow, name
-                assert glow <= min(ys) and max(ys) <= DESIGN_H - glow, name
+def test_eyelid_hides_below_eye_until_it_smiles() -> None:
+    eye = Eye(400, 240, 176, 176, 88)
+    lid_top = eyelid_box(eye)[1]
+    glow_bottom = bounds(eye_outline(eye, LAYERS[0]))[3]
+    assert lid_top >= glow_bottom - 1e-9
 
-
-def test_outline_spaces_points_evenly_clockwise_from_the_top() -> None:
-    counterclockwise = [(0.0, 0.0), (0.0, 100.0), (100.0, 100.0), (100.0, 0.0)]
-    points = outline(counterclockwise, 8)
-    pairs = list(zip(points[::2], points[1::2], strict=True))
-    assert pairs[0] == pytest.approx((50.0, 0.0))  # meio do lado de cima
-    assert pairs[1] == pytest.approx((100.0, 0.0))  # e segue para a direita
-    steps = zip(pairs, pairs[1:] + pairs[:1], strict=True)
-    assert {round(math.dist(a, b), 6) for a, b in steps} == {50.0}
-
-
-def test_lids_droop_outside_when_sad_and_inside_when_angry() -> None:
-    half = oval(400, 240, 50, 50, lid=0.5)
-    assert min(half[1::2]) == pytest.approx(240)  # pálpebra cobre a metade de cima
-    sad, angry = EXPRESSIONS["triste"], EXPRESSIONS["bravo"]
-    left, right = lid_tops(sad.left)
-    assert left > right + 10  # olho esquerdo: o lado de fora é a esquerda
-    left, right = lid_tops(sad.right)
-    assert right > left + 10
-    left, right = lid_tops(angry.left)
-    assert right > left + 10  # bravo: desce do lado de dentro
-    left, right = lid_tops(angry.right)
-    assert left > right + 10
-    assert angry.left.color == angry.right.color == RED
+    happy = eyelid_box(Eye(400, 240, 176, 176, 88, smile=1.0))
+    eye_top = 240 - 88
+    assert eye_top < happy[1] < 240  # sobra só o arco de cima do olho
+    assert (
+        happy[0] < 400 - 88 and happy[2] > 400 + 88
+    )  # cobre o olho inteiro na largura
 
 
 def test_rest_alternates_awake_and_asleep_for_half_an_hour_each() -> None:
     assert PROGRAM == (("neutro", 1800.0), ("dormindo", 1800.0))
     assert program_face(3.0)[0] == "neutro"
-    name, asleep = program_face(1800.0 + 60)
-    assert name == "dormindo"
-    assert height(asleep.left) < 40  # olhos fechados em arco
-    assert asleep.extras  # "Z"s subindo
+    assert program_face(1800.0 + 60)[0] == "dormindo"
+    assert program_face(1800.0 + 60)[1].left.h < 30  # olhos fechados
     assert program_face(CYCLE + 3.0)[0] == "neutro"
-    # Acordado, repete o olhar e as piscadas a cada 8 s; só olhos, sem susto.
-    again = program_face(8.0 * 100 + 2.8)[1].left.points
-    assert again == pytest.approx(program_face(2.8)[1].left.points)
-    awake = [program_face(TRANSITION + i * 2.99)[1] for i in range(600)]  # ~30 min
-    assert all(face.mouth.hidden and not face.extras for face in awake)
-    widest = max(face.left.size()[0] for face in awake)
-    assert widest < EXPRESSIONS["surpreso"].left.size()[0]
+    # Acordado, repete o olhar e as piscadas a cada 8 s; nunca sorri nem se assusta.
+    assert program_face(8.0 * 100 + 2.8)[1].left.x == program_face(2.8)[1].left.x
+    awake = [program_face(i * 0.37)[1].left for i in range(4865)]  # ~30 min
+    assert max(eye.smile for eye in awake) == 0.0
+    assert max(eye.w for eye in awake) < EXPRESSIONS["surpreso"].left.w
 
 
 def test_no_jumps_between_expressions_or_when_the_loop_restarts() -> None:
@@ -142,9 +118,9 @@ def test_transition_eases_into_the_next_expression() -> None:
     start = program_face(1800.0)[1].left
     middle = program_face(1800.0 + TRANSITION / 2)[1].left
     end = program_face(1800.0 + TRANSITION)[1].left
-    assert height(start) == pytest.approx(height(calm))
-    assert height(asleep) + 10 < height(middle) < height(calm) - 10
-    assert height(end) == pytest.approx(height(asleep))
+    assert start.h == pytest.approx(calm.h)
+    assert asleep.h + 10 < middle.h < calm.h - 10
+    assert end.h == pytest.approx(asleep.h)
 
 
 def test_blinks_close_the_eyes_briefly() -> None:
@@ -152,42 +128,42 @@ def test_blinks_close_the_eyes_briefly() -> None:
     assert blink_factor(0.5, (1.0,)) == 1.0
     open_eye = program_face(0.6)[1].left
     blinking = program_face(1.0 + BLINK / 2)[1].left
-    assert height(blinking) == pytest.approx(height(open_eye) * 0.08, rel=0.01)
+    assert blinking.h == pytest.approx(open_eye.h * 0.08, rel=0.01)
 
 
 def test_neutral_face_glances_to_both_sides() -> None:
     base = EXPRESSIONS["neutro"]
     left = program_face(2.8)[1]
     right = program_face(5.5)[1]
-    assert left.left.center()[0] == pytest.approx(base.left.center()[0] - 60)
-    assert right.right.center()[0] == pytest.approx(base.right.center()[0] + 60)
-    assert height(left.left) > height(left.right)  # o olho do lado do olhar cresce
+    assert left.left.x == pytest.approx(base.left.x - 60)
+    assert right.right.x == pytest.approx(base.right.x + 60)
+    assert left.left.h > left.right.h  # o olho do lado do olhar cresce
 
 
-def test_petting_shows_swaying_hearts_and_surprised_face_pops() -> None:
-    base = EXPRESSIONS["carinho"].left.center()
+def test_petting_closes_the_eyes_happily_and_surprised_face_pops() -> None:
+    base = EXPRESSIONS["carinho"].left
     animator = Animator()
     animator.react(1.0)
     eyes = [animator.frame(1.6 + i * 0.05).left for i in range(20)]
-    assert all(eye.color == PINK for eye in eyes)
-    xs = [eye.center()[0] for eye in eyes]
-    assert min(xs) < base[0] - 5 and max(xs) > base[0] + 5  # balança de lado
-    assert all(eye.center()[1] == pytest.approx(base[1]) for eye in eyes)  # sem pulo
+    assert all(eye.smile == pytest.approx(1.0) for eye in eyes)
+    xs = [eye.x for eye in eyes]
+    assert min(xs) < base.x - 5 and max(xs) > base.x + 5  # balança de lado
+    assert all(eye.y == pytest.approx(base.y) for eye in eyes)  # sem pulo
 
     surprised = EXPRESSIONS["surpreso"].left
     popped = behave("surpreso", TRANSITION + 0.25, 4.5).left
-    assert popped.size()[0] > surprised.size()[0] * 1.05
+    assert popped.w > surprised.w * 1.05
 
 
 def test_petting_lasts_while_rubbing_without_restarting() -> None:
     animator = Animator()
     animator.react(2.0)
-    assert animator.frame(2.0 + 1.0).left.color == PINK
+    assert animator.frame(2.0 + 1.0).left.smile == pytest.approx(1.0)
     animator.react(3.0)  # ainda esfregando: estende, sem voltar ao começo
-    assert animator.frame(3.05).left.color == PINK
-    assert animator.frame(2.0 + REACTION + 0.1).left.color == PINK
-    assert animator.frame(3.0 + REACTION + 0.1).left.color is None
-    assert animator.frame(3.5).left.color is None  # reação já terminou
+    assert animator.frame(3.05).left.smile == pytest.approx(1.0)
+    assert animator.frame(2.0 + REACTION + 0.1).left.smile == pytest.approx(1.0)
+    assert animator.frame(3.0 + REACTION + 0.1).left.smile == 0.0
+    assert animator.frame(3.5).left.smile == 0.0  # reação já terminou
 
 
 def test_face_follows_robot_states_smoothly_and_returns_to_the_loop() -> None:
@@ -196,16 +172,14 @@ def test_face_follows_robot_states_smoothly_and_returns_to_the_loop() -> None:
     animator.follow("listening", 10.0)
     frames = [animator.frame(1.0 + i * 0.02) for i in range(1, 60)]
     assert max(gap(a, b) for a, b in zip(frames, frames[1:], strict=False)) < 10
-    listening = EXPRESSIONS["escutando"].left.size()[0]
-    assert frames[-1].left.size()[0] == pytest.approx(listening, rel=0.05)
-    assert frames[-1].extras  # ondas de som dos lados
+    assert frames[-1].left.w == pytest.approx(EXPRESSIONS["escutando"].left.w, rel=0.05)
 
     animator.follow("thinking", 120.0)
     animator.frame(3.0)
-    # Processando, os olhos se recolhem e um anel de pontos gira.
-    loading = animator.frame(3.0 + TRANSITION)
-    assert loading.left.hidden and loading.right.hidden
-    assert len(loading.extras) == 8
+    # Processando, os olhos viram os pontos do "carregando".
+    assert animator.frame(3.0 + TRANSITION).left.w == pytest.approx(
+        EXPRESSIONS["carregando"].left.w
+    )
     animator.follow("idle", 0.0)
     animator.frame(4.0)
     # Depois de conversar, o repouso recomeça acordado (não volta a dormir na hora).
@@ -215,9 +189,7 @@ def test_face_follows_robot_states_smoothly_and_returns_to_the_loop() -> None:
     # Erro some sozinho, como o aviso do peito: o rosto não fica triste para sempre.
     animator.follow("error", 5.0)
     animator.frame(10.0)
-    sad = animator.frame(10.0 + 1.0)
-    outer, inner = lid_tops(sad.left)
-    assert outer > inner and sad.extras  # pálpebra caída e lágrimas
+    assert animator.frame(10.0 + 1.0).left.tilt > 0
     animator.frame(10.0 + 5.0)
     assert gap(animator.frame(10.0 + 5.0 + TRANSITION), awake) < 1e-9
 
@@ -225,26 +197,22 @@ def test_face_follows_robot_states_smoothly_and_returns_to_the_loop() -> None:
 def test_talking_while_asleep_wakes_the_rest_program_up() -> None:
     animator = Animator()
     animator.frame(1900.0)
-    assert height(animator.frame(1901.0).left) < 40  # dormindo
+    assert animator.frame(1901.0).left.h < 30  # dormindo
     animator.follow("listening", 120.0)
     animator.frame(1902.0)
     animator.follow("idle", 0.0)
     animator.frame(1910.0)
-    assert height(animator.frame(1912.0).left) > 100  # acordado de novo
+    assert animator.frame(1912.0).left.h > 100  # acordado de novo
 
 
 def test_emoji_expression_shows_for_a_while_over_the_state() -> None:
-    def blushing(face: Face) -> bool:
-        return any(mark.color == PINK for mark in face.extras)
-
     animator = Animator()
     animator.follow("speaking", 120.0)
     animator.express("feliz")
     animator.express("zangado")  # desconhecida: ignorada, a anterior continua
     animator.frame(2.0)
-    assert blushing(animator.frame(2.0 + 1.0))
-    talking = animator.frame(2.0 + MOOD + 0.1)
-    assert not blushing(talking) and len(talking.extras) == 7  # barras da fala
+    assert animator.frame(2.0 + 1.0).left.smile == pytest.approx(1.0)
+    assert animator.frame(2.0 + MOOD + 0.1).left.smile == 0.0
 
 
 def test_every_robot_state_and_server_expression_exists_on_the_face() -> None:
@@ -259,29 +227,40 @@ def test_every_robot_state_and_server_expression_exists_on_the_face() -> None:
         animator.frame(1.0)
 
 
-def test_loading_ring_spins_around_the_center() -> None:
-    for u in (0.0, 0.3, 0.7):
-        ring = behave("carregando", u, math.inf)
-        assert ring.left.hidden and ring.right.hidden and ring.mouth.hidden
-        for mark in ring.extras:
-            x, y = mark.center()
-            assert math.hypot(x - 400, y - 240) == pytest.approx(86.0, abs=0.5)
-    head = behave("carregando", 0.0, math.inf).extras[0]
-    later = behave("carregando", 0.1, math.inf).extras[0]
-    assert head.center() != pytest.approx(later.center())
-    sizes = [mark.size()[0] for mark in behave("carregando", 0.0, math.inf).extras]
-    assert sizes == sorted(sizes, reverse=True)  # cada ponto menor que o da frente
+def test_upper_lid_droops_on_the_outer_side_when_sad() -> None:
+    per_eye = len(LAYERS) + 2
+    sad = scene(EXPRESSIONS["triste"], 800, 480)
+    # Pálpebra: (x0, topo), (x1, topo), (x1, y à direita), (x0, y à esquerda).
+    left, right = sad[per_eye - 1], sad[2 * per_eye - 1]
+    assert left[7] > left[5]  # olho esquerdo: o lado de fora é o da esquerda
+    assert right[5] > right[7]
+    calm = scene(EXPRESSIONS["neutro"], 800, 480)
+    glow_top = bounds(calm[0])[1]
+    assert max(calm[per_eye - 1][1::2]) <= glow_top  # neutro: toda acima do olho
 
 
-def test_wink_and_laughter_shapes() -> None:
+def test_loading_dots_spin_around_the_center() -> None:
+    def center(eye: Eye) -> tuple[float, float]:
+        return eye.x - 400, eye.y - 240
+
+    for u in (0.0, 0.3, 0.7, 1.1):
+        dots = behave("carregando", u, math.inf)
+        (lx, ly), (rx, ry) = center(dots.left), center(dots.right)
+        assert (lx + rx, ly + ry) == pytest.approx((0.0, 0.0), abs=1e-9)
+        assert math.hypot(lx, ly) == pytest.approx(90.0)
+    # Começa onde a expressão parada está: a transição não dá salto.
+    assert gap(behave("carregando", 0.0, math.inf), EXPRESSIONS["carregando"]) < 1e-9
+    assert behave("carregando", 0.3, math.inf).left.y != 240
+
+
+def test_wink_closes_one_eye_and_anger_lowers_the_inner_lids() -> None:
     wink = EXPRESSIONS["piscadela"]
-    assert height(wink.left) > 2 * height(wink.right)  # um aberto, outro em arco
-    assert not wink.mouth.hidden
-    laugh = EXPRESSIONS["rindo"]
-    # ">" à esquerda e "<" à direita: a ponta aponta para o meio.
-    left_tip = max(laugh.left.points[::2])
-    assert left_tip - laugh.left.center()[0] > 20
-    assert laugh.right.center()[0] - min(laugh.right.points[::2]) > 20
+    assert (wink.left.smile, wink.right.smile) == (0.0, 1.0)
+    per_eye = len(LAYERS) + 2
+    angry = scene(EXPRESSIONS["bravo"], 800, 480)
+    left, right = angry[per_eye - 1], angry[2 * per_eye - 1]
+    assert left[5] > left[7]  # olho esquerdo: o lado de dentro é o da direita
+    assert right[7] > right[5]
 
 
 def test_animator_rejects_phases_shorter_than_the_transition() -> None:
@@ -291,34 +270,26 @@ def test_animator_rejects_phases_shorter_than_the_transition() -> None:
         Animator(())
 
 
-def test_scene_layers_scale_and_center_on_any_screen() -> None:
+def test_scene_scales_and_centers_on_any_screen() -> None:
     calm = EXPRESSIONS["neutro"]
     items = scene(calm, 800, 480)
-    # Dois olhos (a boca escondida não sai), brilho de todos, depois borda e miolo.
-    assert [width for _, _, width in items] == [28, 28, 12, 12, 0, 0]
-    assert [color for _, color, _ in items] == [
-        c for c in DEFAULT_PALETTE for _ in "lr"
-    ]
-    assert items[4][0] == pytest.approx(list(calm.left.points))
+    assert len(items) == 2 * (len(LAYERS) + 2)  # camadas e as duas pálpebras
+    assert bounds(items[2]) == pytest.approx(bounds(eye_outline(calm.left)))
 
     double = scene(calm, 1600, 960)
-    assert double[4][0] == pytest.approx([2 * value for value in items[4][0]])
-    assert double[0][2] == 2 * items[0][2]
+    assert double[2] == pytest.approx([2 * value for value in items[2]])
 
     wide = scene(calm, 1024, 480)  # sobra largura: centraliza
-    assert wide[4][0][0] == pytest.approx(items[4][0][0] + 112)
-    assert wide[4][0][1] == pytest.approx(items[4][0][1])
-
-    hearts = scene(EXPRESSIONS["carinho"], 800, 480, palette("#ff8800"))
-    assert hearts[-1][1] == palette(PINK)[2]  # corações rosa em qualquer cor base
+    assert wide[2][0] == pytest.approx(items[2][0] + 112)
+    assert wide[2][1] == pytest.approx(items[2][1])
 
 
 def test_palette_derives_glow_rim_and_core_from_one_color() -> None:
     assert parse_color(" #1F66FF ") == (31, 102, 255)
     outer, rim, core = palette("#1f66ff")
     assert rim == "#1f66ff"
-    assert outer == "#091d47"  # 28% da cor: brilho escuro
-    assert core == "#6294ff"  # 30% em direção ao branco: miolo mais claro
+    assert outer == "#091f4c"  # 30% da cor: brilho escuro
+    assert core == "#3575ff"  # 10% em direção ao branco: miolo um pouco mais claro
     assert DEFAULT_PALETTE == palette("#0a50ff")
     for bad in ("1f66ff", "#1f66f", "#1f66fz"):
         with pytest.raises(ValueError):
