@@ -8,6 +8,8 @@ import { createServer } from 'node:http';
 import { Bridge, Gateway, incoming } from '../src/bridge.mjs';
 import { Store } from '../src/store.mjs';
 
+process.env.TZ = 'America/Sao_Paulo';
+
 const owner = '15550001111';
 const phone = owner + '@s.whatsapp.net';
 const lid = '12345@lid';
@@ -15,7 +17,8 @@ const session = '11111111-1111-4111-8111-111111111111';
 const run = '22222222-2222-4222-8222-222222222222';
 const actionId = '33333333-3333-4333-8333-333333333333';
 const action = () => ({ id: actionId, run_id: run, session_id: session, tool: 'calendar_create',
-  arguments: { subject: 'Consulta de teste' }, fingerprint: 'immutable-preview',
+  arguments: { title: 'Consulta de teste', start: '2026-12-09T13:00:00-03:00', end: '2026-12-09T14:00:00-03:00' },
+  fingerprint: 'immutable-preview',
   expires_at: new Date(Date.now() + 600_000).toISOString(), state: 'pending' });
 const message = (id = 'M1', text = 'Olá') => ({ key: { id, remoteJid: phone, fromMe: false }, message: { conversation: text } });
 const response = { session_id: session, run_id: run, text: 'Olá!', status: 'completed' };
@@ -149,7 +152,9 @@ test('a short reply right after a single preview decides it; anything else clear
     return preview;
   } });
   const shown = await f.bridge.answer('Crie o compromisso');
-  assert.match(shown, /Expira às \d\d:\d\d/); assert.match(shown, /sim/); assert.doesNotMatch(shown, /\/aprovar/);
+  assert.match(shown, /Posso criar este compromisso\?\n\*Consulta de teste\*\nquarta-feira, 09\/12, das 13:00 às 14:00/);
+  assert.match(shown, /Vale até \d\d:\d\d/); assert.match(shown, /sim/);
+  assert.doesNotMatch(shown, /\/aprovar|Argumentos|-03:00/);
   assert.match(await f.bridge.answer('Aprovado!'), /executada/);
   assert.deepEqual(calls.at(-2)[1], { approve: true });
   await f.bridge.answer('sim'); assert.equal(calls.at(-2)[0], '/messages');
@@ -191,7 +196,7 @@ test('changed, expired, invalid and completed actions cannot be approved again',
 test('overlong input never reaches the gateway; oversized previews offer no approval command', async t => {
   const f = fixture(t, { request: async path => path === '/messages'
     ? { ...response, status: 'needs_approval' }
-    : [{ ...action(), arguments: { text: 'x'.repeat(60_000) } }] });
+    : [{ ...action(), tool: 'web_fetch', arguments: { text: 'x'.repeat(60_000) } }] });
   assert.match(await f.bridge.answer('x'.repeat(8001)), /8.000/);
   assert.doesNotMatch(await f.bridge.answer('large action'), /\/aprovar/);
   assert.equal(f.store.action(owner, actionId), undefined);

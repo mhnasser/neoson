@@ -15,6 +15,15 @@ const SHORT = Object.fromEntries([
 ]);
 const plain = text => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s.!]+$/, '');
 const hour = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const day = iso => new Date(iso).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' });
+// Arguments were validated by the gateway before the action was created.
+const DESCRIBE = {
+  calendar_create: a => `📅 Posso criar este compromisso?\n*${a.title}*\n${day(a.start)}, das ${hour(a.start)} às `
+    + (day(a.end) === day(a.start) ? hour(a.end) : `${day(a.end)}, ${hour(a.end)}`),
+  email_draft: a => `✉️ Posso criar este rascunho? Ele não será enviado.\nPara: ${a.recipient}\nAssunto: ${a.subject}\n\n${a.body}`,
+};
+const describe = action => DESCRIBE[action.tool]?.(action.arguments) ?? `Posso executar *${action.tool}*?\n`
+  + Object.entries(action.arguments).map(([key, value]) => `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`).join('\n');
 
 export async function incoming(message, owner, resolveLid) {
   const key = message.key;
@@ -129,9 +138,9 @@ export class Bridge {
           || typeof action.tool !== 'string' || !Number.isFinite(Date.parse(action.expires_at))) {
         throw new Error('invalid_action');
       }
-      const shown = `Ação: ${action.tool}\nArgumentos: ${JSON.stringify(action.arguments)}\nExpira às ${hour(action.expires_at)}.\n`;
-      return shown + (actions.length === 1 ? 'Responda *sim* para autorizar ou *não* para recusar.'
-        : `Para autorizar: /aprovar ${action.id}\nPara recusar: /negar ${action.id}`);
+      return describe(action) + '\n\n' + (actions.length === 1
+        ? `Responda *sim* ou *não*. Vale até ${hour(action.expires_at)}.`
+        : `Para autorizar: /aprovar ${action.id}\nPara recusar: /negar ${action.id}\nVale até ${hour(action.expires_at)}.`);
     });
     const reply = previews.join('\n\n');
     // Never offer commands for a preview truncated by the transport.

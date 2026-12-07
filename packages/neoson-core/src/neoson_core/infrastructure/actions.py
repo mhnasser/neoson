@@ -13,6 +13,7 @@ from neoson_core.engine.actions import (
     ActionNotFound,
     ActionView,
     PendingAction,
+    canonical,
     checksum,
 )
 from neoson_core.engine.messages import ToolCall
@@ -153,6 +154,28 @@ def _event(c: sqlite3.Connection, action: PendingAction, state: str) -> None:
     )
 
 
+OUTCOMES = {
+    "completed": "concluída",
+    "denied": "recusada pelo usuário",
+    "unknown": "aprovada, mas sem confirmação de que foi concluída",
+    "invalid": "não executada: incompatível com as permissões atuais",
+}
+
+
+def _note(c: sqlite3.Connection, action: PendingAction, state: str) -> None:
+    # Sem o desfecho no histórico, o modelo propõe a mesma ação a cada mensagem.
+    call = action.call
+    c.execute(
+        "INSERT INTO messages (session_id, role, content, created_at)"
+        " VALUES (?, 'assistant', ?, ?)",
+        (
+            str(action.session_id),
+            f"Ação {call.name} {canonical(dict(call.arguments))}: {OUTCOMES[state]}.",
+            now_iso(),
+        ),
+    )
+
+
 class SqliteActionStore:
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -199,6 +222,8 @@ class SqliteActionStore:
                 (state, decision, now_iso(), str(action_id)),
             )
             _event(c, view.action, state)
+            if not approve:
+                _note(c, view.action, state)
             return ActionView(view.action, state, decision)
 
     def claim(self, action: PendingAction) -> bool:
@@ -232,3 +257,4 @@ class SqliteActionStore:
                 (state, now_iso(), str(action.id)),
             )
             _event(c, action, state)
+            _note(c, action, state)
