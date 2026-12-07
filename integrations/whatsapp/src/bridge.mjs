@@ -16,14 +16,21 @@ const SHORT = Object.fromEntries([
 const plain = text => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s.!]+$/, '');
 const hour = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const day = iso => new Date(iso).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' });
-// Arguments were validated by the gateway before the action was created.
+// Single-line fields must not forge extra preview lines.
+const line = value => String(value).replace(/\s+/g, ' ');
 const DESCRIBE = {
-  calendar_create: a => `📅 Posso criar este compromisso?\n*${a.title}*\n${day(a.start)}, das ${hour(a.start)} às `
-    + (day(a.end) === day(a.start) ? hour(a.end) : `${day(a.end)}, ${hour(a.end)}`),
-  email_draft: a => `✉️ Posso criar este rascunho? Ele não será enviado.\nPara: ${a.recipient}\nAssunto: ${a.subject}\n\n${a.body}`,
+  calendar_create: ['end,start,title', a => `📅 Posso criar este compromisso?\n*${line(a.title)}*\n`
+    + `${day(a.start)}, das ${hour(a.start)} às `
+    + (day(a.end) === day(a.start) ? hour(a.end) : `${day(a.end)}, ${hour(a.end)}`)],
+  email_draft: ['body,recipient,subject', a => '✉️ Posso criar este rascunho? Ele não será enviado.\n'
+    + `Para: ${line(a.recipient)}\nAssunto: ${line(a.subject)}\n\n${a.body}`],
 };
-const describe = action => DESCRIBE[action.tool]?.(action.arguments) ?? `Posso executar *${action.tool}*?\n`
-  + Object.entries(action.arguments).map(([key, value]) => `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`).join('\n');
+// Only an exact argument set gets the friendly layout; anything else shows every value as JSON.
+const describe = ({ tool, arguments: args }) => {
+  const [keys, text] = DESCRIBE[tool] ?? [];
+  if (keys === Object.keys(args).sort().join()) return text(args);
+  return `Posso executar *${tool}*?\n` + Object.entries(args).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join('\n');
+};
 
 export async function incoming(message, owner, resolveLid) {
   const key = message.key;
