@@ -20,6 +20,7 @@ export class Store {
           owner TEXT NOT NULL, id TEXT NOT NULL, preview TEXT NOT NULL,
           PRIMARY KEY (owner, id)
         );
+        CREATE TABLE IF NOT EXISTS awaiting (owner TEXT PRIMARY KEY, ids TEXT NOT NULL);
         UPDATE inbox SET state = 'uncertain' WHERE state = 'working';
       `);
     } catch (error) {
@@ -61,6 +62,17 @@ export class Store {
   saveAction(owner, action) {
     this.db.prepare('INSERT INTO actions VALUES (?,?,?) ON CONFLICT(owner,id) DO UPDATE SET preview=excluded.preview')
       .run(owner, action.id, JSON.stringify(action));
+  }
+
+  // Actions of the last preview, while it is still the latest exchange; null clears.
+  awaiting(owner, ids) {
+    if (ids === null) this.db.prepare('DELETE FROM awaiting WHERE owner=?').run(owner);
+    else if (ids !== undefined) {
+      this.db.prepare('INSERT INTO awaiting VALUES (?,?) ON CONFLICT(owner) DO UPDATE SET ids=excluded.ids')
+        .run(owner, JSON.stringify(ids));
+    }
+    const row = this.db.prepare('SELECT ids FROM awaiting WHERE owner=?').get(owner);
+    return row ? JSON.parse(row.ids) : undefined;
   }
 
   action(owner, id) {

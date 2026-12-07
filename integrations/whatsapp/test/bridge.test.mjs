@@ -138,6 +138,44 @@ test('approval shows concrete arguments and requires exact command for a present
   assert.match(await f.bridge.answer('/aprovar 44444444-4444-4444-8444-444444444444'), /não apresentada/);
 });
 
+test('a short reply right after a single preview decides it; anything else clears the shortcut', async t => {
+  const calls = [], preview = action();
+  const f = fixture(t, { request: async (path, body) => {
+    calls.push([path, body]);
+    if (path === '/messages') return { ...response, status: 'needs_approval' };
+    if (path.endsWith('/actions')) return [preview];
+    if (path.endsWith('/decision')) return { ...preview, state: body.approve ? 'approved' : 'denied' };
+    if (path.endsWith('/resume')) return { ...preview, state: 'completed' };
+    return preview;
+  } });
+  const shown = await f.bridge.answer('Crie o compromisso');
+  assert.match(shown, /Expira às \d\d:\d\d/); assert.match(shown, /sim/); assert.doesNotMatch(shown, /\/aprovar/);
+  assert.match(await f.bridge.answer('Aprovado!'), /executada/);
+  assert.deepEqual(calls.at(-2)[1], { approve: true });
+  await f.bridge.answer('sim'); assert.equal(calls.at(-2)[0], '/messages');
+  await f.bridge.answer('Crie o compromisso');
+  assert.match(await f.bridge.answer('Não'), /recusada/);
+  assert.deepEqual(calls.at(-1)[1], { approve: false });
+  await f.bridge.answer('Crie o compromisso');
+  await f.bridge.answer('Na verdade, mude o horário'); assert.equal(calls.at(-2)[0], '/messages');
+  assert.ok(f.store.awaiting(owner)); f.store.awaiting(owner, null);
+  const count = calls.length;
+  assert.match(await f.bridge.answer('/aprovar'), /Use/); assert.equal(calls.length, count);
+});
+
+test('several actions in one preview still require an explicit ID', async t => {
+  const second = { ...action(), id: '44444444-4444-4444-8444-444444444444' };
+  const f = fixture(t, { request: async path => path === '/messages'
+    ? { ...response, status: 'needs_approval' } : [action(), second] });
+  assert.match(await f.bridge.answer('Crie dois'), new RegExp(`/aprovar ${second.id}`));
+  assert.match(await f.bridge.answer('sim'), /mais de uma/);
+});
+
+test('markdown bold becomes WhatsApp bold', async t => {
+  const f = fixture(t, { request: async () => ({ ...response, text: 'Livre de **segunda a domingo**.' }) });
+  assert.equal(await f.bridge.answer('Agenda?'), 'Livre de *segunda a domingo*.');
+});
+
 test('changed, expired, invalid and completed actions cannot be approved again', async t => {
   let current = action(); const calls = [];
   const f = fixture(t, { request: async path => { calls.push(path); return current; } });

@@ -69,6 +69,8 @@ def test_direct_reply_completes_with_usage_and_model() -> None:
     assert system.content.startswith(SYSTEM_PROMPT)
     assert "Hoje é " in system.content
     assert now.role is Role.SYSTEM and now.content.startswith("Hora atual: ")
+    # Sem o offset o modelo criou horário sem fuso e pediu o fuso ao usuário.
+    assert "(UTC" in now.content
     assert (user.role, user.content) == (Role.USER, "Olá")
 
 

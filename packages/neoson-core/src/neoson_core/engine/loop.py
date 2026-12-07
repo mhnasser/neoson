@@ -291,7 +291,7 @@ class AgentLoop:
             await self._system_message(run.skills.system_index(), message.channel),
             *history,
             # Hora só aqui, fora do histórico: o início do prompt segue igual (cache).
-            Message(role=Role.SYSTEM, content=f"Hora atual: {now:%H:%M}."),
+            Message(role=Role.SYSTEM, content=f"Hora atual: {now:%H:%M (UTC%:z)}."),
             user,
         ]
         run.transcript.append(user)

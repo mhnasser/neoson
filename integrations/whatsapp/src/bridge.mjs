@@ -6,6 +6,15 @@ const LID = '@lid';
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const isUuid = value => typeof value === 'string' && new RegExp(`^${uuid}$`, 'i').test(value);
 const normalize = jid => typeof jid === 'string' ? jid.replace(/:\d+@/, '@') : '';
+// Whole-message replies only: "não, mude para 14h" must reach the model, not deny silently.
+const SHORT = Object.fromEntries([
+  ...['sim', 'ok', 'pode', 'aprovar', 'aprovado', 'aprovo', 'aprova', 'confirmar', 'confirmo', 'confirma', '/aprovar']
+    .map(word => [word, 'aprovar']),
+  ...['nao', 'negar', 'negado', 'nego', 'recusar', 'recuso', 'cancelar', 'cancela', '/negar']
+    .map(word => [word, 'negar']),
+]);
+const plain = text => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s.!]+$/, '');
+const hour = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
 export async function incoming(message, owner, resolveLid) {
   const key = message.key;
@@ -86,7 +95,19 @@ export class Bridge {
 
   async answer(text) {
     if (text.length > 8000) return 'Envie até 8.000 caracteres por mensagem.';
-    if (/^\/(aprovar|negar)(?:\s|$)/i.test(text)) return this.decide(text);
+    const awaiting = this.store.awaiting(this.owner), verb = SHORT[plain(text)];
+    if (awaiting && verb) {
+      if (awaiting.length > 1) return 'Há mais de uma ação. Use /aprovar ID ou /negar ID.';
+      const reply = await this.decide(verb, awaiting[0]);
+      this.store.awaiting(this.owner, null);
+      return reply;
+    }
+    this.store.awaiting(this.owner, null);
+    if (/^\/(aprovar|negar)(?:\s|$)/i.test(text)) {
+      const command = new RegExp(`^/(aprovar|negar) (${uuid})$`, 'i').exec(text);
+      if (!command) return 'Use /aprovar ID ou /negar ID da ação apresentada.';
+      return this.decide(command[1].toLowerCase(), command[2].toLowerCase());
+    }
     const session = this.store.session(this.owner);
     const response = await this.gateway.request('/messages', {
       protocol_version: 1, text, ...(session ? { session_id: session } : {}),
@@ -98,7 +119,7 @@ export class Bridge {
     this.store.session(this.owner, response.session_id);
     if (response.status !== 'needs_approval') {
       if (response.text.length > 60_000) return 'A resposta é grande demais. Peça uma resposta mais curta.';
-      return response.text || 'Não consegui concluir o pedido.';
+      return (response.text || 'Não consegui concluir o pedido.').replace(/\*\*(.+?)\*\*/g, '*$1*');
     }
     const actions = await this.gateway.request(`/runs/${response.run_id}/actions`);
     if (!Array.isArray(actions) || actions.length === 0) throw new Error('missing_actions');
@@ -108,21 +129,20 @@ export class Bridge {
           || typeof action.tool !== 'string' || !Number.isFinite(Date.parse(action.expires_at))) {
         throw new Error('invalid_action');
       }
-      return `Ação: ${action.tool}\nArgumentos: ${JSON.stringify(action.arguments)}\nExpira: ${action.expires_at}\n`
-        + `Para autorizar: /aprovar ${action.id}\nPara recusar: /negar ${action.id}`;
+      const shown = `Ação: ${action.tool}\nArgumentos: ${JSON.stringify(action.arguments)}\nExpira às ${hour(action.expires_at)}.\n`;
+      return shown + (actions.length === 1 ? 'Responda *sim* para autorizar ou *não* para recusar.'
+        : `Para autorizar: /aprovar ${action.id}\nPara recusar: /negar ${action.id}`);
     });
     const reply = previews.join('\n\n');
     // Never offer commands for a preview truncated by the transport.
     if (reply.length > 60_000) return 'A ação é grande demais para revisão pelo WhatsApp. Revise na tela do NeoSon.';
     for (const action of actions) this.store.saveAction(this.owner, action);
+    this.store.awaiting(this.owner, actions.map(action => action.id));
     return reply;
   }
 
-  async decide(text) {
-    const command = new RegExp(`^/(aprovar|negar) (${uuid})$`, 'i').exec(text);
-    if (!command) return 'Use /aprovar ID ou /negar ID da ação apresentada.';
-    const [, verb, id] = command;
-    const preview = this.store.action(this.owner, id.toLowerCase());
+  async decide(verb, id) {
+    const preview = this.store.action(this.owner, id);
     if (!preview) return 'Ação não apresentada nesta conversa. Faça o pedido novamente.';
     const current = await this.gateway.request(`/actions/${preview.id}`);
     if (current.fingerprint !== preview.fingerprint || current.run_id !== preview.run_id
@@ -131,7 +151,7 @@ export class Bridge {
       return 'A ação mudou ou expirou. Faça o pedido novamente.';
     }
     if (!['pending', 'approved'].includes(current.state)) return `A ação já está no estado: ${current.state}.`;
-    const approve = verb.toLowerCase() === 'aprovar';
+    const approve = verb === 'aprovar';
     if (current.state === 'pending' || !approve) {
       const decision = await this.gateway.request(`/actions/${preview.id}/decision`, { approve });
       if (decision.state !== (approve ? 'approved' : 'denied')) throw new Error('invalid_decision');
