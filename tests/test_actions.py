@@ -154,6 +154,26 @@ def test_restart_decision_and_resume_are_durable_and_single_use(setup: Setup) ->
     assert effect.session_id == setup.action.session_id
 
 
+@pytest.mark.parametrize(
+    ("approve", "outcome"), [(True, "concluída"), (False, "recusada")]
+)
+def test_outcome_enters_session_history(
+    setup: Setup, approve: bool, outcome: str
+) -> None:
+    # Sem o desfecho no histórico, o modelo propunha a mesma ação a cada mensagem.
+    service = setup.service()
+    service.store.decide(setup.action.id, "http-owner", approve)
+    if approve:
+        asyncio.run(service.resume(setup.action.id, "http-owner"))
+        asyncio.run(service.resume(setup.action.id, "http-owner"))
+    history = asyncio.run(
+        SqliteConversationStore(setup.path).load_history(setup.action.session_id, 50)
+    )
+    notes = [m.content for m in history if m.content.startswith("Ação fake_write")]
+    assert len(notes) == 1 and outcome in notes[0] and PRIVATE in notes[0]
+    assert history[-1].role is Role.ASSISTANT
+
+
 @pytest.mark.parametrize("operation", ["get", "decide", "resume"])
 def test_other_identity_cannot_see_or_execute(setup: Setup, operation: str) -> None:
     service = setup.service()
