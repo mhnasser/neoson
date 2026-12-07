@@ -645,7 +645,11 @@ class Gestures:
         if self._pressed_at is None:
             return None
         if self._last is not None:
-            self._path += math.hypot(x - self._last[0], y - self._last[1])
+            distance = math.hypot(x - self._last[0], y - self._last[1])
+            # Não acumular o ruído de um dedo parado como caminho de carinho.
+            if distance <= STILL:
+                return None
+            self._path += distance
         self._last = (x, y)
         if self.camera or self._path < (self._pets + 1) * PET_DISTANCE:
             return None

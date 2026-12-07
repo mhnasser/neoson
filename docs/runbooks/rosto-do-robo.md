@@ -13,7 +13,8 @@ A expressão **carinho** (olhos fechados em arco, "^ ^", balançando devagar de 
 para o outro) não entra no loop: aparece quando alguém esfrega a tela.
 
 Gestos na tela, que não se confundem: um toque é curto (menos de 0,6 s) e com o dedo
-parado; dedo que se move é carinho e nunca conta como toque nem como segurar.
+parado; pequenas oscilações de até 3% da largura da tela são toleradas sem acumular
+caminho. Deslizar além dessa margem cancela o toque longo; esfregar faz carinho.
 
 - **esfregar** (cerca de meia largura de tela de caminho do dedo, com ou sem ir e voltar):
   carinho, que continua enquanto o dedo se move e acaba 2,5 s depois;

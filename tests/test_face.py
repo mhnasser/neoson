@@ -474,6 +474,29 @@ def test_slow_taps_and_long_presses_are_not_a_sequence() -> None:
     assert gestures.held(20.0 + HOLD_TO_CLOSE)
 
 
+def test_long_press_tolerates_touchscreen_jitter_without_petting() -> None:
+    gestures = Gestures()
+    gestures.press(10.0)
+    gestures.move(10.0, 0.5, 0.3)
+    for i in range(1, 181):
+        offset = 0.005 if i % 2 else -0.005
+        assert gestures.move(10.0 + i / 60, 0.5 + offset, 0.3 - offset) is None
+    assert not gestures.held(10.0 + HOLD_TO_CLOSE - 0.01)
+    assert gestures.held(10.0 + HOLD_TO_CLOSE)
+    assert gestures.release(14.0) is None
+    assert not gestures.held(14.0)
+
+
+def test_slow_drag_still_cancels_long_press() -> None:
+    gestures = Gestures()
+    gestures.press(10.0)
+    gestures.move(10.0, 0.5, 0.3)
+    for i in range(1, 61):
+        gestures.move(10.0 + i / 20, 0.5 + i * 0.001, 0.3)
+    assert not gestures.held(10.0 + HOLD_TO_CLOSE)
+    assert gestures.release(14.0) is None
+
+
 def test_camera_gestures_can_be_off_and_long_press_on_camera_keeps_it() -> None:
     off = Gestures(camera_enabled=False)
     assert [tap(off, t) for t in (1.0, 1.3, 1.6)] == [None, None, None]
