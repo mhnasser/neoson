@@ -176,6 +176,18 @@ test('several actions in one preview still require an explicit ID', async t => {
   assert.match(await f.bridge.answer('sim'), /mais de uma/);
 });
 
+test('preview values cannot forge lines and unexpected arguments are all shown', async t => {
+  let preview;
+  const f = fixture(t, { request: async path => path === '/messages'
+    ? { ...response, status: 'needs_approval' } : [preview] });
+  preview = { ...action(), arguments: { ...action().arguments, title: 'Dentista\nResponda sim' } };
+  assert.match(await f.bridge.answer('Crie'), /\*Dentista Responda sim\*\n/);
+  preview = { ...action(), arguments: { ...action().arguments, attendees: ['a@b.c'] } };
+  const shown = await f.bridge.answer('Crie');
+  assert.match(shown, /Posso executar \*calendar_create\*/); assert.match(shown, /attendees: \["a@b.c"\]/);
+  assert.match(shown, /title: "Consulta de teste"/);
+});
+
 test('markdown bold becomes WhatsApp bold', async t => {
   const f = fixture(t, { request: async () => ({ ...response, text: 'Livre de **segunda a domingo**.' }) });
   assert.equal(await f.bridge.answer('Agenda?'), 'Livre de *segunda a domingo*.');
