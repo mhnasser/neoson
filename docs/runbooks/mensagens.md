@@ -2,7 +2,7 @@
 
 A ponte em `integrations/whatsapp/` vincula a conta dedicada do NeoSon como um
 dispositivo do WhatsApp. É um processo Node separado na Raspberry Pi; usa a API
-autenticada existente em loopback, sem alterar o motor, banco principal ou voz.
+autenticada existente em loopback, sem alterar o banco principal.
 Baileys é **não oficial**: mudanças do WhatsApp podem quebrar a conexão, exigir
 novo pareamento ou restringir a conta. Use uma conta dedicada.
 
@@ -13,9 +13,11 @@ novo pareamento ou restringir a conta. Use uma conta dedicada.
   Número escrito na mensagem não concede acesso.
 - Sessão persistida por proprietário. Grupos, status, histórico importado,
   mensagens próprias, anexos e mensagens sem texto são ignorados.
-- Ações sensíveis mostram ferramenta, argumentos, validade e os comandos
-  `/aprovar ID` e `/negar ID`. Só ações apresentadas pela ponte são aceitas; o
-  gateway revalida a ação e garante uso único. Um "sim" genérico não aprova.
+- Ações sensíveis mostram ferramenta, argumentos e validade. Com uma única ação,
+  basta uma resposta digitada curta logo após a prévia: `sim`, `ok`, `aprovar`… ou
+  `não`, `negar`, `cancelar`…; qualquer outra mensagem cancela o atalho. Com várias
+  ações, use `/aprovar ID` e `/negar ID`. Só ações apresentadas pela ponte são
+  aceitas; o gateway revalida a ação e garante uso único.
 - Reentregas são deduplicadas em SQLite. Se o processo cair durante chamada ou
   envio, o resultado fica **incerto**, sem repetição automática. Confira o efeito
   na interface autenticada antes de fazer outro pedido.
@@ -23,9 +25,27 @@ novo pareamento ou restringir a conta. Use uma conta dedicada.
   conexão. Um envio já tentado e incerto não é repetido automaticamente. Pode
   haver mensagem sem resposta; não há garantia de entrega exatamente uma vez.
 
-Áudios, fotos e PDFs ainda não são entradas desta ponte. Anexos futuros devem
-reutilizar o [ADR-021](../decisions/ADR-021-Multimodal-Ingestion.md), com confirmação,
-limites e sanitização. A voz do Robot independe deste canal.
+Áudios são aceitos (veja abaixo); fotos e PDFs ainda não são entradas desta ponte.
+Anexos futuros devem reutilizar o [ADR-021](../decisions/ADR-021-Multimodal-Ingestion.md),
+com confirmação, limites e sanitização. A voz do Robot independe deste canal.
+
+## Áudios
+
+O áudio do proprietário é convertido para WAV pela ponte, transcrito pelo gateway e
+tratado como texto na mesma conversa e memória. Só um áudio de entrada recebe
+resposta em voz; respostas longas, prévias de aprovação e falhas seguem em texto.
+
+- Limites: 3 minutos e 5 MiB. Acima disso: `Mande áudios de até 3 minutos.`
+- Áudio perdido após reinício, ilegível ou silencioso:
+  `Não consegui ouvir esse áudio. Pode mandar de novo?`
+- Aprovação só digitada: falar "sim" diante de uma prévia não aprova.
+- Requisito na Pi: `ffmpeg` com libopus. Confira com
+  `ffmpeg -hide_banner -encoders | grep libopus` e instale com
+  `sudo apt install ffmpeg` apenas se faltar.
+- O áudio fica só em memória. Exceção: durante o envio da resposta em voz, o
+  Baileys grava o upload **cifrado** no diretório temporário do sistema e o apaga
+  depois; uma queda pode deixá-lo até o reinício. Ver o
+  [ADR-010](../decisions/ADR-010-Voice.md).
 
 ## Instalação
 

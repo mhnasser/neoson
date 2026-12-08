@@ -130,3 +130,37 @@ Antes de escolher o fornecedor, mede-se com a voz do usuário: o comando
 latência, RTF, CPU) e gera amostras cegas de síntese para notas de 1 a 5. Os
 relatórios guardam só agregados e números por clipe; áudio, texto esperado e
 transcrições não saem da pasta do corpus.
+
+## Atualização — 2026-12-08: mensagens de voz em canais de texto (WhatsApp)
+
+O WhatsApp usa rotas e um modo de pipeline próprios (`POST /api/v1/voice/notes` e
+`POST /api/v1/voice/transcriptions`), e não `/api/v1/voice`: o Robot tem limites
+curtos (15–30 s), um prompt voltado a emoji/rosto e encerramento de conversa, e um
+único slot compartilhado, que um áudio longo do WhatsApp bloquearia. As rotas novas
+têm limites, prazo (120 s) e slot próprios, mas reutilizam os mesmos adaptadores de
+STT/TTS e a mesma contabilização. Exigem `X-Neoson-Activation: explicit` e
+`audio/wav`; não há proteção de replay.
+
+Limites: até 180 s ou 5 MiB no WhatsApp; WAV de até 44 + 180×32000 bytes. A fala é
+produzida depois da resposta, frase a frase, respeitando o limite por chamada dos
+adaptadores; acima de 1500 caracteres falados, a resposta segue só em texto.
+
+O gateway nunca decodifica áudio comprimido: a ponte converte com ffmpeg restrito
+a entrada por pipe e a demuxers de áudio.
+
+A aprovação continua só digitada. Uma palavra de confirmação falada diante de uma
+prévia recebe `Para responder à ação, digite *sim* ou *não*.` e a prévia permanece.
+Isso estende a regra de que não há concessão por reconhecer "sim".
+
+Privacidade: o áudio fica só em memória (Maps da ponte, requisição do gateway); a
+caixa de entrada guarda texto e a transcrição entra no histórico como texto comum.
+Exceção explícita: o Baileys grava o upload **cifrado** no diretório temporário do
+sistema durante o envio e o apaga depois (o `upload()` recebe um caminho de
+arquivo). É o mesmo texto cifrado enviado aos servidores do WhatsApp, e a chave da
+mídia fica em memória; uma queda pode deixar o arquivo até o reinício. A ponte só
+envia voz com duração conhecida, para o Baileys nunca gravar áudio em claro para
+medi-la.
+
+Uso e custo: execuções de nota de voz registram segundos de STT e caracteres de TTS
+por execução, como o Robot. Chamadas só de transcrição (usadas enquanto há prévia
+pendente) não têm execução e não aparecem no painel por execução.
