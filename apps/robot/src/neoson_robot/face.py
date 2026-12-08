@@ -1109,7 +1109,8 @@ def run_window(
             )
 
     start = time.monotonic()
-    delay = max(1, round(1000 / fps))
+    frame_interval = 1 / fps
+    next_frame = start
     guard = FullscreenGuard() if fullscreen else None
     gestures = Gestures(camera_enabled=camera is not None and touch is not None)
     touches: queue.SimpleQueue[tuple[float, TouchEvent]] = queue.SimpleQueue()
@@ -1196,6 +1197,7 @@ def run_window(
             canvas.itemconfigure(label, state=buttons)
 
     def tick() -> None:
+        nonlocal next_frame
         t = now()
         shown = prompt() if prompt is not None else None
         if shown is not None:
@@ -1232,7 +1234,8 @@ def run_window(
             canvas.itemconfigure(label, text=status(t))
         if panel:
             draw_panel(shown)
-        root.after(delay, tick)
+        next_frame = max(next_frame + frame_interval, time.monotonic())
+        root.after(max(1, round((next_frame - time.monotonic()) * 1000)), tick)
 
     def press(_event: object) -> None:
         if touch is None and (prompt is None or prompt() is None):

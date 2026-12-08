@@ -1,5 +1,6 @@
 import base64
 import sys
+import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -256,6 +257,9 @@ def test_tk_adapter_delivers_taps_and_draws_status_on_a_fake_screen(
     callbacks: list[Callable[[], None]] = []
     root.after.side_effect = lambda delay, work: callbacks.append(work)
     action, status = Mock(), Mock(return_value="Ouvindo")
+    clock = [100.0]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    canvas.coords.side_effect = lambda *args: clock.__setitem__(0, 100.005)
 
     def loop() -> None:
         bindings = {call.args[0]: call.args[1] for call in canvas.bind.call_args_list}
@@ -281,6 +285,7 @@ def test_tk_adapter_delivers_taps_and_draws_status_on_a_fake_screen(
     canvas.itemconfigure.assert_any_call(99, text="Ouvindo")
     # Um quadro: o status e a espessura de cada traço (boca e três "z") por camada.
     assert canvas.itemconfigure.call_count == 1 + 4 * len(face.LAYERS)
+    assert root.after.call_args.args[0] == 28  # 33 ms menos os 5 ms de desenho
 
 
 @pytest.mark.parametrize(
