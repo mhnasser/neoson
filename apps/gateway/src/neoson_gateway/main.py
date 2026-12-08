@@ -11,6 +11,7 @@ from neoson_gateway.composition import (
     build_queries,
     build_voice,
     build_voice_notes,
+    record_config,
 )
 from neoson_gateway.voice_replay import VoiceReplayGuard
 
@@ -20,6 +21,7 @@ def main() -> None:
         settings = load_settings()
         token = api_token(settings)
         engine = build_engine(settings)
+        record_config(settings)
         voice = build_voice(settings, engine)
         compute = build_compute(settings)
     except ConfigError as error:

@@ -34,6 +34,7 @@ from neoson_core.engine.voice import (
 )
 from neoson_core.infrastructure.actions import SqliteActionStore
 from neoson_core.infrastructure.config import ConfigError, ServerSettings
+from neoson_core.infrastructure.config_changes import record_config_change
 from neoson_core.infrastructure.speech_usage import SqliteSpeechUsage
 from neoson_core.memory.curated import SqliteCuratedMemory
 from neoson_core.memory.document_jobs import DocumentExtractor
@@ -48,6 +49,7 @@ from neoson_core.providers.openai_speech import OpenAISpeech
 from neoson_core.providers.piper_speech import PiperError, PiperSpeech
 from neoson_core.providers.speech_effects import EffectSynthesizer
 from neoson_core.providers.whisper_speech import WhisperError, WhisperSpeech
+from neoson_core.routing.lab_plan import digest
 from neoson_core.routing.policy_registry import PolicyRegistry
 from neoson_core.routing.session_router import SessionRouter
 from neoson_core.skills.registry import SqliteSkillRegistry
@@ -80,6 +82,7 @@ from neoson_gateway.routing_runtime import (
     BoundProvider,
     binding_for,
     runtime_hash,
+    runtime_parts,
     write_binding,
 )
 
@@ -143,6 +146,18 @@ def build_engine(settings: ServerSettings) -> Engine:
         skills=SqliteSkillRegistry(settings.db_path),
         approval_runtime=runtime_hash(settings),
         delegation_limits=delegation_limits(settings),
+    )
+
+
+def record_config(settings: ServerSettings) -> list[str] | None:
+    """Na subida: registra quais partes da configuração mudaram, sem os valores."""
+    if settings.llm_provider == "echo":
+        return None
+    parts = runtime_parts(settings)
+    return record_config_change(
+        settings.db_path,
+        digest(parts),
+        {key: digest(value) for key, value in parts.items()},
     )
 
 

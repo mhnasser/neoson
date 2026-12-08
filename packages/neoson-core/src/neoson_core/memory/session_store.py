@@ -96,8 +96,9 @@ class SqliteConversationStore:
                 raise SessionNotFound(str(record.session_id))
             connection.execute(
                 "INSERT INTO runs (id, session_id, status, route_version, model,"
-                " input_tokens, output_tokens, cached_tokens, started_at, ended_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " input_tokens, output_tokens, cached_tokens, started_at, ended_at,"
+                " error_code)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     str(record.run_id),
                     str(record.session_id),
@@ -109,7 +110,28 @@ class SqliteConversationStore:
                     record.usage.cached_tokens,
                     record.started_at.isoformat(),
                     record.ended_at.isoformat(),
+                    record.error_code,
                 ),
+            )
+            connection.executemany(
+                "INSERT INTO run_spans (run_id, seq, kind, name, status, started_at,"
+                " duration_ms, tokens, error_code, detail)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        str(record.run_id),
+                        seq,
+                        span.kind,
+                        span.name,
+                        span.status,
+                        span.started_at.isoformat(),
+                        span.duration_ms,
+                        span.tokens,
+                        span.error_code,
+                        span.detail,
+                    )
+                    for seq, span in enumerate(record.spans)
+                ],
             )
             for message in record.messages:
                 connection.execute(
