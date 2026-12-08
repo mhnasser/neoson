@@ -15,10 +15,17 @@ Os passos e códigos estão descritos em [logs e resiliência](logs-e-resilienci
 
 ## Acesso
 
-O gateway continua só em `127.0.0.1` na Pi. Do PC, abra um túnel e use o navegador local:
+O modo padrão continua em loopback. Na instalação doméstica, o gateway pode escutar no IP
+privado da Pi se o firewall permitir a porta 8000 somente para o IP do notebook e para a própria
+Pi. Nesse modo, abra diretamente `http://<ip-da-pi>:8000/painel`.
+
+O token continua obrigatório para os dados. Use somente uma rede Wi-Fi confiável: HTTP não cifra
+o token e essa porta não deve ser encaminhada para a internet.
+
+Se preferir manter o gateway em loopback, abra um túnel e use o navegador local:
 
 ```bash
-ssh -N -L 8000:127.0.0.1:8000 <usuario>@<host-da-pi>
+ssh -N -L 8000:<ip-da-pi>:8000 <usuario>@<host-da-pi>
 ```
 
 Depois abra `http://localhost:8000/painel` e cole o `NEOSON_API_TOKEN`. O token fica só na aba
@@ -32,5 +39,6 @@ gateway tem as consultas ligadas (implantação normal).
   inline, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` e `no-store`.
 - Todo dado aparece como texto (`textContent`): um e-mail ou página com HTML ou script aparece
   escrito, não executa. Um teste impede `innerHTML` e código inline nos arquivos do painel.
-- Expor o gateway na rede da casa ou na internet não faz parte deste desenho; exigiria TLS e
-  outra forma de autenticação no navegador.
+- O modo LAN doméstico deve ser protegido por firewall com allowlist para os clientes autorizados;
+  expor a porta na internet não faz parte deste desenho e exigiria TLS e outra forma de autenticação
+  no navegador.
