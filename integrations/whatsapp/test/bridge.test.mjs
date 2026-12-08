@@ -357,3 +357,13 @@ test('the gateway receives audio with the explicit activation header and errors 
   assert.equal(options.headers['X-Neoson-Activation'], 'explicit');
   assert.deepEqual(options.body, Buffer.from('wav'));
 });
+
+test('a voice reply without a positive duration is sent as text and never converted', async t => {
+  for (const audio_seconds of [null, 0, 'x']) {
+    let converted = 0;
+    const f = voiceFixture(t, () => ({ ...spoken, audio_seconds }), { toVoice: async () => { converted++; return Buffer.from('opus'); } });
+    await f.bridge.accept({ type: 'notify', messages: [voiceMessage()] });
+    assert.equal(f.sent[0][1].text, 'Olá!'); assert.equal(f.sent[0][1].audio, undefined);
+    assert.equal(converted, 0); assert.equal(f.bridge.voice.size, 0);
+  }
+});

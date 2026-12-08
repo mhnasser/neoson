@@ -177,10 +177,12 @@ export class Bridge {
     if (!response) return HEARD_NOT;
     const reply = await this.settle(response);
     if (response.status === 'completed' && typeof response.audio_base64 === 'string' && response.audio_base64
+        // Baileys writes the reply to /tmp to measure it when seconds is missing, so require it.
+        && Number.isFinite(response.audio_seconds) && response.audio_seconds > 0
         && response.text.length <= 60_000) {
       try {
         const opus = await this.media.toVoice(Buffer.from(response.audio_base64, 'base64'));
-        this.voice.set(id, { audio: opus, seconds: Math.ceil(Number(response.audio_seconds)) || undefined });
+        this.voice.set(id, { audio: opus, seconds: Math.ceil(response.audio_seconds) });
       } catch { /* the text reply goes instead */ }
     }
     return reply;
