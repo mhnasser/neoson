@@ -26,7 +26,6 @@ from neoson_core.memory.queries import readiness
 from neoson_gateway import __version__
 from neoson_gateway.actions import HTTP_OWNER, actions_router
 from neoson_gateway.compute import compute_router
-from neoson_gateway.panel import panel_router
 from neoson_gateway.queries import QueryConfig, queries_router
 from neoson_gateway.voice import notes_router, voice_router, warm_speech
 from neoson_gateway.voice_replay import VoiceReplayGuard
@@ -151,7 +150,6 @@ def create_app(
 
     if queries is not None:
         app.include_router(queries_router(queries, require_token(api_token)))
-        app.include_router(panel_router())
 
     @app.get(
         "/api/v1/health/ready",

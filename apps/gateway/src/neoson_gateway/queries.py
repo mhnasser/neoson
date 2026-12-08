@@ -12,31 +12,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from neoson_contracts.api.v1.messages import MessageStatus
 from neoson_contracts.api.v1.queries import (
-    ApprovalCount,
-    ConfigChange,
-    DayStats,
-    FailureCount,
     MetricsSummary,
-    ObservabilityResponse,
-    Percentiles,
-    RunListItem,
-    RunPage,
     RunResponse,
-    RunSpan,
     RunUsage,
     SessionMessage,
     SessionResponse,
-    SkillVersion,
-    ToolStats,
 )
-from neoson_core.memory.queries import (
-    NotFound,
-    observability,
-    run_page,
-    run_view,
-    session_page,
-    summary,
-)
+from neoson_core.memory.queries import NotFound, run_view, session_page, summary
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,86 +31,6 @@ def queries_router(
     config: QueryConfig, auth: Callable[..., Awaitable[None]]
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1", tags=["queries"], dependencies=[Depends(auth)])
-
-    @router.get("/runs", response_model=RunPage)
-    async def list_runs(
-        response: Response,
-        before: str | None = Query(default=None, max_length=40),
-        limit: int = Query(default=40, ge=1, le=100),
-    ) -> RunPage:
-        response.headers["Cache-Control"] = "no-store"
-        try:
-            page = await asyncio.to_thread(
-                run_page, config.db, before=before, limit=limit
-            )
-        except ValueError:
-            raise HTTPException(422, "Parâmetro before inválido.") from None
-        return RunPage(
-            items=[
-                RunListItem(
-                    run_id=r.run_id,
-                    session_id=r.session_id,
-                    channel=r.channel,
-                    status=cast(MessageStatus, r.status),
-                    model=r.model,
-                    error_code=r.error_code,
-                    started_at=r.started_at,
-                    ended_at=r.ended_at,
-                    duration_ms=r.duration_ms,
-                    total_tokens=r.total_tokens,
-                    cost_usd=r.cost_usd,
-                )
-                for r in page.items
-            ],
-            next_before=page.next_before,
-        )
-
-    @router.get("/observability", response_model=ObservabilityResponse)
-    async def get_observability(
-        response: Response, days: int = Query(default=7, ge=1, le=31)
-    ) -> ObservabilityResponse:
-        response.headers["Cache-Control"] = "no-store"
-        today = datetime.now(config.zone).date()
-        o = await asyncio.to_thread(observability, config.db, today, config.zone, days)
-        return ObservabilityResponse(
-            days=[
-                DayStats(
-                    day=d.day,
-                    runs_total=d.runs_total,
-                    failed=d.failed,
-                    waiting_approval=d.waiting_approval,
-                    tokens=d.input_tokens + d.output_tokens,
-                    cost_usd=d.cost_usd,
-                    runs_without_cost=d.runs_without_cost,
-                )
-                for d in o.days
-            ],
-            run_latency=Percentiles(
-                p50_ms=o.run_latency.p50_ms,
-                p95_ms=o.run_latency.p95_ms,
-                count=o.run_latency.count,
-            ),
-            voice_first_audio=Percentiles(
-                p50_ms=o.voice_first_audio.p50_ms,
-                p95_ms=o.voice_first_audio.p95_ms,
-                count=o.voice_first_audio.count,
-            ),
-            failures=[FailureCount(code=c, count=n) for c, n in o.failures],
-            tools=[
-                ToolStats(name=name, calls=calls, errors=errors, avg_ms=avg)
-                for name, calls, errors, avg in o.tools
-            ],
-            approvals=[ApprovalCount(state=s, count=n) for s, n in o.approvals],
-            skills=[
-                SkillVersion(id=i, version=v, status=st, approved_at=at)
-                for i, v, st, at in o.skills
-            ],
-            config_changes=[
-                ConfigChange(changed_at=at, keys=keys) for at, keys in o.config_changes
-            ],
-            outbox_pending=o.outbox_pending,
-            outbox_dead_letter=o.outbox_dead_letter,
-        )
 
     @router.get("/runs/{run_id}", response_model=RunResponse)
     async def get_run(run_id: UUID, response: Response) -> RunResponse:
@@ -150,23 +52,6 @@ def queries_router(
                 output_tokens=view.output_tokens,
                 cached_tokens=view.cached_tokens,
             ),
-            channel=view.channel,
-            error_code=view.error_code,
-            cost_usd=view.cost_usd,
-            spans=[
-                RunSpan(
-                    seq=s.seq,
-                    kind=s.kind,
-                    name=s.name,
-                    status=s.status,
-                    started_at=s.started_at,
-                    duration_ms=s.duration_ms,
-                    tokens=s.tokens,
-                    error_code=s.error_code,
-                    detail=s.detail,
-                )
-                for s in view.spans
-            ],
         )
 
     @router.get("/sessions/{session_id}", response_model=SessionResponse)
