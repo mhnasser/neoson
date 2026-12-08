@@ -228,7 +228,7 @@ test('real HTTP request uses bearer, persists context and sends the response via
   await f.bridge.accept({ type: 'notify', messages: [message()] });
   assert.equal(requests[0].token, 'Bearer fake-local-token');
   assert.equal(requests[0].path, '/api/v1/messages');
-  assert.equal(f.sent[0][1], 'Olá!');
+  assert.equal(f.sent[0][1].text, 'Olá!');
 });
 
 test('HTTP errors and redirects are refused without exposing content', async () => {
@@ -238,4 +238,121 @@ test('HTTP errors and redirects are refused without exposing content', async () 
   });
   await assert.rejects(gateway.request('/messages', { text: 'private' }), /gateway_request_failed/);
   assert.equal(options.redirect, 'error'); assert.ok(options.signal instanceof AbortSignal);
+});
+
+const voiceMessage = (id = 'V1', audio = {}) => ({ key: { id, remoteJid: phone, fromMe: false },
+  message: { audioMessage: { seconds: 5, ptt: true, ...audio } } });
+const media = { download: async () => Buffer.from('ogg'), toWav: async () => Buffer.from('wav'),
+  toVoice: async () => Buffer.from('opus') };
+const spoken = { ...response, audio_base64: Buffer.from('reply-wav').toString('base64'), audio_format: 'wav',
+  audio_seconds: 1.2, audio_status: 'ready' };
+function voiceFixture(t, handler, overrides = {}) {
+  const calls = [];
+  const f = fixture(t, { request: async (path, body) => { calls.push([path, body]); return handler(path, body); } });
+  f.bridge.media = { ...media, ...overrides };
+  return { ...f, calls };
+}
+const preview = async path => {
+  if (path === '/messages') return { ...response, status: 'needs_approval' };
+  if (path.endsWith('/actions')) return [action()];
+  if (path.endsWith('/decision')) return { ...action(), state: 'approved' };
+  if (path.endsWith('/resume')) return { ...action(), state: 'completed' };
+  return action();
+};
+
+test('incoming accepts the owner audio with empty text', async () => {
+  const item = await incoming(voiceMessage(), owner);
+  assert.equal(item.text, ''); assert.equal(item.audio.key.id, 'V1');
+});
+
+test('a voice note is answered with a voice note', async t => {
+  const f = voiceFixture(t, () => spoken);
+  await f.bridge.accept({ type: 'notify', messages: [voiceMessage()] });
+  assert.equal(f.calls[0][0], '/voice/notes'); assert.deepEqual(f.calls[0][1], Buffer.from('wav'));
+  assert.deepEqual(f.sent[0][1], { audio: Buffer.from('opus'), mimetype: 'audio/ogg; codecs=opus', ptt: true, seconds: 2 });
+  assert.equal(f.bridge.pending.size, 0); assert.equal(f.bridge.voice.size, 0);
+  assert.equal(f.store.session(owner), session);
+  await f.bridge.accept({ type: 'notify', messages: [voiceMessage('V2')] });
+  assert.equal(f.calls[1][0], `/voice/notes?session_id=${session}`);
+});
+
+test('a voice reply without audio, or whose conversion fails, falls back to text', async t => {
+  const f = voiceFixture(t, () => ({ ...response, audio_base64: null, audio_status: 'text_too_long' }));
+  await f.bridge.accept({ type: 'notify', messages: [voiceMessage()] });
+  assert.equal(f.sent[0][1].text, 'Olá!'); assert.equal(f.sent[0][1].audio, undefined);
+  const g = voiceFixture(t, () => spoken, { toVoice: async () => { throw new Error('ffmpeg'); } });
+  await g.bridge.accept({ type: 'notify', messages: [voiceMessage()] });
+  assert.equal(g.sent[0][1].text, 'Olá!'); assert.deepEqual(g.logs, []); assert.equal(g.bridge.voice.size, 0);
+});
+
+test('a spoken confirmation never approves; typed sim still does', async t => {
+  let heard = 'Sim.';
+  const f = voiceFixture(t, (path, body) => path === '/voice/transcriptions' ? { text: heard } : preview(path, body));
+  await f.bridge.answer('Crie o compromisso');
+  await f.bridge.accept({ type: 'notify', messages: [voiceMessage()] });
+  assert.equal(f.sent[0][1].text, 'Para responder à ação, digite *sim* ou *não*.');
+  assert.ok(f.calls.every(([path]) => !path.endsWith('/decision') && path !== '/voice/notes'));
+  assert.deepEqual(f.store.awaiting(owner), [actionId]);
+  assert.match(await f.bridge.answer('sim'), /executada/);
+  assert.ok(f.calls.some(([path]) => path.endsWith('/decision')));
+});
+
+test('other speech while awaiting goes on as a voice note', async t => {
+  const f = voiceFixture(t, (path, body) => path === '/voice/transcriptions' ? { text: 'Muda para as 14h' }
+    : path === '/voice/notes' || path.startsWith('/voice/notes?') ? spoken : preview(path, body));
+  await f.bridge.answer('Crie o compromisso');
+  await f.bridge.accept({ type: 'notify', messages: [voiceMessage()] });
+  assert.ok(f.calls.some(([path]) => path.startsWith('/voice/notes')));
+  assert.equal(f.store.awaiting(owner), undefined); assert.ok(f.sent[0][1].audio);
+});
+
+test('a voice note that needs approval gets the text preview', async t => {
+  const f = voiceFixture(t, path => path.startsWith('/voice/notes') ? { ...response, status: 'needs_approval' }
+    : preview(path));
+  await f.bridge.accept({ type: 'notify', messages: [voiceMessage()] });
+  assert.match(f.sent[0][1].text, /Posso criar este compromisso/); assert.equal(f.sent[0][1].audio, undefined);
+  assert.deepEqual(f.store.awaiting(owner), [actionId]);
+});
+
+test('lost or oversized audio never reaches the gateway', async t => {
+  const f = voiceFixture(t, () => spoken);
+  f.store.enqueue(owner, { id: 'lost', chat: phone, text: '' });
+  await f.bridge.accept({ type: 'notify', messages: [voiceMessage('long', { seconds: 181 })] });
+  assert.match(f.sent[0][1].text, /Não encontrei/); assert.match(f.sent[1][1].text, /3 minutos/);
+  assert.equal(f.calls.length, 0); assert.equal(f.bridge.pending.size, 0);
+});
+
+test('failures known to precede the model ask for a new audio; others stay uncertain', async t => {
+  const HEARD = 'Não consegui ouvir esse áudio. Pode mandar de novo?';
+  for (const overrides of [{ download: async () => { throw new Error('x'); } },
+    { toWav: async () => { throw new Error('x'); } }]) {
+    const f = voiceFixture(t, () => spoken, overrides);
+    await f.bridge.accept({ type: 'notify', messages: [voiceMessage()] });
+    assert.equal(f.sent[0][1].text, HEARD); assert.equal(f.calls.length, 0);
+  }
+  for (const error of [{ status: 413 }, { status: 415 }, { status: 422 }, { status: 503, code: 'voice_busy' },
+    { status: 503, code: 'invalid_transcription' }]) {
+    const f = voiceFixture(t, () => { throw Object.assign(new Error('gateway_request_failed'), error); });
+    await f.bridge.accept({ type: 'notify', messages: [voiceMessage()] });
+    assert.equal(f.sent[0][1].text, HEARD); assert.deepEqual(f.logs, []);
+  }
+  for (const error of [{ status: 503, code: 'other' }, { status: 500 }, {}]) {
+    const f = voiceFixture(t, () => { throw Object.assign(new Error('gateway_request_failed'), error); });
+    await f.bridge.accept({ type: 'notify', messages: [voiceMessage()] });
+    assert.equal(f.sent.length, 0); assert.deepEqual(f.logs, ['request_uncertain']);
+    assert.equal(f.bridge.pending.size, 0); assert.equal(f.bridge.voice.size, 0);
+  }
+});
+
+test('the gateway receives audio with the explicit activation header and errors carry status and code only', async () => {
+  let options;
+  const gateway = new Gateway({ url: 'http://127.0.0.1', token: 'secret' }, async (_, opts) => {
+    options = opts; return { ok: false, status: 503, json: async () => ({ message: 'voice_busy', detail: 'private' }) };
+  });
+  const error = await gateway.request('/voice/notes', Buffer.from('wav')).catch(e => e);
+  assert.equal(error.message, 'gateway_request_failed');
+  assert.equal(error.status, 503); assert.equal(error.code, 'voice_busy');
+  assert.equal(options.headers['Content-Type'], 'audio/wav');
+  assert.equal(options.headers['X-Neoson-Activation'], 'explicit');
+  assert.deepEqual(options.body, Buffer.from('wav'));
 });

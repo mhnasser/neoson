@@ -1,11 +1,12 @@
 import { join } from 'node:path';
-import makeWASocket, { Browsers, DisconnectReason } from '@whiskeysockets/baileys';
+import makeWASocket, { Browsers, DisconnectReason, downloadMediaMessage } from '@whiskeysockets/baileys';
 import pino from 'pino';
 import qr from 'qrcode-terminal';
 import { config, privateDirectory } from './config.mjs';
 import { Store } from './store.mjs';
 import { authState, paired } from './auth.mjs';
 import { Bridge, Gateway } from './bridge.mjs';
+import { toVoice, toWav } from './audio.mjs';
 
 process.umask(0o077);
 const log = event => process.stderr.write(JSON.stringify({ component: 'whatsapp', event }) + '\n');
@@ -33,9 +34,10 @@ async function main() {
     log('pairing_required');
     return stop(78);
   }
+  const logger = pino({ level: 'silent' });
   socket = makeWASocket({
     auth: auth.state,
-    logger: pino({ level: 'silent' }),
+    logger,
     browser: Browsers.ubuntu('NeoSon'),
     autoConnect: false,
     syncFullHistory: false,
@@ -45,7 +47,11 @@ async function main() {
   });
   bridge = new Bridge({
     owner: settings.owner, store, gateway: new Gateway(settings), notify: log,
-    send: (chat, text, messageId) => socket.sendMessage(chat, { text, linkPreview: null }, { messageId }),
+    send: (chat, content, messageId) => socket.sendMessage(chat, content, { messageId }),
+    media: {
+      download: message => downloadMediaMessage(message, 'buffer', {}, { logger, reuploadRequest: socket.updateMediaMessage }),
+      toWav, toVoice,
+    },
   });
   socket.ev.on('creds.update', () => auth.saveCreds().catch(() => {
     log('state_write_failed'); void stop(1);

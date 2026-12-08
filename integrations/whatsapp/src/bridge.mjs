@@ -14,6 +14,9 @@ const SHORT = Object.fromEntries([
     .map(word => [word, 'negar']),
 ]);
 const plain = text => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s.!]+$/, '');
+const HEARD_NOT = 'Não consegui ouvir esse áudio. Pode mandar de novo?';
+const HEARING = new Set(['invalid_transcription', 'transcription_timeout', 'speech_unavailable',
+  'voice_upload_timeout', 'voice_busy']);
 const hour = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const day = iso => new Date(iso).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' });
 // Single-line fields must not forge extra preview lines.
@@ -44,6 +47,7 @@ export async function incoming(message, owner, resolveLid) {
   }
   if (!phone.endsWith(PHONE) || phone !== owner + PHONE) return;
   const content = normalizeMessageContent(message.message);
+  if (content?.audioMessage) return { id: key.id, chat, text: '', audio: message };
   const text = content?.conversation ?? content?.extendedTextMessage?.text;
   if (typeof text !== 'string' || !text.trim()) return;
   return { id: key.id, chat, text: text.trim() };
@@ -55,18 +59,31 @@ export class Gateway {
   async request(path, body) {
     const response = await this.fetcher(this.settings.url + '/api/v1' + path, {
       method: body === undefined ? 'GET' : 'POST',
-      headers: { Authorization: `Bearer ${this.settings.token}`, 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(120_000), redirect: 'error',
+      headers: {
+        Authorization: `Bearer ${this.settings.token}`,
+        ...(Buffer.isBuffer(body) ? { 'Content-Type': 'audio/wav', 'X-Neoson-Activation': 'explicit' }
+          : { 'Content-Type': 'application/json' }),
+      },
+      body: body === undefined || Buffer.isBuffer(body) ? body : JSON.stringify(body),
+      signal: AbortSignal.timeout(150_000), redirect: 'error',
     });
-    if (!response.ok) throw new Error('gateway_request_failed');
+    if (!response.ok) {
+      // Only status and the speech code leave here, never request or response text.
+      let code;
+      try { code = (await response.json()).message; } catch { /* not JSON */ }
+      throw Object.assign(new Error('gateway_request_failed'),
+        { status: response.status, ...(typeof code === 'string' ? { code } : {}) });
+    }
     return response.json();
   }
 }
 
 export class Bridge {
-  constructor({ owner, store, gateway, send, notify = () => {} }) {
-    Object.assign(this, { owner, store, gateway, send, notify });
+  constructor({ owner, store, gateway, send, media, notify = () => {} }) {
+    Object.assign(this, { owner, store, gateway, send, media, notify });
+    // Audio lives in memory only, keyed by message id, and is dropped once used.
+    this.pending = new Map();
+    this.voice = new Map();
     this.online = false;
     this.running = undefined;
   }
@@ -75,7 +92,7 @@ export class Bridge {
     if (event.type !== 'notify') return;
     for (const message of event.messages) {
       const item = await incoming(message, this.owner, resolveLid);
-      if (item) this.store.enqueue(this.owner, item);
+      if (item && this.store.enqueue(this.owner, item) && item.audio) this.pending.set(item.id, item.audio);
     }
     return this.drain();
   }
@@ -93,16 +110,21 @@ export class Bridge {
       try {
         if (item.state === 'queued') {
           this.store.mark(this.owner, item.id, 'working');
-          const reply = await this.answer(item.text);
+          const reply = item.text === '' ? await this.answerVoice(item.id) : await this.answer(item.text);
           this.store.ready(this.owner, item.id, reply, '3EB0' + randomBytes(16).toString('hex').toUpperCase());
           item = this.store.next(this.owner);
         }
         if (!this.online) return;
         // Once sending starts, delivery may be uncertain; never send again automatically.
         this.store.mark(this.owner, item.id, 'working');
-        await this.send(item.chat, item.reply, item.reply_id);
+        const spoken = this.voice.get(item.id);
+        this.voice.delete(item.id);
+        await this.send(item.chat, spoken
+          ? { audio: spoken.audio, mimetype: 'audio/ogg; codecs=opus', ptt: true, seconds: spoken.seconds }
+          : { text: item.reply, linkPreview: null }, item.reply_id);
         this.store.mark(this.owner, item.id, 'sent');
       } catch {
+        this.pending.delete(item.id); this.voice.delete(item.id);
         this.store.mark(this.owner, item.id, 'uncertain');
         this.notify('request_uncertain');
       }
@@ -125,9 +147,56 @@ export class Bridge {
       return this.decide(command[1].toLowerCase(), command[2].toLowerCase());
     }
     const session = this.store.session(this.owner);
-    const response = await this.gateway.request('/messages', {
+    return this.settle(await this.gateway.request('/messages', {
       protocol_version: 1, text, ...(session ? { session_id: session } : {}),
-    });
+    }));
+  }
+
+  async answerVoice(id) {
+    const message = this.pending.get(id);
+    this.pending.delete(id);
+    const audio = normalizeMessageContent(message?.message)?.audioMessage;
+    if (!audio) return 'Não encontrei esse áudio. Pode mandar de novo?';
+    if (Number(audio.seconds) > 180 || Number(audio.fileLength) > 5 * 1024 * 1024) {
+      return 'O áudio passa de 3 minutos. Mande um mais curto.';
+    }
+    let wav;
+    try { wav = await this.media.toWav(await this.media.download(message)); } catch { return HEARD_NOT; }
+    const awaiting = this.store.awaiting(this.owner);
+    if (awaiting) {
+      const spoken = await this.beforeModel(() => this.gateway.request('/voice/transcriptions', wav));
+      if (!spoken) return HEARD_NOT;
+      if (typeof spoken.text !== 'string') throw new Error('invalid_gateway_response');
+      // Approval is typed only: a spoken yes/no never decides, and the preview stays pending.
+      if (SHORT[plain(spoken.text)]) return 'Para responder à ação, digite *sim* ou *não*.';
+      this.store.awaiting(this.owner, null);
+    }
+    const session = this.store.session(this.owner);
+    const query = session ? `?session_id=${session}` : '';
+    const response = await this.beforeModel(() => this.gateway.request('/voice/notes' + query, wav));
+    if (!response) return HEARD_NOT;
+    const reply = await this.settle(response);
+    if (response.status === 'completed' && typeof response.audio_base64 === 'string' && response.audio_base64
+        && response.text.length <= 60_000) {
+      try {
+        const opus = await this.media.toVoice(Buffer.from(response.audio_base64, 'base64'));
+        this.voice.set(id, { audio: opus, seconds: Math.ceil(Number(response.audio_seconds)) || undefined });
+      } catch { /* the text reply goes instead */ }
+    }
+    return reply;
+  }
+
+  // Failures known to happen before any model run get the plain "could not hear" reply.
+  async beforeModel(call) {
+    try { return await call(); } catch (error) {
+      if ([413, 415, 422].includes(error.status) || (error.status === 503 && HEARING.has(error.code))) {
+        return;
+      }
+      throw error;
+    }
+  }
+
+  async settle(response) {
     if (!isUuid(response.session_id) || !isUuid(response.run_id) || typeof response.text !== 'string'
         || !['completed', 'needs_approval', 'failed'].includes(response.status)) {
       throw new Error('invalid_gateway_response');
