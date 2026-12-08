@@ -27,6 +27,7 @@ from neoson_core.engine import (
 )
 from neoson_core.engine.persistence import SessionNotFound
 from neoson_core.engine.voice import (
+    WAV_HEADER_BYTES,
     AudioClip,
     InvalidAudio,
     SpeechUnavailable,
@@ -608,3 +609,18 @@ def test_transcribe_only_never_runs_engine(
         assert busy.value.code == "voice_busy"
 
     asyncio.run(scenario())
+
+
+def test_long_speech_ignores_extra_wav_chunks() -> None:
+    pcm = b"\x01\x00" * 1600
+    extra = b"LIST" + (4).to_bytes(4, "little") + b"abcd"
+    body = WAV[8:36] + extra + WAV[36:]
+    noisy = b"RIFF" + (len(body)).to_bytes(4, "little") + body
+    assert read_wav(noisy, VoiceLimits()).wav[WAV_HEADER_BYTES:] == pcm
+    engine, speech = Engine(), Speech()
+    speech.output = noisy
+    engine.result = replace(engine.result, text="Primeira frase longa. Segunda frase.")
+    pipeline = VoicePipeline(engine, speech, speech, long_speech=True)
+    result = asyncio.run(pipeline.process(audio, None, "owner"))
+    assert result.audio is not None
+    assert result.audio.wav == pcm_wav(pcm * 2)

@@ -19,6 +19,8 @@ from neoson_core.engine.persistence import SessionNotFound
 
 logger = logging.getLogger(__name__)
 SAMPLE_RATE = 16000
+# `read_wav` devolve o WAV recriado por `pcm_wav`: cabeçalho fixo e PCM em seguida.
+WAV_HEADER_BYTES = 44
 # Grafia só para a síntese: o nome se pronuncia "Néuson"; "ss" evita que o "s" soe "z".
 # O texto continua "NeoSon".
 PRONUNCIATIONS = ((re.compile(r"\bneo ?son\b", re.IGNORECASE), "Néusson"),)
@@ -531,7 +533,7 @@ class VoicePipeline:
             seconds += clip.seconds
             if seconds > self.limits.max_output_seconds:
                 return None, "text_too_long", characters
-            pcm.append(clip.wav[44:])
+            pcm.append(clip.wav[WAV_HEADER_BYTES:])
         if not pcm:
             return None, "synthesis_failed", characters
         return AudioClip(pcm_wav(b"".join(pcm)), seconds), "ready", characters
