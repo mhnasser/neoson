@@ -64,7 +64,11 @@ from neoson_core.tools.personal_sandbox import (
     DisabledPersonalWriter,
     SqlitePersonalSandbox,
 )
-from neoson_core.tools.personal_write import CalendarCreate, EmailDraft
+from neoson_core.tools.personal_write import (
+    CalendarCreate,
+    CalendarDelete,
+    EmailDraft,
+)
 from neoson_core.tools.registry import Tool, ToolRegistry
 from neoson_core.tools.weather import WeatherForecast
 
@@ -85,6 +89,7 @@ TOOL_NAMES = (
     CalendarList.name,
     EmailList.name,
     CalendarCreate.name,
+    CalendarDelete.name,
     EmailDraft.name,
     MemorySearch.name,
     MemorySave.name,
@@ -407,6 +412,7 @@ def build_tools(
         CalendarList(calendar),
         EmailList(email),
         CalendarCreate(calendar_writer, destination),
+        CalendarDelete(calendar_writer, destination),
         EmailDraft(draft_writer, destination),
         MemorySearch(
             SqliteHistorySearch(settings.db_path),

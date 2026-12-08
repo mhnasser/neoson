@@ -1,12 +1,13 @@
-"""Somente compromisso sem convidados e rascunho; execução exige ação durável."""
+"""Compromisso sem convidados (criar/excluir) e rascunho; exige ação durável."""
 
 from dataclasses import replace
 from datetime import timedelta
-from typing import Self
+from typing import Annotated, Self
 
 from pydantic import (
     AwareDatetime,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     field_validator,
@@ -25,11 +26,20 @@ from neoson_core.tools.personal_read import failed
 from neoson_core.tools.registry import Tool, ToolOutput
 
 
+def iso_time(value: object) -> object:
+    if not isinstance(value, str) or "T" not in value:
+        raise ValueError("Informe horário ISO8601 com offset explícito.")
+    return value
+
+
+IsoTime = Annotated[AwareDatetime, BeforeValidator(iso_time)]
+
+
 class EventArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=1, max_length=120)
-    start: AwareDatetime
-    end: AwareDatetime
+    start: IsoTime
+    end: IsoTime
 
     @field_validator("title")
     @classmethod
@@ -38,18 +48,21 @@ class EventArguments(BaseModel):
             raise ValueError("Título não pode ficar vazio.")
         return value
 
-    @field_validator("start", "end", mode="before")
-    @classmethod
-    def iso_time(cls, value: object) -> object:
-        if not isinstance(value, str) or "T" not in value:
-            raise ValueError("Informe horário ISO8601 com offset explícito.")
-        return value
-
     @model_validator(mode="after")
     def interval(self) -> Self:
         if not timedelta(0) < self.end - self.start <= timedelta(hours=24):
             raise ValueError("O intervalo deve ser positivo e de até24horas.")
         return self
+
+
+class RemovalArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event_id: str = Field(
+        min_length=1, max_length=1024, description="id vindo de calendar_list."
+    )
+    title: str = Field(min_length=1, max_length=1024)
+    start: IsoTime
+    end: IsoTime
 
 
 class DraftArguments(BaseModel):
@@ -119,6 +132,42 @@ class CalendarCreate(Tool[EventArguments]):
         except IntegrationError as error:
             return failed(error)
         return completed(effect, "Compromisso criado sem convidados.")
+
+
+class CalendarDelete(Tool[RemovalArguments]):
+    name = "calendar_delete"
+    description = (
+        "Propõe excluir um compromisso sem convidados e que não se repete, com id, "
+        "título e horários exatos de calendar_list; exige revisão e aprovação."
+    )
+    risk = RiskLevel.SENSITIVE_WRITE
+    arguments = RemovalArguments
+
+    def __init__(self, writer: CalendarWriter, target: str = "adaptador local") -> None:
+        self.writer = writer
+        self.target = target
+
+    def spec(self) -> ToolSpec:
+        return replace(
+            super().spec(), description=self.description + " Destino: " + self.target
+        )
+
+    async def run(
+        self, arguments: RemovalArguments, context: ToolContext
+    ) -> ToolOutput:
+        if context.action_id is None:
+            return failed(IntegrationError("approval"))
+        try:
+            effect = await self.writer.delete_event(
+                arguments.event_id,
+                arguments.title,
+                arguments.start,
+                arguments.end,
+                context.action_id,
+            )
+        except IntegrationError as error:
+            return failed(error)
+        return completed(effect, "Compromisso excluído.")
 
 
 class EmailDraft(Tool[DraftArguments]):

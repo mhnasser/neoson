@@ -27,6 +27,8 @@ ERRORS = {
     "credentials_busy": "Credencial em uso por outro processo. Tente novamente depois.",
     "rate_limit": "Fornecedor limitou as consultas. Tente novamente mais tarde.",
     "timeout": "A consulta ao fornecedor excedeu o prazo.",
+    "event_changed": "O compromisso mudou ou não foi encontrado; nada foi excluído.",
+    "event_protected": "Só excluo compromisso sem convidados e que não se repete.",
 }
 
 

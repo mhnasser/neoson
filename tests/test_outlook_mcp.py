@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from neoson_core.engine.integrations import IntegrationError
+from neoson_core.engine.integrations import IntegrationError, PersonalEffect
 from neoson_core.tools.outlook_mcp import OutlookMCP
 
 SERVER = Path(__file__).parent / "fixtures/outlook_mcp_server.py"
@@ -96,6 +96,69 @@ def test_event_key_preflight_reuses_same_effect(tmp_path: Path) -> None:
         asyncio.run(
             writer.create_event("Changed", start, start + timedelta(hours=1), action)
         )
+
+
+STORED: dict[str, Any] = {
+    "id": "event-1",
+    "subject": "Pediatra",
+    "start": "2026-11-28T12:00:00 (UTC)",
+    "end": "2026-11-28T13:00:00 (UTC)",
+    "attendees": [],
+    "type": "singleInstance",
+}
+# Mesmo instante do evento guardado, em outro fuso.
+LOCAL_START = datetime(2026, 11, 28, 9, tzinfo=ZoneInfo("America/Sao_Paulo"))
+
+
+def seeded(tmp_path: Path, **change: object) -> OutlookMCP:
+    state = {"calls": [], "events": {"key": {**STORED, **change}}}
+    (tmp_path / "calls.json").write_text(json.dumps(state), encoding="utf-8")
+    return adapter(tmp_path, write=True)
+
+
+def deletions(tmp_path: Path) -> int:
+    calls = json.loads((tmp_path / "calls.json").read_text(encoding="utf-8"))["calls"]
+    return sum(call["name"] == "delete_event" for call in calls)
+
+
+def delete(writer: OutlookMCP, event_id: str = "event-1") -> PersonalEffect:
+    return asyncio.run(
+        writer.delete_event(
+            event_id, "Pediatra", LOCAL_START, LOCAL_START + timedelta(hours=1), uuid4()
+        )
+    )
+
+
+def test_delete_rereads_and_deletes_matching_event(tmp_path: Path) -> None:
+    effect = delete(seeded(tmp_path))
+    assert effect.id == "event-1" and deletions(tmp_path) == 1
+
+
+@pytest.mark.parametrize(
+    "change,code",
+    [
+        ({"subject": "Pediatra "}, "event_changed"),
+        ({"start": "2026-11-28T12:30:00 (UTC)"}, "event_changed"),
+        ({"attendees": [{"name": "Outra pessoa"}]}, "event_protected"),
+        ({"type": "occurrence"}, "event_protected"),
+        ({"type": "seriesMaster"}, "event_protected"),
+    ],
+)
+def test_delete_refuses_changed_or_protected_event(
+    tmp_path: Path, change: dict[str, object], code: str
+) -> None:
+    with pytest.raises(IntegrationError, match=code):
+        delete(seeded(tmp_path, **change))
+    assert deletions(tmp_path) == 0
+
+
+def test_delete_requires_write_and_an_existing_event(tmp_path: Path) -> None:
+    writer = seeded(tmp_path)
+    with pytest.raises(IntegrationError, match="approval"):
+        delete(adapter(tmp_path))
+    with pytest.raises(IntegrationError, match="event_changed"):
+        delete(writer, "missing")
+    assert deletions(tmp_path) == 0
 
 
 def test_draft_has_only_one_recipient_and_no_send(tmp_path: Path) -> None:

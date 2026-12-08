@@ -122,6 +122,18 @@ class MicrosoftPersonalWriter:
             action_id,
         )
 
+    async def delete_event(
+        self,
+        event_id: str,
+        title: str,
+        start: datetime,
+        end: datetime,
+        action_id: UUID,
+    ) -> PersonalEffect:
+        # shortcut: exclusão só pelo Outlook MCP (o provedor em uso); implementar
+        # aqui se o Graph próprio voltar a ser usado.
+        raise IntegrationError("permissions")
+
     async def create_draft(
         self,
         recipient: str,

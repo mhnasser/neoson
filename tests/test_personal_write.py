@@ -37,7 +37,7 @@ from neoson_core.tools.microsoft_oauth import WRITE_SCOPES, MicrosoftOAuth
 from neoson_core.tools.microsoft_write import SEAL_PROPERTY, MicrosoftPersonalWriter
 from neoson_core.tools.oauth_store import LocalTokenStore, OAuthTokens
 from neoson_core.tools.personal_sandbox import SqlitePersonalSandbox
-from neoson_core.tools.personal_write import CalendarCreate, EmailDraft
+from neoson_core.tools.personal_write import CalendarCreate, CalendarDelete, EmailDraft
 from neoson_core.tools.registry import ToolRegistry
 from neoson_gateway.app import create_app
 from neoson_gateway.composition import personal_writers
@@ -54,6 +54,7 @@ EVENT: dict[str, object] = {
     "end": (NOW + timedelta(hours=1)).isoformat(),
 }
 DRAFT: dict[str, object] = {"recipient": RECIPIENT, "subject": PRIVATE, "body": PRIVATE}
+REMOVAL: dict[str, object] = {"event_id": "event-1", **EVENT}
 
 
 def factory(handler: Callable[[httpx2.Request], httpx2.Response]) -> ClientFactory:
@@ -75,6 +76,7 @@ def setup(
     tools = ToolRegistry(
         [
             CalendarCreate(writer or sandbox, "sandbox local simulado"),
+            CalendarDelete(writer or sandbox, "sandbox local simulado"),
             EmailDraft(writer or sandbox, "sandbox local simulado"),
         ]
     )
@@ -102,7 +104,12 @@ def setup(
 
 
 @pytest.mark.parametrize(
-    "name,arguments", [("calendar_create", EVENT), ("email_draft", DRAFT)]
+    "name,arguments",
+    [
+        ("calendar_create", EVENT),
+        ("calendar_delete", REMOVAL),
+        ("email_draft", DRAFT),
+    ],
 )
 def test_review_exact_arguments_then_restart_resume_does_not_duplicate(
     tmp_path: Path,
@@ -132,7 +139,13 @@ def test_review_exact_arguments_then_restart_resume_does_not_duplicate(
         )
     # Nova composição e nova instância de sandbox, usando somente estados persistidos.
     replacement = SqlitePersonalSandbox(sandbox.path)
-    tools = ToolRegistry([CalendarCreate(replacement), EmailDraft(replacement)])
+    tools = ToolRegistry(
+        [
+            CalendarCreate(replacement),
+            CalendarDelete(replacement),
+            EmailDraft(replacement),
+        ]
+    )
     restarted = ActionService(service.store, tools, PolicyEngine(), service.context, 5)
     assert asyncio.run(restarted.resume(action_id, "http-owner")).state == "completed"
     assert asyncio.run(restarted.resume(action_id, "http-owner")).state == "completed"
@@ -153,7 +166,12 @@ def test_review_exact_arguments_then_restart_resume_does_not_duplicate(
 
 
 @pytest.mark.parametrize(
-    "name,arguments", [("calendar_create", EVENT), ("email_draft", DRAFT)]
+    "name,arguments",
+    [
+        ("calendar_create", EVENT),
+        ("calendar_delete", REMOVAL),
+        ("email_draft", DRAFT),
+    ],
 )
 def test_model_or_memory_grant_cannot_execute_without_persistent_action(
     tmp_path: Path,
@@ -161,7 +179,9 @@ def test_model_or_memory_grant_cannot_execute_without_persistent_action(
     arguments: dict[str, object],
 ) -> None:
     sandbox = SqlitePersonalSandbox(tmp_path / "sandbox.db")
-    tools = ToolRegistry([CalendarCreate(sandbox), EmailDraft(sandbox)])
+    tools = ToolRegistry(
+        [CalendarCreate(sandbox), CalendarDelete(sandbox), EmailDraft(sandbox)]
+    )
     call = ToolCall("c", name, arguments)
     assert tools.check(call) is RiskLevel.SENSITIVE_WRITE
     policy = PolicyEngine()
@@ -189,6 +209,24 @@ def test_event_bounds_and_no_invitees(
     )
     with pytest.raises(ToolRejected):
         tools.check(ToolCall("c", "calendar_create", arguments))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"event_id": ""},
+        {"start": "2026-10-22T12:00:00"},
+        {"attendees": []},
+    ],
+)
+def test_removal_needs_id_offsets_and_nothing_else(
+    tmp_path: Path, change: dict[str, object]
+) -> None:
+    tools = ToolRegistry(
+        [CalendarDelete(SqlitePersonalSandbox(tmp_path / "sandbox.db"))]
+    )
+    with pytest.raises(ToolRejected):
+        tools.check(ToolCall("c", "calendar_delete", {**REMOVAL, **change}))
 
 
 @pytest.mark.parametrize(

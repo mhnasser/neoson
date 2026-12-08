@@ -29,6 +29,7 @@ ALLOWED_TOOLS = frozenset(
         "outlook_find_event_by_key",
         "outlook_get_event",
         "outlook_create_event",
+        "outlook_delete_event",
         "outlook_create_draft",
     }
 )
@@ -234,6 +235,38 @@ class OutlookMCP:
             if created.get("status") != "created":
                 raise IntegrationError("response")
             return PersonalEffect(identifier(created.get("event_id")))
+
+    async def delete_event(
+        self,
+        event_id: str,
+        title: str,
+        start: datetime,
+        end: datetime,
+        action_id: UUID,
+    ) -> PersonalEffect:
+        self._approve(action_id)
+        async with self._operation() as peer:
+            # Relê antes de apagar: só o evento exatamente aprovado.
+            try:
+                event = await peer.call("outlook_get_event", {"event_id": event_id})
+            except IntegrationError as error:
+                # Erro da ferramenta aqui é evento já apagado ou ID inválido.
+                if error.code != "mcp_failure":
+                    raise
+                raise IntegrationError("event_changed") from None
+            if (
+                event.get("subject") != title
+                or event_time(event.get("start")) != start
+                or event_time(event.get("end")) != end
+            ):
+                raise IntegrationError("event_changed")
+            # Convidados recebem cancelamento; série/ocorrência pode levar outras datas.
+            if event.get("attendees") != [] or event.get("type") != "singleInstance":
+                raise IntegrationError("event_protected")
+            deleted = await peer.call("outlook_delete_event", {"event_id": event_id})
+            if deleted.get("status") != "deleted":
+                raise IntegrationError("response")
+            return PersonalEffect(event_id)
 
     async def create_draft(
         self, recipient: str, subject: str, body: str, action_id: UUID

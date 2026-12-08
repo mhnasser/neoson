@@ -20,6 +20,16 @@ class DisabledPersonalWriter:
     ) -> PersonalEffect:
         raise IntegrationError("disabled")
 
+    async def delete_event(
+        self,
+        event_id: str,
+        title: str,
+        start: datetime,
+        end: datetime,
+        action_id: UUID,
+    ) -> PersonalEffect:
+        raise IntegrationError("disabled")
+
     async def create_draft(
         self,
         recipient: str,
@@ -70,6 +80,25 @@ class SqlitePersonalSandbox:
             action_id,
             "calendar",
             {
+                "title": title,
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+            },
+        )
+
+    async def delete_event(
+        self,
+        event_id: str,
+        title: str,
+        start: datetime,
+        end: datetime,
+        action_id: UUID,
+    ) -> PersonalEffect:
+        return self._create(
+            action_id,
+            "calendar_delete",
+            {
+                "event_id": event_id,
                 "title": title,
                 "start": start.isoformat(),
                 "end": end.isoformat(),

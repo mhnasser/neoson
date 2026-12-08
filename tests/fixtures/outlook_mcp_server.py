@@ -137,6 +137,17 @@ async def outlook_create_event(
 
 
 @server.tool()
+async def outlook_delete_event(event_id: str) -> dict[str, Any]:
+    state = record("delete_event", {"event_id": event_id})
+    state["events"] = {
+        key: event for key, event in state["events"].items() if event["id"] != event_id
+    }
+    if args.state:
+        args.state.write_text(json.dumps(state), encoding="utf-8")
+    return {"status": "deleted", "event_id": event_id}
+
+
+@server.tool()
 async def outlook_create_draft(
     to: list[str],
     subject: str,

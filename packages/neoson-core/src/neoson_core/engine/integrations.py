@@ -60,6 +60,15 @@ class CalendarWriter(Protocol):
         action_id: UUID,
     ) -> PersonalEffect: ...
 
+    async def delete_event(
+        self,
+        event_id: str,
+        title: str,
+        start: datetime,
+        end: datetime,
+        action_id: UUID,
+    ) -> PersonalEffect: ...
+
 
 class EmailDraftWriter(Protocol):
     async def create_draft(
