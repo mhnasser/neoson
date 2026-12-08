@@ -2,11 +2,15 @@ import { spawn } from 'node:child_process';
 
 const DEADLINE_MS = 60_000;
 const MAX_OUTPUT = 8 * 1024 * 1024;
+const MAX_WAV_INPUT = 5 * 1024 * 1024;
+const MAX_VOICE_INPUT = 44 + 180 * 32000; // gateway WAV cap
+// Input is untrusted: only the pipe protocol and audio demuxers, so playlists (HLS/concat) cannot open files or URLs.
+const INPUT_GUARD = ['-protocol_whitelist', 'pipe', '-format_whitelist', 'ogg,mp3,aac,wav,flac,amr,matroska,webm,mov,mp4,m4a'];
 
 // Pipes only (stdin -> stdout): audio never touches disk.
 function ffmpeg(args, input) {
   return new Promise((resolve, reject) => {
-    const child = spawn('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', ...args, 'pipe:1'],
+    const child = spawn('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', ...INPUT_GUARD, '-i', 'pipe:0', ...args, 'pipe:1'],
       { stdio: ['pipe', 'pipe', 'pipe'] });
     const out = [];
     let size = 0;
@@ -36,6 +40,7 @@ function ffmpeg(args, input) {
 
 // ffmpeg writes WAV to a pipe with bogus sizes, so take raw PCM and build the 44-byte header here.
 export async function toWav(input, maxSeconds = 180) {
+  if (input.length > MAX_WAV_INPUT) throw new Error('audio input too large');
   const raw = await ffmpeg(['-t', String(maxSeconds), '-vn', '-ac', '1', '-ar', '16000', '-f', 's16le'], input);
   const pcm = raw.subarray(0, raw.length - (raw.length % 2)); // PCM16 needs whole samples
   if (pcm.length === 0) throw new Error('ffmpeg produced no audio');
@@ -47,6 +52,7 @@ export async function toWav(input, maxSeconds = 180) {
   return Buffer.concat([header, pcm]);
 }
 
-export function toVoice(wav) {
+export async function toVoice(wav) {
+  if (wav.length > MAX_VOICE_INPUT) throw new Error('audio input too large');
   return ffmpeg(['-vn', '-ac', '1', '-c:a', 'libopus', '-b:a', '24k', '-application', 'voip', '-f', 'ogg'], wav);
 }

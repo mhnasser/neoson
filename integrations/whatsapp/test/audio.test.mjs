@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { toWav, toVoice } from '../src/audio.mjs';
 
 const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
@@ -51,3 +54,23 @@ test('garbage audio is rejected', async (t) => {
   if (!hasFfmpeg) return t.skip('ffmpeg not installed');
   await assert.rejects(toWav(Buffer.from('not audio')));
 });
+
+test('oversize input is rejected before ffmpeg runs', async () => {
+  await assert.rejects(toWav(Buffer.alloc(5 * 1024 * 1024 + 1)), /too large/);
+  await assert.rejects(toVoice(Buffer.alloc(44 + 180 * 32000 + 1)), /too large/);
+});
+
+test('playlist inputs cannot make ffmpeg open files or URLs', async (t) => {
+  if (!hasFfmpeg) return t.skip('ffmpeg not installed');
+  // A real audio file the playlists point at: if ffmpeg followed them, toWav would succeed.
+  const dir = mkdtempSync(join(tmpdir(), 'audio-test-'));
+  try {
+    const file = join(dir, 'secret.wav');
+    writeFileSync(file, sineWav());
+    const hls = `#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nfile://${file}\n#EXT-X-ENDLIST\n`;
+    const concat = `ffconcat version 1.0\nfile '${file}'\n`;
+    const http = '#EXTM3U\n#EXTINF:1,\nhttp://127.0.0.1:9/x.mp3\n';
+    for (const body of [hls, concat, http]) await assert.rejects(toWav(Buffer.from(body)));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
