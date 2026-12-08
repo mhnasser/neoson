@@ -115,7 +115,9 @@ transcrever e falar. Decisão no [ADR-010](docs/decisions/ADR-010-Voice.md).
 |---|---|
 | `GET /api/v1/health/live` | Indica que o processo está ativo |
 | `GET /api/v1/health/ready` | Banco acessível e migrações em dia (`503` se não); sem token e sem chamar o modelo |
-| `GET /api/v1/runs/{run_id}` | Estado, resposta final, modelo e tokens de uma execução |
+| `GET /api/v1/runs` | Execuções mais recentes primeiro, com canal, duração, tokens, custo e código da falha (`limit` até 100, `before` para a página anterior) |
+| `GET /api/v1/runs/{run_id}` | Estado, resposta final, modelo, tokens, custo e os passos do trace de uma execução |
+| `GET /api/v1/observability` | Resumo do período (`days` de 1 a 31): custos, latência p50/p95, falhas, ferramentas, aprovações, skills e mudanças de configuração |
 | `GET /api/v1/sessions/{id}` | Mensagens do usuário e do assistente, mais recentes primeiro (`limit` até 100, `before` para a página anterior) |
 | `GET /api/v1/metrics/summary` | Agregados do dia (`day=AAAA-MM-DD` opcional): execuções, tokens, custo e fila |
 | `POST /api/v1/messages` | Recebe `{"text": "..."}` (e `session_id` opcional) e devolve a resposta e o `session_id`; exige `Authorization: Bearer <NEOSON_API_TOKEN>` |
@@ -129,6 +131,9 @@ As rotas de ações exigem o mesmo bearer e estão disponíveis com o motor conf
 para OpenAI. Aprovações sobrevivem a reinícios e não autorizam outros argumentos ou
 execuções. Falhas com efeito incerto bloqueiam repetição automática. Veja o
 [procedimento de revisão e retomada](docs/runbooks/action-approvals.md).
+
+O gateway também serve um [painel web](docs/runbooks/painel.md) em `/painel` com essas
+consultas e as aprovações. Ele fica em loopback e é acessado por túnel SSH.
 
 A resposta vem do Agent Loop, pelo modelo configurado em `NEOSON_LLM_MODEL`. O modelo pode usar
 ferramentas registradas; cada pedido é validado e passa pela Policy Engine, e ações sensíveis
