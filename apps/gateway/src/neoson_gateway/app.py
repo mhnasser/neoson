@@ -27,7 +27,7 @@ from neoson_gateway import __version__
 from neoson_gateway.actions import HTTP_OWNER, actions_router
 from neoson_gateway.compute import compute_router
 from neoson_gateway.queries import QueryConfig, queries_router
-from neoson_gateway.voice import voice_router, warm_speech
+from neoson_gateway.voice import notes_router, voice_router, warm_speech
 from neoson_gateway.voice_replay import VoiceReplayGuard
 
 health = APIRouter(prefix="/api/v1/health", tags=["health"])
@@ -123,6 +123,7 @@ def create_app(
     voice_replay: VoiceReplayGuard | None = None,
     compute: ComputeQueue | None = None,
     compute_api_token: str | None = None,
+    voice_notes: VoicePipeline | None = None,
 ) -> FastAPI:
     if not api_token:
         raise ValueError("O gateway exige um token de API.")
@@ -169,6 +170,8 @@ def create_app(
 
     if voice is not None:
         app.include_router(voice_router(voice, require_token(api_token), voice_replay))
+    if voice_notes is not None:
+        app.include_router(notes_router(voice_notes, require_token(api_token)))
     if actions is not None:
         app.include_router(actions_router(actions, require_token(api_token)))
 

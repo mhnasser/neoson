@@ -262,6 +262,32 @@ def build_voice(settings: ServerSettings, engine: Engine) -> VoicePipeline | Non
     )
 
 
+NOTE_LIMITS = VoiceLimits(
+    max_bytes=44 + 180 * 32000,
+    max_seconds=180,
+    timeout_seconds=120,
+    max_concurrency=1,
+    max_output_seconds=180,
+)
+
+
+def build_voice_notes(voice: VoicePipeline) -> VoicePipeline:
+    """Notas de voz: mesmos adaptadores do robô, mas limites e vaga próprios."""
+    return VoicePipeline(
+        voice.engine,
+        voice.transcriber,
+        voice.synthesizer,
+        NOTE_LIMITS,
+        simulated=voice.simulated,
+        max_speech_chars=1500,
+        stt_provider=voice.stt_provider,
+        tts_provider=voice.tts_provider,
+        record_usage=voice.record_usage,
+        channel="http",
+        long_speech=True,
+    )
+
+
 def _stt_provider(settings: ServerSettings) -> str:
     if settings.voice_stt_provider == "same":
         return settings.voice_provider

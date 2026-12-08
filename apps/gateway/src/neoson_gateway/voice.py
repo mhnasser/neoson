@@ -3,8 +3,8 @@
 import asyncio
 import base64
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import suppress
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import contextmanager, suppress
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 
 from neoson_contracts.api.v1.errors import ErrorResponse
 from neoson_contracts.api.v1.messages import MessageStatus
-from neoson_contracts.api.v1.voice import VoiceResponse
+from neoson_contracts.api.v1.voice import TranscriptionResponse, VoiceResponse
 from neoson_contracts.events.v1.robot import (
     VOICE_EVENT,
     VoiceCompleted,
@@ -63,13 +63,9 @@ def _headers(request: Request, pipeline: VoicePipeline) -> None:
             raise HTTPException(413, "Áudio acima do limite.")
 
 
-async def _process(
-    pipeline: VoicePipeline,
-    request: Request,
-    session: UUID | None,
-    activity: Callable[[VoiceActivity], None] | None = None,
-    on_speech: SpeechSink | None = None,
-) -> VoiceResult:
+def _loader(
+    pipeline: VoicePipeline, request: Request
+) -> Callable[[], Awaitable[bytes]]:
     async def load() -> bytes:
         data = bytearray()
         async for chunk in request.stream():
@@ -78,8 +74,25 @@ async def _process(
             data.extend(chunk)
         return bytes(data)
 
-    try:
+    return load
+
+
+async def _process(
+    pipeline: VoicePipeline,
+    request: Request,
+    session: UUID | None,
+    activity: Callable[[VoiceActivity], None] | None = None,
+    on_speech: SpeechSink | None = None,
+) -> VoiceResult:
+    load = _loader(pipeline, request)
+    with _speech_errors():
         return await pipeline.process(load, session, HTTP_OWNER, activity, on_speech)
+
+
+@contextmanager
+def _speech_errors() -> Iterator[None]:
+    try:
+        yield
     except InvalidAudio:
         raise HTTPException(422, "Áudio inválido ou fora dos limites.") from None
     except SessionNotFound:
@@ -93,6 +106,33 @@ async def _process(
             "" if cause is None else f" ({type(cause).__name__})",
         )
         raise HTTPException(503, error.code) from None
+
+
+def notes_router(
+    pipeline: VoicePipeline, auth: Callable[..., Awaitable[None]]
+) -> APIRouter:
+    router = APIRouter(prefix="/api/v1", tags=["voice"], dependencies=[Depends(auth)])
+
+    @router.post("/voice/notes", response_model=VoiceResponse)
+    async def note(
+        request: Request, response: Response, session_id: UUID | None = None
+    ) -> VoiceResponse:
+        _headers(request, pipeline)
+        value = await _process(pipeline, request, session_id)
+        response.headers["Cache-Control"] = "no-store"
+        return _response(value, pipeline)
+
+    @router.post("/voice/transcriptions", response_model=TranscriptionResponse)
+    async def transcription(
+        request: Request, response: Response
+    ) -> TranscriptionResponse:
+        _headers(request, pipeline)
+        with _speech_errors():
+            text = await pipeline.transcribe(_loader(pipeline, request))
+        response.headers["Cache-Control"] = "no-store"
+        return TranscriptionResponse(text=text)
+
+    return router
 
 
 def _response(value: VoiceResult, pipeline: VoicePipeline) -> VoiceResponse:

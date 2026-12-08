@@ -2,6 +2,8 @@
 
 from typing import Literal
 
+from pydantic import BaseModel
+
 from neoson_contracts.api.v1.messages import MessageResponse
 
 
@@ -16,3 +18,7 @@ class VoiceResponse(MessageResponse):
         "ready", "streamed", "synthesis_timeout", "synthesis_failed", "text_too_long"
     ] = "ready"
     simulated: bool = False
+
+
+class TranscriptionResponse(BaseModel):
+    text: str

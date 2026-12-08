@@ -10,6 +10,7 @@ from neoson_gateway.composition import (
     build_engine,
     build_queries,
     build_voice,
+    build_voice_notes,
 )
 from neoson_gateway.voice_replay import VoiceReplayGuard
 
@@ -39,6 +40,7 @@ def main() -> None:
             token,
             actions=build_actions(settings),
             voice=voice,
+            voice_notes=None if voice is None else build_voice_notes(voice),
             queries=build_queries(settings),
             compute=compute,
             compute_api_token=settings.compute_api_token.get_secret_value()

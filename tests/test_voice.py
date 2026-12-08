@@ -46,7 +46,7 @@ from neoson_core.routing.rules import RulesRouter
 from neoson_core.tools.conversation import EndConversation
 from neoson_core.tools.registry import Tool, ToolOutput, ToolRegistry
 from neoson_gateway.app import create_app
-from neoson_gateway.composition import build_voice
+from neoson_gateway.composition import NOTE_LIMITS, build_voice, build_voice_notes
 from neoson_worker.main import export_vault
 
 PRIVATE = "fala-privada-nao-exportar"
@@ -624,3 +624,101 @@ def test_long_speech_ignores_extra_wav_chunks() -> None:
     result = asyncio.run(pipeline.process(audio, None, "owner"))
     assert result.audio is not None
     assert result.audio.wav == pcm_wav(pcm * 2)
+
+
+def notes_client(
+    voice: VoicePipeline, notes: VoicePipeline | None = None
+) -> tuple[TestClient, VoicePipeline]:
+    notes = notes or build_voice_notes(voice)
+    app = create_app(voice.engine, "test-only", voice=voice, voice_notes=notes)
+    return TestClient(app, headers=HEADERS), notes
+
+
+def test_voice_note_route_answers_with_joined_audio(
+    parts: tuple[Engine, Speech, VoicePipeline],
+) -> None:
+    engine, _, voice = parts
+    engine.result = replace(
+        engine.result,
+        text="Primeira frase longa o bastante. Segunda frase também longa.",
+    )
+    http, _ = notes_client(voice)
+    response = http.post("/api/v1/voice/notes", content=WAV)
+    assert response.status_code == 200
+    value = VoiceResponse.model_validate(response.json())
+    assert value.audio_seconds == pytest.approx(0.2)
+    assert value.audio_base64 and base64.b64decode(value.audio_base64)[:4] == b"RIFF"
+    assert engine.received[0].channel == "http"
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_voice_note_long_text_returns_text_only(
+    parts: tuple[Engine, Speech, VoicePipeline],
+) -> None:
+    engine, _, voice = parts
+    engine.result = replace(engine.result, text="Frase curta. " * 200)
+    http, _ = notes_client(voice)
+    value = VoiceResponse.model_validate(
+        http.post("/api/v1/voice/notes", content=WAV).json()
+    )
+    assert value.audio_base64 is None and value.audio_status == "text_too_long"
+
+
+def test_transcription_route_returns_text_only(
+    parts: tuple[Engine, Speech, VoicePipeline],
+) -> None:
+    engine, _, voice = parts
+    usage: list[SpeechUsage] = []
+    notes = replace_usage(build_voice_notes(voice), usage)
+    http, _ = notes_client(voice, notes)
+    response = http.post("/api/v1/voice/transcriptions", content=WAV)
+    assert response.status_code == 200
+    assert response.json() == {"text": PRIVATE}
+    assert response.headers["cache-control"] == "no-store"
+    assert engine.received == [] and usage == []
+
+
+def replace_usage(pipeline: VoicePipeline, usage: list[SpeechUsage]) -> VoicePipeline:
+    async def record(run_id: UUID, value: SpeechUsage) -> None:
+        usage.append(value)
+
+    pipeline.record_usage = record
+    return pipeline
+
+
+def test_voice_notes_have_own_slot_and_share_adapters(
+    parts: tuple[Engine, Speech, VoicePipeline],
+) -> None:
+    _, _, voice = parts
+    notes = build_voice_notes(voice)
+    assert notes.transcriber is voice.transcriber
+    assert notes.synthesizer is voice.synthesizer
+    assert notes._slots is not voice._slots
+    http, _ = notes_client(voice, notes)
+
+    async def hold() -> None:
+        await voice._slots.acquire()
+
+    asyncio.run(hold())
+    assert http.post("/api/v1/voice/notes", content=WAV).status_code == 200
+
+
+def test_voice_notes_require_explicit_activation_and_wav(
+    parts: tuple[Engine, Speech, VoicePipeline],
+) -> None:
+    http, _ = notes_client(parts[2])
+    for path in ("/api/v1/voice/notes", "/api/v1/voice/transcriptions"):
+        assert (
+            http.post(
+                path, content=WAV, headers={"X-Neoson-Activation": ""}
+            ).status_code
+            == 400
+        )
+        assert (
+            http.post(
+                path, content=WAV, headers={"Content-Type": "audio/ogg"}
+            ).status_code
+            == 415
+        )
+        big = b"\0" * (NOTE_LIMITS.max_bytes + 1)
+        assert http.post(path, content=big).status_code == 413
