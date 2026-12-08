@@ -12,7 +12,7 @@ novo pareamento ou restringir a conta. Use uma conta dedicada.
   NeoSon. Identidades por telefone/LID são verificadas pelos metadados do Baileys.
   Número escrito na mensagem não concede acesso.
 - Sessão persistida por proprietário. Grupos, status, histórico importado,
-  mensagens próprias, anexos e mensagens sem texto são ignorados.
+  mensagens próprias, fotos, PDFs e demais anexos são ignorados (áudios são aceitos).
 - Ações sensíveis mostram ferramenta, argumentos e validade. Com uma única ação,
   basta uma resposta digitada curta logo após a prévia: `sim`, `ok`, `aprovar`… ou
   `não`, `negar`, `cancelar`…; qualquer outra mensagem cancela o atalho. Com várias
