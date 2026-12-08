@@ -10,7 +10,7 @@ from test_backup import seed
 from infra import install
 from neoson_core.infrastructure import backup
 from neoson_worker import backup_main
-from neoson_worker.backup_pull import pull
+from neoson_worker.backup_pull import pull, pull_stream
 
 REMOTE_DIR = "/srv/neoson/backups"
 # Emula `ssh <opções> host -- ls|tar` com uma pasta local no papel da Pi.
@@ -220,3 +220,62 @@ def test_installer_offers_daily_backup_timer(
     assert "neoson_worker.backup_main create --keep 7" in text
     assert "neoson-backup.timer" in text and "Persistent=true" in text
     assert "WantedBy=timers.target" in text and not list(tmp_path.iterdir())
+
+
+# Emula a chave SSH presa ao `export`: o comando enviado é ignorado e a Pi gera o tar.
+STREAM_SSH = """
+import os, sys
+if os.environ.get("FAKE_SSH_DOWN"):
+    sys.exit(255)
+from neoson_worker import backup_main
+sys.exit(backup_main.main(["export"]))
+"""
+
+
+def test_stream_pull_keeps_one_verified_copy_and_nothing_on_the_pi(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in list(os.environ):
+        if name.upper().startswith("NEOSON_"):
+            monkeypatch.delenv(name)
+    monkeypatch.chdir(tmp_path)
+    pi = tmp_path / "pi"
+    seed(pi / "neoson.db", pi / "vault")
+    monkeypatch.setenv("NEOSON_DB_PATH", str(pi / "neoson.db"))
+    monkeypatch.setenv("NEOSON_VAULT_PATH", str(pi / "vault"))
+    script = tmp_path / "stream_ssh.py"
+    script.write_text(STREAM_SSH, encoding="utf-8")
+    monkeypatch.setattr(
+        backup_main,
+        "pull_stream",
+        partial(pull_stream, ssh=(sys.executable, str(script))),
+    )
+    notebook = tmp_path / "notebook"
+    arguments = ["pull", "--stream", "--remote", "neoson-pi-backup"]
+    arguments += ["--dest", str(notebook), "--keep", "1"]
+
+    assert backup_main.main(arguments) == 0
+    assert backup_main.main(arguments) == 0
+    (kept,) = list(notebook.iterdir())
+    assert backup.NAME.fullmatch(kept.name)
+    backup.verify(kept)
+    leftovers = [p.name for p in pi.iterdir() if p.name not in {"neoson.db", "vault"}]
+    assert not [n for n in leftovers if n.startswith((".exportacao", "neoson-backup"))]
+
+    monkeypatch.setenv("FAKE_SSH_DOWN", "1")
+    assert backup_main.main(arguments) == 1
+    assert list(notebook.iterdir()) == [kept]  # a cópia anterior continua
+    with pytest.raises(SystemExit):
+        backup_main.main(["pull", "--remote", "neoson-pi-backup"])
+
+
+def test_installer_offers_notebook_backup_pull(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    arguments = ["--checkout", "/srv/neoson", "--environment", "/srv/private.env"]
+    arguments += ["--services", "backup-pull", "--no-sync", "--dry-run"]
+    assert install.main(arguments) == 0
+    text = capsys.readouterr().out
+    assert "backup_main pull --stream --remote neoson-pi-backup --keep 1" in text
+    assert "neoson-backup-pull.timer" in text and "Persistent=true" in text

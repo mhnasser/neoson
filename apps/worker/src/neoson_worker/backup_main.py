@@ -2,12 +2,14 @@
 
 import argparse
 import sys
+import tarfile
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
 from neoson_core.infrastructure import backup
 from neoson_core.infrastructure.config import ConfigError, load_settings
-from neoson_worker.backup_pull import pull
+from neoson_worker.backup_pull import pull, pull_stream
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -21,11 +23,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     create.add_argument("--keep", type=_positive, help=KEEP_HELP)
     fetch = commands.add_parser("pull", help="busca o backup mais novo da Pi por SSH")
     fetch.add_argument("--remote", required=True, help="host ou alias do SSH")
-    fetch.add_argument("--remote-dir", required=True, help="pasta de backups na Pi")
+    fetch.add_argument("--remote-dir", help="pasta de backups na Pi (sem --stream)")
+    fetch.add_argument(
+        "--stream",
+        action="store_true",
+        help="recebe o backup gerado na hora pela Pi (`export`, comando da chave SSH)",
+    )
     fetch.add_argument("--dest", type=Path, help="padrão: NEOSON_BACKUP_PATH")
     fetch.add_argument("--keep", type=_positive, help=KEEP_HELP)
     fetch.add_argument(
         "--vault", type=Path, help="espelho do vault (pasta nova ou espelho anterior)"
+    )
+    commands.add_parser(
+        "export",
+        help="gera um backup temporário e o envia como tar pelo stdout; nada fica aqui",
     )
     check = commands.add_parser("verify", help="confere um backup")
     check.add_argument("path", type=Path)
@@ -39,6 +50,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="se já houver dados, guarda-os de lado (renomeia) e restaura",
     )
     args = parser.parse_args(argv)
+    if args.command == "pull" and not (args.stream or args.remote_dir):
+        parser.error("pull exige --remote-dir ou --stream")
 
     try:
         settings = load_settings()
@@ -56,9 +69,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Backup criado em {info.path}")
             _describe(info)
             _prune(info.path, args.keep)
+        elif args.command == "export":
+            _export(settings.db_path, settings.vault_path, settings.documents_path)
         elif args.command == "pull":
             destination = args.dest or settings.backup_path
-            info = pull(args.remote, args.remote_dir, destination)
+            info = (
+                pull_stream(args.remote, destination)
+                if args.stream
+                else pull(args.remote, args.remote_dir, destination)
+            )
             print(f"Backup da Pi conferido em {info.path}")
             _describe(info)
             if args.vault:
@@ -86,6 +105,18 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 KEEP_HELP = "depois do sucesso, mantém este e os N-1 outros mais novos"
+
+
+def _export(db: Path, vault: Path, documents: Path) -> None:
+    """Backup consistente numa pasta temporária, enviado e apagado: nada fica no disco.
+
+    O stdout é o próprio tar; mensagens vão para o stderr.
+    """
+    with tempfile.TemporaryDirectory(prefix=".exportacao-", dir=db.parent) as folder:
+        info = backup.create(db, vault, Path(folder), documents)
+        with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as archive:
+            archive.add(info.path, arcname=info.path.name)
+        print(f"Backup enviado: {info.path.name}", file=sys.stderr)
 
 
 def _positive(value: str) -> int:

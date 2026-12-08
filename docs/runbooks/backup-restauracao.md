@@ -31,7 +31,47 @@ pastas `neoson-backup-AAAAMMDD-HHMMSS` do mesmo destino; outras pastas nunca sã
 recém-criado nunca é apagado, mesmo que a Pi (sem relógio de hardware) ligue com a hora atrasada.
 Sem `--keep`, nada é apagado.
 
-## Backup diário na Pi e cópia no PC
+## Backup diário no notebook, sem cópias na Pi (implantação atual)
+
+A Pi não guarda backups. Todo dia às 03:30 o notebook pede um backup novo, a Pi o gera numa
+pasta temporária, envia como tar pelo SSH e apaga a pasta. O notebook confere a cópia
+(`verify`) e só então substitui a anterior: fica **uma** cópia, a mais nova. Pi desligada,
+cópia incompleta ou adulterada: nada é adotado e a cópia anterior continua.
+
+O notebook usa uma chave própria, que na Pi só consegue rodar o `export` (sem shell, sem túnel).
+A chave do túnel do processamento continua separada.
+
+```bash
+# No notebook: chave e alias
+ssh-keygen -t ed25519 -N "" -C neoson-backup -f ~/.ssh/neoson_backup
+cat >> ~/.ssh/config <<'CFG'
+Host neoson-pi-backup
+  HostName <host-da-pi>
+  User <usuario-da-pi>
+  IdentityFile ~/.ssh/neoson_backup
+  IdentitiesOnly yes
+CFG
+```
+
+Na Pi, a chave pública entra no `~/.ssh/authorized_keys` presa ao comando (uma linha):
+
+```text
+restrict,command="cd ~/neoson && set -a && . ~/.config/neoson/server.env && set +a && exec .venv/bin/python -m neoson_worker.backup_main export" ssh-ed25519 AAAA... neoson-backup
+```
+
+No notebook, com `NEOSON_BACKUP_PATH` apontando para a pasta da cópia no arquivo de ambiente:
+
+```bash
+python infra/install.py --checkout ~/neoson --environment ~/.config/neoson/backup.env   --services backup-pull --no-sync
+systemctl --user enable --now neoson-backup-pull.timer
+systemctl --user start neoson-backup-pull.service   # primeira cópia, conferida
+```
+
+Com uma só cópia, um problema só percebido dias depois já estará nela: restaurar volta ao estado
+do último backup. Para restaurar na Pi, copie a pasta do notebook para a Pi e use `restore`
+(seção abaixo).
+
+## Backup diário na Pi e cópia no PC (modo anterior)
 
 Na Pi, o instalador cria o serviço e o timer (`neoson-backup.timer`, todo dia às 03:30 com
 atraso aleatório de até 10 min; `Persistent=true` executa depois do boot se a Pi estava

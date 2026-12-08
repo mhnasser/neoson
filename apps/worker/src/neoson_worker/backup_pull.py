@@ -54,17 +54,31 @@ def pull(
     if not names:
         raise BackupError("Nenhum backup na pasta remota.")
     name = names[-1]
-    target = destination / name
-    if target.exists():
-        return verify(target)
-    incoming = destination / f".entrada-{name}"
+    if (destination / name).exists():
+        return verify(destination / name)
+    return _receive([*remote, "tar", "-C", remote_dir, "-cf", "-", name], destination)
+
+
+def pull_stream(
+    host: str, destination: Path, *, ssh: Sequence[str] = ("ssh",)
+) -> BackupInfo:
+    """Recebe o backup que a Pi gera na hora (`export`, comando fixo da chave SSH)."""
+    if not HOST.fullmatch(host):
+        raise BackupError("Host SSH inválido.")
+    return _receive([*ssh, *SSH_OPTIONS, host], destination)
+
+
+def _receive(command: Sequence[str], destination: Path) -> BackupInfo:
+    """Extrai o tar numa pasta de entrada e só adota a cópia que passa no `verify`."""
+    destination.mkdir(parents=True, exist_ok=True)
+    incoming = destination / ".entrada"
     if incoming.exists():
         shutil.rmtree(incoming)
-    incoming.mkdir(parents=True)
+    incoming.mkdir()
     try:
         with subprocess.Popen(
-            [*remote, "tar", "-C", remote_dir, "-cf", "-", name],
-            stdin=subprocess.DEVNULL,
+            command,
+            stdin=subprocess.DEVNULL,  # Sem isso o ssh consome a entrada de quem chama.
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
         ) as process:
@@ -73,8 +87,14 @@ def pull(
                 archive.extractall(incoming, filter="data")
         if process.returncode:
             raise BackupError("Cópia interrompida; a próxima execução tenta de novo.")
-        verify(incoming / name)
-        (incoming / name).rename(target)
+        found = [path for path in incoming.iterdir() if NAME.fullmatch(path.name)]
+        if len(found) != 1 or len(list(incoming.iterdir())) != 1:
+            raise BackupError("Cópia recebida inválida; nada foi adotado.")
+        verify(found[0])
+        target = destination / found[0].name
+        if target.exists():
+            shutil.rmtree(target)
+        found[0].rename(target)
     except (OSError, tarfile.TarError, ValueError, KeyError):  # Manifesto ilegível.
         raise BackupError("Cópia recebida inválida; nada foi adotado.") from None
     finally:

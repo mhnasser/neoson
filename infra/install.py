@@ -25,10 +25,22 @@ SERVICES = {
     "robot-touch": ("neoson-robot", "neoson_robot.touch_voice"),
     # Notebook: busca trabalhos no gateway da Pi; não abre porta.
     "compute": ("neoson-worker", "neoson_worker.compute_main"),
-    # Pi: backup verificado pelo timer diário; mantém os 7 mais novos.
+    # Pi: backup local verificado (opcional; a implantação atual usa `backup-pull`).
     "backup": ("neoson-worker", "neoson_worker.backup_main", "create", "--keep", "7"),
+    # Notebook: recebe o backup gerado na hora pela Pi e guarda só o mais novo. O alias
+    # SSH usa a chave presa ao `export` na Pi (runbook de backup).
+    "backup-pull": (
+        "neoson-worker",
+        "neoson_worker.backup_main",
+        "pull",
+        "--stream",
+        "--remote",
+        "neoson-pi-backup",
+        "--keep",
+        "1",
+    ),
 }
-ONESHOT = {"robot", "backup"}
+ONESHOT = {"robot", "backup", "backup-pull"}
 BACKUP_TIMER = (
     "[Unit]\n"
     "Description=NeoSon backup diário\n"
@@ -101,8 +113,9 @@ def install(
         units / f"neoson-{name}.service": unit_text(name, checkout, environment)
         for name in dict.fromkeys(services)
     }
-    if "backup" in services:
-        rendered[units / "neoson-backup.timer"] = BACKUP_TIMER
+    for name in ("backup", "backup-pull"):
+        if name in services:
+            rendered[units / f"neoson-{name}.timer"] = BACKUP_TIMER
     commands: list[list[str]] = []
     if repository:
         url = urlsplit(repository)
