@@ -59,6 +59,8 @@ class OpenAISpeech:
                 file=("fala.wav", audio.wav, "audio/wav"),
                 model=self._stt,
                 language=self._language,
+                # Notas de 3 min passam do prazo do cliente; o pipeline limita o total.
+                timeout=120,
             )
         except openai.APIError as error:
             raise SpeechError(f"OpenAI: {type(error).__name__}.") from None

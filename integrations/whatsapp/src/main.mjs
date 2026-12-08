@@ -49,7 +49,7 @@ async function main() {
     owner: settings.owner, store, gateway: new Gateway(settings), notify: log,
     send: (chat, content, messageId) => socket.sendMessage(chat, content, { messageId }),
     media: {
-      download: message => downloadMediaMessage(message, 'buffer', {}, { logger, reuploadRequest: socket.updateMediaMessage }),
+      download: message => downloadMediaMessage(message, 'buffer', { options: { signal: AbortSignal.timeout(60_000) } }, { logger, reuploadRequest: socket.updateMediaMessage }),
       toWav, toVoice,
     },
   });

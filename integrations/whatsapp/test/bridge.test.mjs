@@ -291,7 +291,7 @@ test('a spoken confirmation never approves; typed sim still does', async t => {
   await f.bridge.answer('Crie o compromisso');
   await f.bridge.accept({ type: 'notify', messages: [voiceMessage()] });
   assert.equal(f.sent[0][1].text, 'Para responder à ação, digite *sim* ou *não*.');
-  assert.ok(f.calls.every(([path]) => !path.endsWith('/decision') && path !== '/voice/notes'));
+  assert.ok(f.calls.every(([path]) => !path.endsWith('/decision') && !path.startsWith('/voice/notes')));
   assert.deepEqual(f.store.awaiting(owner), [actionId]);
   assert.match(await f.bridge.answer('sim'), /executada/);
   assert.ok(f.calls.some(([path]) => path.endsWith('/decision')));

@@ -42,7 +42,9 @@ function ffmpeg(args, input) {
 export async function toWav(input, maxSeconds = 180) {
   if (input.length > MAX_WAV_INPUT) throw new Error('audio input too large');
   const raw = await ffmpeg(['-t', String(maxSeconds), '-vn', '-ac', '1', '-ar', '16000', '-f', 's16le'], input);
-  const pcm = raw.subarray(0, raw.length - (raw.length % 2)); // PCM16 needs whole samples
+  // Clamp to maxSeconds so the gateway cap holds even if ffmpeg overshoots -t; PCM16 needs whole samples.
+  const limit = Math.min(raw.length, maxSeconds * 32000);
+  const pcm = raw.subarray(0, limit - (limit % 2));
   if (pcm.length === 0) throw new Error('ffmpeg produced no audio');
   const header = Buffer.alloc(44);
   header.write('RIFF', 0, 'latin1'); header.writeUInt32LE(36 + pcm.length, 4); header.write('WAVEfmt ', 8, 'latin1');

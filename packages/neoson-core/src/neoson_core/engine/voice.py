@@ -184,6 +184,17 @@ def for_speech(text: str) -> str:
     return text
 
 
+_LINKS = re.compile(r"https?://\S+")
+_LIST_MARKERS = re.compile(r"^[ \t]*(?:[-*]|\d+\.)[ \t]+", re.MULTILINE)
+_MARKDOWN = re.compile(r"[*_#`>~]+")
+
+
+def without_markdown(text: str) -> str:
+    """Resposta de canal escrito, sem marcas que o sintetizador leria em voz alta."""
+    text = _LINKS.sub("o link", text)
+    return _MARKDOWN.sub("", _LIST_MARKERS.sub("", text))
+
+
 def expression(text: str) -> str | None:
     """Expressão do rosto pedida pelo primeiro emoji conhecido do texto."""
     return next((FACES[e] for e in EMOTES.findall(text) if e in FACES), None)
@@ -508,7 +519,7 @@ class VoicePipeline:
         self, text: str, deadline: float
     ) -> tuple[AudioClip | None, AudioStatus, int]:
         """Fala a resposta pronta, frase a frase, num único áudio."""
-        spoken = " ".join(for_speech(text).split())
+        spoken = " ".join(for_speech(without_markdown(text)).split())
         if len(spoken) > self.max_speech_chars:
             return None, "text_too_long", 0
         # Frases curtas ficam dentro do limite por chamada dos sintetizadores.
@@ -596,7 +607,7 @@ class VoicePipeline:
                 return VoiceResult(result, audio_status="text_too_long")
             if self.long_speech:
                 clip, status, characters = await self._speak_long(result.text, deadline)
-                complete = status == "ready"
+                complete = status not in ("synthesis_failed", "synthesis_timeout")
                 return VoiceResult(result, clip, status)
             speech_text = speakable(for_speech(result.text), self.max_speech_chars)
             characters, complete = len(speech_text), False

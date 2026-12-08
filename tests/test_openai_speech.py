@@ -76,6 +76,7 @@ def test_transcription_sends_wav_model_and_language_only() -> None:
     body = request.content
     assert request.url.path.endswith("/audio/transcriptions")
     assert b"stt-x" in body and b'name="language"' in body and b"RIFF" in body
+    assert request.extensions["timeout"]["read"] == 120
 
 
 def test_synthesis_converts_pcm_24k_to_wav_16k_accepted_by_the_pipeline() -> None:

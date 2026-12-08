@@ -38,6 +38,10 @@ resposta em voz; respostas longas, prévias de aprovação e falhas seguem em te
 - Limites: 3 minutos e 5 MiB. Acima disso: `Mande áudios de até 3 minutos.`
 - Áudio perdido após reinício, ilegível ou silencioso:
   `Não consegui ouvir esse áudio. Pode mandar de novo?`
+- Mensagens sem texto que não sejam áudio (figurinhas, reações, localizações…)
+  continuam ignoradas.
+- Exige a voz habilitada no gateway (`NEOSON_VOICE_PROVIDER` diferente de
+  `disabled`); sem ela as rotas de voz não existem e o áudio fica sem resposta.
 - Aprovação só digitada: falar "sim" diante de uma prévia não aprova.
 - Requisito na Pi: `ffmpeg` com libopus. Confira com
   `ffmpeg -hide_banner -encoders | grep libopus` e instale com

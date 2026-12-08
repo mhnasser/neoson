@@ -582,6 +582,53 @@ def test_long_speech_too_long_is_text_only() -> None:
     assert speech.outputs == []
 
 
+def test_long_speech_too_long_still_records_complete_usage() -> None:
+    engine, speech = Engine(), Speech()
+    engine.result = replace(engine.result, text="Frase curta. " * 200)
+    pipeline = VoicePipeline(
+        engine, speech, speech, TEXT_LIMITS, max_speech_chars=1500, long_speech=True
+    )
+    usage: list[SpeechUsage] = []
+    replace_usage(pipeline, usage)
+    asyncio.run(pipeline.process(audio, None, "owner"))
+    assert [u.complete for u in usage] == [True]
+
+
+def test_long_speech_strips_markdown_and_links_before_synthesis() -> None:
+    engine, speech = Engine(), Speech()
+    engine.result = replace(
+        engine.result,
+        text="**Agenda**\n- Pediatra às 13h\n- Veja https://exemplo.com/x",
+    )
+    pipeline = VoicePipeline(
+        engine, speech, speech, TEXT_LIMITS, max_speech_chars=1500, long_speech=True
+    )
+    asyncio.run(pipeline.process(audio, None, "owner"))
+    sent = " ".join(speech.outputs)
+    assert "o link" in sent and "Pediatra às 13h" in sent
+    assert not any(mark in sent for mark in ("*", "#", "http")) and "- " not in sent
+
+
+def test_long_speech_failure_on_later_sentence_sends_no_audio() -> None:
+    class FailsSecond(Speech):
+        async def synthesize(self, text: str) -> bytes:
+            if self.outputs:
+                raise RuntimeError(PRIVATE)
+            return await super().synthesize(text)
+
+    engine, speech = Engine(), FailsSecond()
+    engine.result = replace(
+        engine.result, text="Primeira frase longa o bastante. Segunda frase também."
+    )
+    pipeline = VoicePipeline(
+        engine, speech, speech, TEXT_LIMITS, max_speech_chars=1500, long_speech=True
+    )
+    result = asyncio.run(pipeline.process(audio, None, "owner"))
+    assert len(speech.outputs) == 1
+    assert result.audio is None
+    assert result.audio_status == "synthesis_failed"
+
+
 def test_limits_ceilings() -> None:
     for invalid in (
         {"max_seconds": 181},
