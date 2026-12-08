@@ -30,6 +30,7 @@ from neoson_core.engine.voice import (
     AudioClip,
     InvalidAudio,
     SpeechUnavailable,
+    SpeechUsage,
     VoiceLimits,
     VoicePipeline,
     pcm_wav,
@@ -532,3 +533,78 @@ def test_voice_keeps_approval_and_privacy_with_real_loop(
         for path in settings.vault_path.rglob("*.md")
     )
     assert PRIVATE not in caplog.text
+
+
+TEXT_LIMITS = VoiceLimits(
+    max_bytes=6291456, max_seconds=180, timeout_seconds=120, max_output_seconds=180
+)
+
+
+def test_text_channel_pipeline_accepts_three_minutes() -> None:
+    engine, speech = Engine(), Speech()
+    pipeline = VoicePipeline(engine, speech, speech, TEXT_LIMITS, channel="http")
+    long_audio = pcm_wav(b"\0\0" * 16000 * 180)
+
+    async def load() -> bytes:
+        return long_audio
+
+    asyncio.run(pipeline.process(load, None, "owner"))
+    assert engine.received[0].channel == "http"
+    assert speech.inputs[0].seconds == 180
+
+
+def test_long_speech_joins_sentences_into_one_clip() -> None:
+    engine, speech = Engine(), Speech()
+    engine.result = replace(
+        engine.result,
+        text="Primeira frase longa o bastante. Segunda frase também longa.",
+    )
+    pipeline = VoicePipeline(
+        engine, speech, speech, TEXT_LIMITS, max_speech_chars=1500, long_speech=True
+    )
+    result = asyncio.run(pipeline.process(audio, None, "owner"))
+    assert len(speech.outputs) == 2
+    assert result.audio is not None
+    assert result.audio.seconds == pytest.approx(0.2)
+    assert result.audio_status == "ready"
+
+
+def test_long_speech_too_long_is_text_only() -> None:
+    engine, speech = Engine(), Speech()
+    engine.result = replace(engine.result, text="Frase curta. " * 200)
+    pipeline = VoicePipeline(
+        engine, speech, speech, TEXT_LIMITS, max_speech_chars=1500, long_speech=True
+    )
+    result = asyncio.run(pipeline.process(audio, None, "owner"))
+    assert result.audio is None
+    assert result.audio_status == "text_too_long"
+    assert speech.outputs == []
+
+
+def test_limits_ceilings() -> None:
+    for invalid in (
+        {"max_seconds": 181},
+        {"max_bytes": 6291457},
+        {"max_output_seconds": 181},
+    ):
+        with pytest.raises(ValueError):
+            VoiceLimits(**invalid)
+    SpeechUsage("openai", "piper", 180, 0, True)
+    with pytest.raises(ValueError):
+        SpeechUsage("openai", "piper", 181, 0, True)
+
+
+def test_transcribe_only_never_runs_engine(
+    parts: tuple[Engine, Speech, VoicePipeline],
+) -> None:
+    engine, speech, pipeline = parts
+
+    async def scenario() -> None:
+        assert await pipeline.transcribe(audio) == PRIVATE
+        assert engine.received == []
+        await pipeline._slots.acquire()
+        with pytest.raises(SpeechUnavailable) as busy:
+            await pipeline.transcribe(audio)
+        assert busy.value.code == "voice_busy"
+
+    asyncio.run(scenario())

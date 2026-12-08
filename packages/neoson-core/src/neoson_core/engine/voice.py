@@ -84,16 +84,16 @@ class VoiceLimits:
 
     def __post_init__(self) -> None:
         for value, upper in (
-            (self.max_bytes, 2097152),
+            (self.max_bytes, 6291456),
             (self.max_concurrency, 4),
             (self.max_text_chars, 8000),
         ):
             if type(value) is not int or not 1 <= value <= upper:
                 raise ValueError("Limite de voz inválido.")
         for duration, ceiling in (
-            (self.max_seconds, 30),
+            (self.max_seconds, 180),
             (self.timeout_seconds, 120),
-            (self.max_output_seconds, 30),
+            (self.max_output_seconds, 180),
         ):
             if not math.isfinite(duration) or not 0 < duration <= ceiling:
                 raise ValueError("Limite de voz inválido.")
@@ -419,7 +419,7 @@ class SpeechUsage:
                 for name in (self.stt_provider, self.tts_provider)
             )
             or not math.isfinite(self.stt_seconds)
-            or not 0 <= self.stt_seconds <= 30
+            or not 0 <= self.stt_seconds <= 180
             or type(self.tts_characters) is not int
             or not 0 <= self.tts_characters <= 8000
             or type(self.complete) is not bool
@@ -440,6 +440,8 @@ class VoicePipeline:
         stt_provider: str = "unknown",
         tts_provider: str = "unknown",
         record_usage: Callable[[UUID, SpeechUsage], Awaitable[None]] | None = None,
+        channel: str = "voice",
+        long_speech: bool = False,
     ) -> None:
         self.engine, self.transcriber, self.synthesizer = (
             engine,
@@ -450,12 +452,89 @@ class VoicePipeline:
         if not 1 <= max_speech_chars <= 8000:
             raise ValueError("Limite de caracteres de fala inválido.")
         self.max_speech_chars = max_speech_chars
+        self.channel, self.long_speech = channel, long_speech
         self.stt_provider, self.tts_provider, self.record_usage = (
             stt_provider,
             tts_provider,
             record_usage,
         )
         self._slots = asyncio.Semaphore(self.limits.max_concurrency)
+
+    async def _hear(
+        self,
+        load: Callable[[], Awaitable[bytes]],
+        deadline: float,
+        on_activity: Callable[[VoiceActivity], None] | None = None,
+    ) -> tuple[AudioClip, str, float]:
+        try:
+            raw = await asyncio.wait_for(load(), timeout=max(deadline - monotonic(), 0))
+        except TimeoutError:
+            raise SpeechUnavailable("voice_upload_timeout") from None
+        audio = read_wav(raw, self.limits)
+        if on_activity:
+            on_activity("transcribing")
+        try:
+            text = await asyncio.wait_for(
+                self.transcriber.transcribe(audio),
+                timeout=max(deadline - monotonic(), 0),
+            )
+        except TimeoutError:
+            raise SpeechUnavailable("transcription_timeout") from None
+        except Exception:
+            raise SpeechUnavailable() from None
+        heard = monotonic()
+        if (
+            not isinstance(text, str)
+            or not text.strip()
+            or len(text) > self.limits.max_text_chars
+        ):
+            raise SpeechUnavailable("invalid_transcription")
+        return audio, text, heard
+
+    async def transcribe(self, load: Callable[[], Awaitable[bytes]]) -> str:
+        """Só transcreve: não roda o motor nem registra uso."""
+        if self._slots.locked():
+            raise SpeechUnavailable("voice_busy")
+        await self._slots.acquire()
+        try:
+            deadline = monotonic() + self.limits.timeout_seconds
+            return (await self._hear(load, deadline))[1]
+        finally:
+            self._slots.release()
+
+    async def _speak_long(
+        self, text: str, deadline: float
+    ) -> tuple[AudioClip | None, AudioStatus, int]:
+        """Fala a resposta pronta, frase a frase, num único áudio."""
+        spoken = " ".join(for_speech(text).split())
+        if len(spoken) > self.max_speech_chars:
+            return None, "text_too_long", 0
+        # Frases curtas ficam dentro do limite por chamada dos sintetizadores.
+        splitter = SentenceSplitter()
+        sentences = [*splitter.feed(spoken), *splitter.flush()]
+        pcm: list[bytes] = []
+        seconds, characters = 0.0, 0
+        for sentence in sentences:
+            if not any(ch.isalnum() for ch in sentence):
+                continue
+            characters += len(sentence)
+            try:
+                wav = await asyncio.wait_for(
+                    self.synthesizer.synthesize(sentence),
+                    timeout=max(deadline - monotonic(), 0),
+                )
+                clip = read_wav(wav, self.limits, self.limits.max_output_seconds)
+            except TimeoutError:
+                return None, "synthesis_timeout", characters
+            except Exception:
+                return None, "synthesis_failed", characters
+            seconds += clip.seconds
+            if seconds > self.limits.max_output_seconds:
+                return None, "text_too_long", characters
+            pcm.append(clip.wav[44:])
+        if not pcm:
+            return None, "synthesis_failed", characters
+        return AudioClip(pcm_wav(b"".join(pcm)), seconds), "ready", characters
 
     async def process(
         self,
@@ -477,32 +556,8 @@ class VoicePipeline:
         streamer: _Streamer | None = None
         seconds, characters, complete = 0.0, 0, False
         try:
-            try:
-                raw = await asyncio.wait_for(
-                    load(), timeout=max(deadline - monotonic(), 0)
-                )
-            except TimeoutError:
-                raise SpeechUnavailable("voice_upload_timeout") from None
-            audio = read_wav(raw, self.limits)
+            audio, text, heard = await self._hear(load, deadline, on_activity)
             seconds = audio.seconds
-            if on_activity:
-                on_activity("transcribing")
-            try:
-                text = await asyncio.wait_for(
-                    self.transcriber.transcribe(audio),
-                    timeout=max(deadline - monotonic(), 0),
-                )
-            except TimeoutError:
-                raise SpeechUnavailable("transcription_timeout") from None
-            except Exception:
-                raise SpeechUnavailable() from None
-            heard = monotonic()
-            if (
-                not isinstance(text, str)
-                or not text.strip()
-                or len(text) > self.limits.max_text_chars
-            ):
-                raise SpeechUnavailable("invalid_transcription")
             try:
                 if on_activity:
                     on_activity("thinking")
@@ -513,7 +568,7 @@ class VoicePipeline:
                         UserMessage(
                             text,
                             session_id,
-                            channel="voice",
+                            channel=self.channel,
                             principal=principal,
                             on_activity=on_activity,
                             on_text=None if streamer is None else streamer.text,
@@ -537,6 +592,10 @@ class VoicePipeline:
                 return VoiceResult(result, audio_status=await streamer.finish())
             if len(result.text) > self.limits.max_text_chars:
                 return VoiceResult(result, audio_status="text_too_long")
+            if self.long_speech:
+                clip, status, characters = await self._speak_long(result.text, deadline)
+                complete = status == "ready"
+                return VoiceResult(result, clip, status)
             speech_text = speakable(for_speech(result.text), self.max_speech_chars)
             characters, complete = len(speech_text), False
             try:
