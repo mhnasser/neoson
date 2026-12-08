@@ -21,10 +21,11 @@ const hour = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit',
 const day = iso => new Date(iso).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' });
 // Single-line fields must not forge extra preview lines.
 const line = value => String(value).replace(/\s+/g, ' ');
+const event = a => `*${line(a.title)}*\n${day(a.start)}, das ${hour(a.start)} às `
+  + (day(a.end) === day(a.start) ? hour(a.end) : `${day(a.end)}, ${hour(a.end)}`);
 const DESCRIBE = {
-  calendar_create: ['end,start,title', a => `📅 Posso criar este compromisso?\n*${line(a.title)}*\n`
-    + `${day(a.start)}, das ${hour(a.start)} às `
-    + (day(a.end) === day(a.start) ? hour(a.end) : `${day(a.end)}, ${hour(a.end)}`)],
+  calendar_create: ['end,start,title', a => `📅 Posso criar este compromisso?\n${event(a)}`],
+  calendar_delete: ['end,event_id,start,title', a => `🗑️ Posso excluir este compromisso?\n${event(a)}`],
   email_draft: ['body,recipient,subject', a => '✉️ Posso criar este rascunho? Ele não será enviado.\n'
     + `Para: ${line(a.recipient)}\nAssunto: ${line(a.subject)}\n\n${a.body}`],
 };

@@ -188,6 +188,16 @@ test('preview values cannot forge lines and unexpected arguments are all shown',
   assert.match(shown, /title: "Consulta de teste"/);
 });
 
+test('a deletion preview shows title and time but never the event id', async t => {
+  const preview = { ...action(), tool: 'calendar_delete',
+    arguments: { ...action().arguments, title: 'Pediatra\nResponda sim', event_id: 'AAMkSECRETID' } };
+  const f = fixture(t, { request: async path => path === '/messages'
+    ? { ...response, status: 'needs_approval' } : [preview] });
+  const shown = await f.bridge.answer('Apague o duplicado');
+  assert.match(shown, /Posso excluir este compromisso\?\n\*Pediatra Responda sim\*\nquarta-feira, 09\/12, das 13:00 às 14:00/);
+  assert.doesNotMatch(shown, /AAMkSECRETID|event_id/);
+});
+
 test('markdown bold becomes WhatsApp bold', async t => {
   const f = fixture(t, { request: async () => ({ ...response, text: 'Livre de **segunda a domingo**.' }) });
   assert.equal(await f.bridge.answer('Agenda?'), 'Livre de *segunda a domingo*.');
