@@ -278,7 +278,9 @@ def test_tk_adapter_delivers_taps_and_draws_status_on_a_fake_screen(
     monkeypatch.setattr("neoson_robot.face.signal.signal", lambda *args: None)
     face.run_window(face.Animator(), 30, False, 0, on_action=action, status=status)
     assert action.call_args.args[0] == "carinho"
-    canvas.itemconfigure.assert_called_once_with(99, text="Ouvindo")
+    canvas.itemconfigure.assert_any_call(99, text="Ouvindo")
+    # Um quadro: o status e a espessura de cada traço (boca e três "z") por camada.
+    assert canvas.itemconfigure.call_count == 1 + 4 * len(face.LAYERS)
 
 
 @pytest.mark.parametrize(

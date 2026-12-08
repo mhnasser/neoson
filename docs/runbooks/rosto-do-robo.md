@@ -12,6 +12,13 @@ se repetem em loop, com transições suaves de meio segundo:
 A expressão **carinho** (olhos fechados em arco, "^ ^", balançando devagar de um lado
 para o outro) não entra no loop: aparece quando alguém esfrega a tela.
 
+A boca é um traço de espessura igual e pontas redondas, com o mesmo brilho dos olhos: reta
+em repouso acordado (sempre visível, inclusive ao piscar e olhar para os lados), zigue-zague
+pulsando ao escutar, "o" que abre e fecha ao falar, "o" parado no susto, sorriso nas
+expressões felizes, arco para baixo em triste e bravo, linha ondulada em confuso. Processando,
+no lugar da boca ficam os três pontinhos. Dormindo, não há boca: três "z" sobem em diagonal
+ao lado do olho direito, um depois do outro, crescendo e sumindo.
+
 Gestos na tela, que não se confundem: um toque é curto (menos de 0,6 s) e com o dedo
 parado; pequenas oscilações de até 3% da largura da tela são toleradas sem acumular
 caminho. Deslizar além dessa margem cancela o toque longo; esfregar faz carinho.
@@ -152,10 +159,13 @@ scp neoson-pi.local:/tmp/rosto.png .
 ## Ajustes
 
 As expressões ficam em `EXPRESSIONS` (posição, tamanho e arredondamento de cada olho, e
-`smile` de 0 a 1 para o arco) e a ordem e a duração em `PROGRAM`. A boca e os três
-pontinhos do "pensando" são partes do mesmo tipo dos olhos (`mouth` e `dots` do `Face`):
-recolhidas (largura e altura 0) não aparecem; `lid=0.5` faz o sorriso "D" e `smile=1` a boca
-triste. `talking` abre e fecha a boca enquanto o robô fala. A espessura das camadas
+`smile` de 0 a 1 para o arco) e a ordem e a duração em `PROGRAM`. Os três pontinhos do
+"pensando" são partes do mesmo tipo dos olhos (`dots` do `Face`): recolhidos (largura e altura
+0) não aparecem. A boca e os "z" são traços (`Stroke`: pontos e espessura; `mouth` e `zs` do
+`Face`), desenhados com `create_line` uma vez por camada; espessura 0 = recolhido. Toda boca
+tem `MOUTH_POINTS` pontos: `curve` faz um traço aberto (ida e volta pelos mesmos pontos) e
+`oval` o "o", que achatado vira reta; por isso qualquer boca se transforma em outra sem salto.
+`talking` abre e fecha a boca enquanto o robô fala e `snore` anima os "z". A espessura das camadas
 de cada olho fica em `LAYERS`; as cores saem de uma cor base por `palette` (brilho externo a
 30% da cor, borda na cor e miolo 10% mais perto do branco). Uma expressão nova precisa de uma
 entrada em `EXPRESSIONS` e, se tiver movimento próprio, de um caso em `behave`.

@@ -1,7 +1,8 @@
-"""Rosto do robô na tela de 7": olhos animados (e boca), em tela cheia, sobre preto.
+"""Rosto do robô na tela de 7": olhos animados e boca em traço, em tela cheia.
 
-Em repouso, o rosto fica 30 min acordado (olhando para os lados e piscando) e 30 min
-dormindo, com transições suaves; depois de uma conversa recomeça acordado. Durante
+Em repouso, o rosto fica 30 min acordado (olhando para os lados e piscando, com a boca
+em reta) e 30 min dormindo (sem boca, com "z" subindo), com transições suaves; depois
+de uma conversa recomeça acordado. Durante
 a conversa o rosto segue o estado do robô (escutando, pensando com três pontinhos,
 falando com a boca abrindo e fechando, triste no erro, sonolento sem servidor) e um
 emoji da resposta muda a expressão por alguns segundos, com boca. Esfregar a tela
@@ -65,6 +66,10 @@ Box = tuple[float, float, float, float]  # x0, y0, x1, y1
 TOO_TALL = "O pedido não cabe nesta tela. Aprove ou negue pelo canal autenticado."
 
 
+def lerp(a: float, b: float, t: float) -> float:
+    return a + (b - a) * t
+
+
 @dataclass(frozen=True)
 class Eye:
     x: float  # centro
@@ -86,35 +91,134 @@ class Eye:
         )
 
 
+Point = tuple[float, float]
 MOUTH_Y = 390.0
-# Partes recolhidas (sem tamanho) não aparecem: a boca e os pontinhos só crescem quando
-# a expressão tem boca ou está pensando.
-NO_MOUTH = Eye(DESIGN_W / 2, MOUTH_Y, 0, 0, 0)
+MOUTH_POINTS = 64  # pontos de toda boca: ida e volta do traço, ou a volta do "o"
+MOUTH_WIDTH = 14.0  # espessura do traço da boca, sem o brilho
+
+
+@dataclass(frozen=True)
+class Stroke:
+    """Traço de espessura igual e pontas redondas (bocas e "z"); width 0 = recolhido."""
+
+    points: tuple[Point, ...]
+    width: float
+
+    def box(self) -> Box:
+        xs, ys = [x for x, _ in self.points], [y for _, y in self.points]
+        return min(xs), min(ys), max(xs), max(ys)
+
+    def moved(self, dx: float = 0.0, dy: float = 0.0) -> "Stroke":
+        return replace(self, points=tuple((x + dx, y + dy) for x, y in self.points))
+
+    def scaled(self, sx: float, sy: float | None = None) -> "Stroke":
+        """Estica em torno do centro da caixa; a espessura não muda."""
+        sy = sx if sy is None else sy
+        x0, y0, x1, y1 = self.box()
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        points = tuple((cx + (x - cx) * sx, cy + (y - cy) * sy) for x, y in self.points)
+        return replace(self, points=points)
+
+
+def curve(
+    cx: float,
+    cy: float,
+    w: float,
+    shape: Callable[[float], float],
+    width: float = MOUTH_WIDTH,
+) -> Stroke:
+    """Traço aberto: x vai de uma ponta à outra e y = cy + shape(s), com s de 0 a 1.
+
+    O caminho vai e volta pelos mesmos pontos, num laço do tamanho do "o" (`oval`):
+    achatado, o "o" vira esta reta, e qualquer boca se transforma em outra sem salto.
+    """
+    half = MOUTH_POINTS // 2
+    there = [(cx - w / 2 + w * i / half, cy + shape(i / half)) for i in range(half + 1)]
+    return Stroke(tuple(there + there[-2:0:-1]), width)
+
+
+def oval(cx: float, cy: float, rx: float, ry: float) -> Stroke:
+    """O "o" vazado: começa na ponta esquerda e passa por cima, como `curve`."""
+    angles = (math.pi + 2 * math.pi * k / MOUTH_POINTS for k in range(MOUTH_POINTS))
+    points = tuple((cx + rx * math.cos(a), cy + ry * math.sin(a)) for a in angles)
+    return Stroke(points, MOUTH_WIDTH)
+
+
+def _line(cx: float, w: float, cy: float = MOUTH_Y) -> Stroke:
+    return curve(cx, cy, w, lambda _s: 0.0)
+
+
+def _arc(w: float, depth: float, cy: float = MOUTH_Y) -> Stroke:
+    """Sorriso (depth > 0: o meio desce) ou arco para baixo (depth < 0)."""
+    return curve(DESIGN_W / 2, cy, w, lambda s: depth * (math.sin(math.pi * s) - 0.5))
+
+
+# (s, y) do zigue-zague; os s caem em pontos da boca (múltiplos de 1/32), então os bicos
+# aparecem inteiros.
+_ZIGZAG: tuple[Point, ...] = (
+    (0.0, 0.0),
+    (6 / 32, 0.0),
+    (10 / 32, -20.0),
+    (17 / 32, 30.0),
+    (24 / 32, -16.0),
+    (1.0, -16.0),
+)
+
+
+def _zigzag(s: float) -> float:
+    """Linha de "escutando": reta, sobe, desce fundo, sobe e segue reta mais alta."""
+    keys = _ZIGZAG
+    for (s0, y0), (s1, y1) in zip(keys, keys[1:], strict=False):
+        if s <= s1:
+            return lerp(y0, y1, (s - s0) / (s1 - s0))
+    return keys[-1][1]
+
+
+def zed(cx: float, cy: float, size: float, width: float) -> Stroke:
+    """Um "z" de dormir: traço de 4 pontos."""
+    h = size / 2
+    corners = ((cx - h, cy - h), (cx + h, cy - h), (cx - h, cy + h), (cx + h, cy + h))
+    return Stroke(corners, width)
+
+
+# Partes recolhidas (sem tamanho) não aparecem: a boca some dormindo e processando, os
+# pontinhos só crescem processando e os "z" só dormindo.
+NO_MOUTH = Stroke(((DESIGN_W / 2, MOUTH_Y),) * MOUTH_POINTS, 0.0)
 NO_DOTS = tuple(Eye(DESIGN_W / 2 + dx, MOUTH_Y, 0, 0, 0) for dx in (-52, 0, 52))
+ZZZ_FROM, ZZZ_TO = (630.0, 230.0), (750.0, 45.0)  # cada "z" sobe nessa diagonal
+ZZZ_PERIOD = 3.0  # s que um "z" leva para subir e sumir; nasce um a cada terço
+NO_ZS = (zed(*ZZZ_FROM, 0.0, 0.0),) * 3
 
 
 @dataclass(frozen=True)
 class Face:
     left: Eye
     right: Eye
-    mouth: Eye = NO_MOUTH
+    mouth: Stroke = NO_MOUTH
     dots: tuple[Eye, ...] = NO_DOTS  # três pontinhos de "pensando"
+    zs: tuple[Stroke, ...] = NO_ZS  # "zzz" de dormindo
 
     def each(self, change: Callable[[Eye], Eye]) -> "Face":
         """Muda só os olhos."""
         return replace(self, left=change(self.left), right=change(self.right))
 
     def shifted(self, dx: float = 0.0, dy: float = 0.0) -> "Face":
-        """Move o rosto inteiro (olhos, boca e pontinhos)."""
+        """Move o rosto inteiro (olhos, boca, pontinhos e "z")."""
         return Face(
             self.left.moved(dx, dy),
             self.right.moved(dx, dy),
             self.mouth.moved(dx, dy),
             tuple(dot.moved(dx, dy) for dot in self.dots),
+            tuple(z.moved(dx, dy) for z in self.zs),
         )
 
     def parts(self) -> tuple[Eye, ...]:
-        return (self.left, self.right, self.mouth, *self.dots)
+        """Formas cheias: olhos e pontinhos."""
+        return (self.left, self.right, *self.dots)
+
+    def strokes(self) -> tuple[Stroke, ...]:
+        """Traços: boca e os três "z"."""
+        return (self.mouth, *self.zs)
 
 
 def _pair(
@@ -134,25 +238,22 @@ def _pair(
     )
 
 
-def _grin(w: float, h: float) -> Eye:
-    """Sorriso aberto: a pálpebra de cima cobre a metade, sobra a de baixo ("D")."""
-    return Eye(400, MOUTH_Y, w, h, h / 2, lid=0.5)
-
-
-TALK = Eye(400, MOUTH_Y, 100, 56, 28)
+TALK = oval(DESIGN_W / 2, MOUTH_Y, 46, 26)
 _HMM = (Eye(250, 220, 140, 140, 56, lid=0.35), Eye(550, 212, 150, 168, 60))
 
 EXPRESSIONS: dict[str, Face] = {
-    "neutro": _pair(150, 240, 150, 180, 60),
-    "feliz": replace(_pair(155, 252, 176, 176, 88, smile=1.0), mouth=_grin(96, 64)),
+    "neutro": replace(_pair(150, 240, 150, 180, 60), mouth=_line(400, 110)),
+    "feliz": replace(_pair(155, 252, 176, 176, 88, smile=1.0), mouth=_arc(130, 34)),
     "surpreso": replace(
-        _pair(160, 232, 196, 196, 98), mouth=Eye(400, MOUTH_Y + 2, 46, 52, 23)
+        _pair(160, 232, 196, 196, 98), mouth=oval(400, MOUTH_Y + 2, 26, 28)
     ),
-    "carinho": replace(_pair(150, 256, 170, 170, 85, smile=1.0), mouth=_grin(70, 48)),
+    "carinho": replace(_pair(150, 256, 170, 170, 85, smile=1.0), mouth=_arc(110, 28)),
     # Estados do robô (e alguns emojis da resposta).
-    "escutando": _pair(150, 236, 164, 200, 72),
+    "escutando": replace(
+        _pair(150, 236, 164, 200, 72), mouth=curve(400, MOUTH_Y - 5, 150, _zigzag)
+    ),
     # Olha para o alto, um olho meio fechado e a boca de lado: "hmm" (emoji 🤔).
-    "pensando": Face(_HMM[0], _HMM[1], Eye(436, MOUTH_Y, 44, 14, 7)),
+    "pensando": Face(_HMM[0], _HMM[1], _line(436, 40)),
     # Enquanto processa: o mesmo "hmm" e três pontinhos no lugar da boca, que sobem
     # um depois do outro, como alguém digitando.
     "carregando": Face(
@@ -160,32 +261,37 @@ EXPRESSIONS: dict[str, Face] = {
         _HMM[1],
         dots=tuple(Eye(400 + dx, MOUTH_Y, 30, 30, 15) for dx in (-52, 0, 52)),
     ),
-    "rindo": replace(_pair(155, 250, 184, 150, 75, smile=1.0), mouth=_grin(130, 84)),
+    "rindo": replace(_pair(155, 250, 184, 150, 75, smile=1.0), mouth=_arc(170, 48)),
     # Um olho aberto e o outro fechado num arco.
     "piscadela": Face(
         Eye(250, 240, 150, 180, 60),
         Eye(550, 254, 172, 172, 86, smile=1.0),
-        _grin(84, 56),
+        _arc(120, 30),
     ),
-    "empolgado": replace(_pair(160, 226, 200, 200, 100), mouth=_grin(120, 80)),
-    # Olhos de tamanhos diferentes, um meio fechado e inclinado; boca de lado.
+    "empolgado": replace(_pair(160, 226, 200, 200, 100), mouth=_arc(160, 44)),
+    # Olhos de tamanhos diferentes, um meio fechado e inclinado; boca ondulada e torta.
     "confuso": Face(
         Eye(250, 248, 128, 128, 50, lid=0.28, tilt=-0.3),
         Eye(550, 234, 172, 192, 70),
-        Eye(430, MOUTH_Y + 2, 56, 16, 8),
+        curve(
+            430,
+            MOUTH_Y + 2,
+            90,
+            lambda s: 6 * math.sin(3 * math.pi * s) - 12 * (s - 0.5),
+        ),
     ),
     # Pálpebras descem do lado de dentro (tilt < 0); boca num arco curto para baixo.
     "bravo": replace(
         _pair(150, 246, 160, 150, 56, lid=0.32, tilt=-0.5),
-        mouth=Eye(400, MOUTH_Y + 8, 90, 50, 25, smile=1.0),
+        mouth=_arc(100, -16, MOUTH_Y + 8),
     ),
-    # Boca em pílula, que abre e fecha no ritmo da fala (`talking`).
+    # Boca em "o", que abre e fecha no ritmo da fala (`talking`).
     "falando": replace(_pair(150, 240, 150, 176, 60), mouth=TALK),
     "triste": replace(
         _pair(150, 258, 150, 150, 58, lid=0.32, tilt=0.4),
-        mouth=Eye(400, MOUTH_Y + 10, 100, 60, 30, smile=1.0),
+        mouth=_arc(110, -30, MOUTH_Y + 12),
     ),
-    "sonolento": _pair(150, 256, 150, 170, 60, lid=0.55),
+    "sonolento": replace(_pair(150, 256, 150, 170, 60, lid=0.55), mouth=_line(400, 70)),
     "dormindo": _pair(150, 262, 150, 14, 7),  # olhos fechados: dois traços
 }
 # Repouso: 30 min acordado (olhando para os lados e piscando) e 30 min dormindo.
@@ -227,10 +333,6 @@ _REPEAT = {
     "triste": (4.5, 2.5),
     "sonolento": (6.0, 4.0),
 }
-
-
-def lerp(a: float, b: float, t: float) -> float:
-    return a + (b - a) * t
 
 
 def parse_color(value: str) -> tuple[int, int, int]:
@@ -275,12 +377,21 @@ def mix_eye(a: Eye, b: Eye, t: float) -> Eye:
     )
 
 
+def mix_stroke(a: Stroke, b: Stroke, t: float) -> Stroke:
+    points = tuple(
+        (lerp(ax, bx, t), lerp(ay, by, t))
+        for (ax, ay), (bx, by) in zip(a.points, b.points, strict=True)
+    )
+    return Stroke(points, lerp(a.width, b.width, t))
+
+
 def mix_face(a: Face, b: Face, t: float) -> Face:
     return Face(
         mix_eye(a.left, b.left, t),
         mix_eye(a.right, b.right, t),
-        mix_eye(a.mouth, b.mouth, t),
+        mix_stroke(a.mouth, b.mouth, t),
         tuple(mix_eye(x, y, t) for x, y in zip(a.dots, b.dots, strict=True)),
+        tuple(mix_stroke(x, y, t) for x, y in zip(a.zs, b.zs, strict=True)),
     )
 
 
@@ -306,16 +417,24 @@ def track(u: float, keys: Sequence[tuple[float, float]]) -> float:
 def talking(face: Face, u: float) -> Face:
     """A boca abre e fecha umas 4 vezes por segundo, com força variando, como sílabas.
 
-    Sem boca na expressão, fala com a pílula do "falando".
+    Sem boca na expressão, fala com o "o" do "falando".
     """
     opening = abs(math.sin(math.pi * 4.2 * u)) * (
         0.6 + 0.4 * math.sin(2 * math.pi * 0.8 * u)
     )
-    mouth = face.mouth if face.mouth.w > 0 else TALK
+    mouth = face.mouth if face.mouth.width > 0 else TALK
     # Aberta, a boca fica um pouco mais estreita; fechada, vira um traço largo.
     return replace(
         face, mouth=mouth.scaled(1.08 - 0.16 * opening, 0.25 + 0.75 * opening)
     )
+
+
+def snore(u: float, index: int) -> Stroke:
+    """O "z" `index` no instante `u` do sono: sobe em diagonal crescendo e some."""
+    phase = (u / ZZZ_PERIOD - index / 3) % 1.0
+    x, y = (lerp(a, b, phase) for a, b in zip(ZZZ_FROM, ZZZ_TO, strict=True))
+    fade = min(1.0, phase / 0.15, (1.0 - phase) / 0.25)
+    return zed(x, y, lerp(22.0, 50.0, phase), 7.0 * fade)
 
 
 def behave(name: str, u: float, duration: float) -> Face:
@@ -344,9 +463,14 @@ def behave(name: str, u: float, duration: float) -> Face:
         pop = 1.0 + 0.12 * math.sin(math.pi * (u - TRANSITION) / 0.5)
         face = face.each(lambda eye: eye.scaled(pop))
     elif name == "escutando":
-        # Atento: sem olhar para os lados, os olhos "respiram" devagar.
+        # Atento: sem olhar para os lados, os olhos "respiram" devagar e o
+        # zigue-zague da boca pulsa.
         breath = 1.0 + 0.03 * math.sin(2 * math.pi * 0.6 * u)
-        face = face.each(lambda eye: eye.scaled(breath))
+        pulse = 0.85 + 0.15 * math.sin(2 * math.pi * 0.8 * u)
+        face = replace(
+            face.each(lambda eye: eye.scaled(breath)),
+            mouth=face.mouth.scaled(1.0, pulse),
+        )
     elif name in ("pensando", "carregando"):
         # Olhar para o alto, indo e voltando devagar para o lado.
         drift = 45.0 + 12.0 * math.sin(2 * math.pi * 0.25 * u)
@@ -386,7 +510,10 @@ def behave(name: str, u: float, duration: float) -> Face:
         face = face.each(lambda eye: eye.moved(dy=nod))
     elif name == "dormindo":
         breath = math.sin(2 * math.pi * 0.2 * u) * 4.0  # respiração lenta
-        face = face.each(lambda eye: eye.moved(dy=breath))
+        face = replace(
+            face.each(lambda eye: eye.moved(dy=breath)),
+            zs=tuple(snore(u, index) for index in range(len(face.zs))),
+        )
     if name in _REPEAT:
         period, at = _REPEAT[name]
         factor = blink_factor(u % period, (at,))
@@ -409,7 +536,9 @@ def program_face(
             u = t - start
             face = behave(name, u, duration)
             if u < TRANSITION:
-                previous = EXPRESSIONS[program[index - 1][0]]
+                # Parte do último quadro da fase anterior (ex.: com os "z" no ar).
+                before, lasted = program[index - 1]
+                previous = behave(before, lasted, lasted)
                 face = mix_face(previous, face, ease(u / TRANSITION))
             return name, face
         start += duration
@@ -524,7 +653,7 @@ def rounded_rect(
 
 def _shown(eye: Eye) -> float:
     """1 para uma parte de verdade; vai a 0 quando ela se recolhe (sem tamanho), para
-    o brilho e as pálpebras de uma boca ou pontinho escondido não aparecerem."""
+    o brilho e as pálpebras de um pontinho escondido não aparecerem."""
     return min(1.0, max(eye.w, eye.h) / 20.0)
 
 
@@ -573,15 +702,19 @@ def upper_lid(eye: Eye) -> list[float]:
     return [x0, top - 1, x1, top - 1, x1, right, x0, left]
 
 
-def scene(face: Face, width: float, height: float) -> list[list[float]]:
-    """Coordenadas em pixels de cada item, na ordem de desenho.
-
-    Por parte (olhos, boca e os três pontinhos): as camadas de LAYERS (polígonos), a
-    pálpebra de baixo (oval) e a de cima (polígono). O projeto de 800x480 é escalado
-    para caber na tela e centralizado.
-    """
+def _placement(width: float, height: float) -> tuple[float, float, float]:
+    """Escala e deslocamento que fazem o projeto de 800x480 caber centralizado."""
     scale = min(width / DESIGN_W, height / DESIGN_H)
-    ox, oy = (width - DESIGN_W * scale) / 2, (height - DESIGN_H * scale) / 2
+    return scale, (width - DESIGN_W * scale) / 2, (height - DESIGN_H * scale) / 2
+
+
+def scene(face: Face, width: float, height: float) -> list[list[float]]:
+    """Coordenadas em pixels de cada forma cheia, na ordem de desenho.
+
+    Por parte (olhos e os três pontinhos): as camadas de LAYERS (polígonos), a
+    pálpebra de baixo (oval) e a de cima (polígono).
+    """
+    scale, ox, oy = _placement(width, height)
 
     def place(points: list[float]) -> list[float]:
         return [
@@ -595,6 +728,22 @@ def scene(face: Face, width: float, height: float) -> list[list[float]]:
         items.append(place(eyelid_box(eye)))
         items.append(place(upper_lid(eye)))
     return items
+
+
+def stroke_scene(
+    face: Face, width: float, height: float
+) -> list[tuple[list[float], float]]:
+    """Traços (boca e "z") em pixels, na ordem de desenho: por traço, uma linha por
+    camada de LAYERS, com a espessura em pixels (o brilho engrossa a linha; 0 =
+    recolhido, não desenhar)."""
+    scale, ox, oy = _placement(width, height)
+    lines: list[tuple[list[float], float]] = []
+    for stroke in face.strokes():
+        points = [v for x, y in stroke.points for v in (ox + x * scale, oy + y * scale)]
+        shown = min(1.0, stroke.width / 6.0)
+        for grow in LAYERS:
+            lines.append((points, (stroke.width + 2 * grow * shown) * scale))
+    return lines
 
 
 class FullscreenGuard:
@@ -918,6 +1067,21 @@ def run_window(
             items.append(canvas.create_polygon(*flat, fill=color, outline=""))
         items.append(canvas.create_oval(0, 0, 0, 0, fill=BACKGROUND, outline=""))
         items.append(canvas.create_polygon(*flat, fill=BACKGROUND, outline=""))
+    lines: list[int] = []
+    for _ in EXPRESSIONS["neutro"].strokes():
+        for color in colors:
+            lines.append(
+                canvas.create_line(
+                    0,
+                    0,
+                    0,
+                    0,
+                    fill=color,
+                    capstyle="round",
+                    joinstyle="round",
+                    state="hidden",
+                )
+            )
     panel: list[int] = []
     if prompt is not None:
         # Criados por último: ficam por cima do rosto e do status.
@@ -1052,9 +1216,17 @@ def run_window(
             return
         if guard is not None and guard.due(t):
             keep_fullscreen()
-        coords = scene(animator.frame(t), canvas.winfo_width(), canvas.winfo_height())
-        for item, points in zip(items, coords, strict=True):
+        face = animator.frame(t)
+        w, h = canvas.winfo_width(), canvas.winfo_height()
+        for item, points in zip(items, scene(face, w, h), strict=True):
             canvas.coords(item, points)
+        for item, (points, thickness) in zip(
+            lines, stroke_scene(face, w, h), strict=True
+        ):
+            canvas.coords(item, points)
+            # O Tk desenha linha de espessura 0 com 1 px: recolhida, fica escondida.
+            visible = "normal" if thickness >= 0.5 else "hidden"
+            canvas.itemconfigure(item, width=thickness, state=visible)
         if label is not None and status is not None:
             canvas.coords(label, canvas.winfo_width() / 2, canvas.winfo_height() - 30)
             canvas.itemconfigure(label, text=status(t))

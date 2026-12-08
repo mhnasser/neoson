@@ -69,8 +69,9 @@ parado, ou Esc, fecha (gestos no [runbook do rosto](rosto-do-robo.md)). No servi
 (`Restart=always`, `RestartSec=15`), tempo para usar outro app na tela; nesse intervalo
 não há escuta. Só `systemctl --user stop` deixa o rosto fechado.
 Enquanto processa (transcrição, modelo ou ferramenta), o rosto faz "hmm" com três
-pontinhos no lugar da boca, subindo um depois do outro ("carregando"). Ao falar, uma boca
-abre e fecha no ritmo das sílabas. Emojis da resposta mudam a expressão (com boca) por
+pontinhos no lugar da boca, subindo um depois do outro ("carregando"). Escutando, a boca é
+um zigue-zague que pulsa; ao falar, um "o" que abre e fecha no ritmo das sílabas. Emojis da
+resposta mudam a expressão (com boca) por
 4 s, e a boca continua falando: 😊 feliz, 😂 rindo, 😉 piscadela, 🤩 empolgado,
 😮 surpreso, 😕 confuso, 🤔 pensando, 😢 triste, 😠 bravo, 😴 sono e 🥰 carinho. Não execute outra instância do rosto ou
 do Robot junto.

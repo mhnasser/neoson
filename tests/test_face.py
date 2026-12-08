@@ -17,6 +17,8 @@ from neoson_robot.face import (
     HOLD_TO_CLOSE,
     LAYERS,
     MOOD,
+    MOUTH_POINTS,
+    MOUTH_WIDTH,
     PET_DISTANCE,
     PROGRAM,
     REACTION,
@@ -28,6 +30,7 @@ from neoson_robot.face import (
     Face,
     FullscreenGuard,
     Gestures,
+    Stroke,
     behave,
     blink_factor,
     eye_outline,
@@ -41,6 +44,7 @@ from neoson_robot.face import (
     read_touches,
     rounded_rect,
     scene,
+    stroke_scene,
     touch_changes,
 )
 
@@ -53,13 +57,46 @@ def bounds(points: list[float]) -> tuple[float, float, float, float]:
 
 
 def gap(a: Face, b: Face) -> float:
-    """Maior diferença entre parâmetros de dois rostos (olhos, boca e pontinhos)."""
-    pairs = zip(
-        [v for eye in a.parts() for v in astuple(eye)],
-        [v for eye in b.parts() for v in astuple(eye)],
-        strict=True,
+    """Maior diferença entre parâmetros de dois rostos (olhos, pontinhos e traços).
+
+    Traço invisível nos dois (espessura < 0,5) não conta: ali a posição não aparece.
+    """
+    pairs = list(
+        zip(
+            [v for eye in a.parts() for v in astuple(eye)],
+            [v for eye in b.parts() for v in astuple(eye)],
+            strict=True,
+        )
     )
+    for x, y in zip(a.strokes(), b.strokes(), strict=True):
+        pairs.append((x.width, y.width))
+        if max(x.width, y.width) >= 0.5:
+            pairs += zip(
+                [c for point in x.points for c in point],
+                [c for point in y.points for c in point],
+                strict=True,
+            )
     return float(max(abs(x - y) for x, y in pairs))
+
+
+def height(stroke: Stroke) -> float:
+    return stroke.box()[3] - stroke.box()[1]
+
+
+def ends_and_middle(stroke: Stroke) -> tuple[float, float, float]:
+    """y da ponta esquerda, do meio e da ponta direita (na ida do traço)."""
+    there = stroke.points[: MOUTH_POINTS // 2 + 1]
+    return there[0][1], there[len(there) // 2][1], there[-1][1]
+
+
+def smiles(stroke: Stroke) -> bool:
+    left, middle, right = ends_and_middle(stroke)
+    return middle > max(left, right) + 1  # meio abaixo das pontas
+
+
+def frowns(stroke: Stroke) -> bool:
+    left, middle, right = ends_and_middle(stroke)
+    return middle < min(left, right) - 1
 
 
 def test_rounded_rect_keeps_point_count_and_bounds() -> None:
@@ -241,7 +278,7 @@ def test_upper_lid_droops_on_the_outer_side_when_sad() -> None:
 
 def test_thinking_shows_three_dots_rising_one_after_another() -> None:
     rest = [dot.y for dot in EXPRESSIONS["carregando"].dots]
-    assert EXPRESSIONS["carregando"].mouth.w == 0  # pontinhos no lugar da boca
+    assert EXPRESSIONS["carregando"].mouth.width == 0  # pontinhos no lugar da boca
     raised = []  # qual pontinho está mais alto, ao longo de uma volta
     for k in range(40):
         dots = behave("carregando", k / 40 / 1.3, math.inf).dots
@@ -256,18 +293,55 @@ def test_thinking_shows_three_dots_rising_one_after_another() -> None:
 
 
 def test_mouth_talks_while_speaking_and_keeps_talking_with_an_emoji() -> None:
-    assert EXPRESSIONS["neutro"].mouth.w == 0  # em repouso, sem boca
     animator = Animator()
     animator.follow("speaking", 120.0)
     animator.frame(1.0)
-    heights = [animator.frame(2.0 + i / 30).mouth.h for i in range(60)]
+    heights = [height(animator.frame(2.0 + i / 30).mouth) for i in range(60)]
     assert min(heights) < 0.4 * max(heights)  # abre e fecha
-    assert max(heights) == pytest.approx(EXPRESSIONS["falando"].mouth.h, rel=0.1)
+    assert max(heights) == pytest.approx(height(EXPRESSIONS["falando"].mouth), rel=0.1)
     animator.express("feliz")
     animator.frame(5.0)
-    smiles = [animator.frame(6.0 + i / 30).mouth for i in range(30)]
-    assert all(mouth.lid == pytest.approx(0.5) for mouth in smiles)  # sorriso "D"
-    assert len({round(mouth.h) for mouth in smiles}) > 5  # que continua falando
+    mouths = [animator.frame(6.0 + i / 30).mouth for i in range(30)]
+    assert all(smiles(mouth) for mouth in mouths)  # sorriso
+    assert len({round(height(mouth)) for mouth in mouths}) > 5  # que continua falando
+
+
+def test_every_mouth_is_a_stroke_with_the_same_number_of_points() -> None:
+    # Mesmo número de pontos: qualquer expressão se transforma em qualquer outra.
+    for name, face in EXPRESSIONS.items():
+        assert len(face.mouth.points) == MOUTH_POINTS, name
+        assert [len(z.points) for z in face.zs] == [4, 4, 4], name
+
+
+def test_mouths_are_strokes_in_the_new_shapes() -> None:
+    mouths = {name: face.mouth for name, face in EXPRESSIONS.items()}
+    calm = mouths["neutro"]
+    assert calm.width == MOUTH_WIDTH and height(calm) == 0  # reta
+    assert calm.box()[2] - calm.box()[0] > 80
+    assert all(smiles(mouths[name]) for name in ("feliz", "carinho", "rindo"))
+    assert frowns(mouths["triste"]) and frowns(mouths["bravo"])
+    ring = mouths["surpreso"]  # "o" vazado: a ida passa por cima, a volta por baixo
+    assert height(ring) == pytest.approx(ring.box()[2] - ring.box()[0], rel=0.15)
+    assert height(ring) > 2 * ring.width
+    assert height(mouths["escutando"]) > 40  # zigue-zague
+    assert mouths["carregando"].width == 0  # processando: só os pontinhos
+    assert mouths["dormindo"].width == 0
+
+
+def test_awake_rest_always_shows_the_mouth_and_sleep_shows_zzz() -> None:
+    # Acordado (com olhares e piscadas), a boca nunca some nem muda; sem zzz.
+    awake = [program_face(TRANSITION + i * 0.37)[1] for i in range(4864)]
+    assert all(face.mouth.width == MOUTH_WIDTH for face in awake)
+    assert all(z.width == 0 for face in awake for z in face.zs)
+    assert len({face.mouth.points for face in awake}) == 1
+    asleep = [program_face(1800.0 + TRANSITION + i * 0.21)[1] for i in range(100)]
+    assert all(face.mouth.width == 0 for face in asleep)
+    assert all(sum(z.width > 0 for z in face.zs) >= 2 for face in asleep)
+    # Cada Z sobe ao longo da sua fase, crescendo.
+    tops = [
+        behave("dormindo", 0.3 + k * 0.5, math.inf).zs[0].box()[1] for k in range(5)
+    ]
+    assert tops == sorted(tops, reverse=True)
 
 
 def test_wink_closes_one_eye_and_anger_lowers_the_inner_lids() -> None:
@@ -290,10 +364,10 @@ def test_animator_rejects_phases_shorter_than_the_transition() -> None:
 def test_scene_scales_and_centers_on_any_screen() -> None:
     calm = EXPRESSIONS["neutro"]
     items = scene(calm, 800, 480)
-    # Olhos, boca e três pontinhos, cada um com camadas e as duas pálpebras.
+    # Olhos e três pontinhos, cada um com camadas e as duas pálpebras.
     per_part = len(LAYERS) + 2
-    assert len(items) == 6 * per_part
-    hidden = items[2 * per_part :]  # boca e pontinhos recolhidos: sem área nenhuma
+    assert len(items) == 5 * per_part
+    hidden = items[2 * per_part :]  # pontinhos recolhidos: sem área nenhuma
     assert all(len({round(v, 6) for v in points[::2]}) == 1 for points in hidden)
     assert bounds(items[2]) == pytest.approx(bounds(eye_outline(calm.left)))
 
@@ -303,6 +377,16 @@ def test_scene_scales_and_centers_on_any_screen() -> None:
     wide = scene(calm, 1024, 480)  # sobra largura: centraliza
     assert wide[2][0] == pytest.approx(items[2][0] + 112)
     assert wide[2][1] == pytest.approx(items[2][1])
+
+    # Traços (boca e três "z"), uma linha por camada; o brilho engrossa o traço.
+    lines = stroke_scene(calm, 800, 480)
+    assert len(lines) == 4 * len(LAYERS)
+    mouth = [w for _, w in lines[: len(LAYERS)]]
+    assert mouth == pytest.approx([MOUTH_WIDTH + 2 * grow for grow in LAYERS])
+    assert all(w == 0 for _, w in lines[len(LAYERS) :])  # zzz recolhidos
+    big = stroke_scene(calm, 1600, 960)
+    assert big[2][1] == pytest.approx(2 * lines[2][1])
+    assert big[2][0] == pytest.approx([2 * value for value in lines[2][0]])
 
 
 def test_palette_derives_glow_rim_and_core_from_one_color() -> None:
