@@ -41,6 +41,7 @@ from neoson_core.memory.document_jobs import DocumentExtractor
 from neoson_core.memory.document_search import SqliteDocumentSearch
 from neoson_core.memory.documents import DocumentLimits, DocumentStore
 from neoson_core.memory.graph_backend import graph_store
+from neoson_core.memory.profile import SqliteOwnerProfile
 from neoson_core.memory.search import SqliteHistorySearch
 from neoson_core.memory.session_store import SqliteConversationStore
 from neoson_core.providers.fake_speech import FakeSpeech
@@ -60,6 +61,7 @@ from neoson_core.tools.microsoft_oauth import MicrosoftOAuth
 from neoson_core.tools.microsoft_read import MicrosoftPersonalReader
 from neoson_core.tools.microsoft_write import MicrosoftPersonalWriter
 from neoson_core.tools.oauth_store import LocalTokenStore
+from neoson_core.tools.owner_profile import ProfileForget, ProfileSave
 from neoson_core.tools.personal_fake import DisabledPersonalReader, FakePersonalReader
 from neoson_core.tools.personal_read import CalendarList, EmailList
 from neoson_core.tools.personal_sandbox import (
@@ -98,6 +100,8 @@ TOOL_NAMES = (
     MemorySearch.name,
     MemorySave.name,
     MemoryForget.name,
+    ProfileSave.name,
+    ProfileForget.name,
 )
 # Registradas só quando ligadas; skills podem declará-las mesmo assim.
 OPTIONAL_TOOL_NAMES = (WebFetch.name, WeatherForecast.name)
@@ -144,6 +148,7 @@ def build_engine(settings: ServerSettings) -> Engine:
         history_max_messages=settings.history_max_messages,
         memory=memory,
         memory_max_facts=settings.memory_max_facts,
+        profile=SqliteOwnerProfile(settings.db_path),
         skills=SqliteSkillRegistry(settings.db_path),
         system_prompt=system_prompt(),
         approval_runtime=runtime_hash(settings),
@@ -440,6 +445,8 @@ def build_tools(
         ),
         MemorySave(memory),
         MemoryForget(memory),
+        ProfileSave(SqliteOwnerProfile(settings.db_path)),
+        ProfileForget(SqliteOwnerProfile(settings.db_path)),
     ]
     if settings.web_fetch_enabled:
         tools.append(

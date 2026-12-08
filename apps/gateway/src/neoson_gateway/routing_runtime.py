@@ -63,7 +63,7 @@ def runtime_parts(settings: ServerSettings) -> dict[str, object]:
         "approval": settings.approval_mode,
         "history": settings.history_max_messages,
         "timezone": settings.timezone,
-        "tools_version": "gateway-tools-v3",
+        "tools_version": "gateway-tools-v4",
         "personal_provider": settings.personal_provider,
         "microsoft_client": settings.microsoft_client_id,
         "microsoft_tenant": settings.microsoft_tenant,

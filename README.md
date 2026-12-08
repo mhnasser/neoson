@@ -158,6 +158,9 @@ Ferramentas disponíveis:
   para lembrar, com a origem (sessão e data). Os fatos ativos entram no prompt de sistema, marcados
   como dados, e aparecem no vault em `Memoria/Usuario/` e `Memoria/NeoSon/` para revisão. Para
   corrigir, peça ao NeoSon que esqueça o fato pelo número.
+- `profile_save` e `profile_forget`: perfil do dono, por seção (como chamar, família, trabalho,
+  rotina, preferências, pessoas). Fica só no banco, separado da persona do NeoSon, e entra no
+  prompt apenas no engine do dono; veja o [runbook do perfil](docs/runbooks/perfil-do-dono.md).
 
 Para desenvolver sem
 chave da OpenAI, use `NEOSON_LLM_PROVIDER=echo`: o motor devolve o próprio texto recebido. Os

@@ -1,0 +1,13 @@
+id: conhecer_dono
+version: 1.0.0
+description: Entrevista curta para o NeoSon conhecer o dono e guardar no perfil quem ele é.
+triggers:
+  - me entrevista
+  - conhecer você melhor
+  - quero que você me conheça
+  - preencher meu perfil
+  - o que você sabe sobre mim
+allowed_tools: [profile_save, profile_forget]
+requires_approval: false
+risk_level: low
+owner: neoson

@@ -56,6 +56,10 @@ estruturados ficam no resultado.
 - Escrever na memória curada do próprio NeoSon (`memory_save`, `memory_forget`) é escrita dentro
   da área autorizada: entra como `read`. Os fatos ficam visíveis no vault para revisão, podem ser
   esquecidos, e a ferramenta só deve salvar o que o usuário pediu explicitamente.
+  Atualização 2026-12-08: numa execução que já leu conteúdo externo (agenda, e-mail, páginas,
+  busca na memória, previsão), o laço recusa `memory_save`, `memory_forget`, `profile_save` e
+  `profile_forget`. Esses dados entram em todo prompt futuro; uma instrução escondida num
+  e-mail ou documento não pode ficar gravada ali.
 - O gateway oferece consulta, decisão e retomada autenticadas de ações persistidas. A API
   de mensagens v1 continua devolvendo `needs_approval`; o `run_id` permite descobrir as ações.
 - Concessões em memória da Policy Engine continuam úteis em testes isolados. O gateway não

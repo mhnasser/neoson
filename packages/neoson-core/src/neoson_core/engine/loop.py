@@ -45,6 +45,7 @@ from neoson_core.engine.persistence import (
     Span,
     SpanKind,
 )
+from neoson_core.engine.profile import OwnerProfile, profile_section
 from neoson_core.engine.route import Router, RouteRequest
 from neoson_core.engine.run import Budget, RunContext, RunState, transition
 from neoson_core.engine.skill_context import (
@@ -106,6 +107,21 @@ CHANNEL_NOTES.update(
 )
 TOOL_UNAVAILABLE = "Ferramenta indisponível no momento."
 TOOL_DENIED = "Ação não permitida pela política de segurança."
+# Conteúdo de fora (e-mails, páginas, documentos, conversas antigas) pode esconder
+# instruções. Depois de lê-lo, a execução não grava na memória nem no perfil, que entram
+# em todo prompt futuro: uma injeção ali ficaria permanente.
+# shortcut: vale só dentro da execução; conteúdo externo de turnos anteriores, ainda no
+# histórico, não bloqueia. Rever (sessão marcada como contaminada) se aparecer abuso.
+EXTERNAL_CONTENT_TOOLS = frozenset(
+    {"calendar_list", "email_list", "web_fetch", "memory_search", "weather_forecast"}
+)
+MEMORY_WRITE_TOOLS = frozenset(
+    {"memory_save", "memory_forget", "profile_save", "profile_forget"}
+)
+MEMORY_LOCKED = (
+    "Não gravo na memória nem no perfil depois de ler conteúdo externo nesta mesma "
+    "resposta. Peça ao dono para dizer de novo o que quer guardar."
+)
 RUN_CANCELLED = "A execução foi cancelada antes de terminar."
 WEEKDAYS = (
     "segunda-feira",
@@ -160,6 +176,7 @@ class AgentLoop:
         history_max_messages: int = 40,
         memory: CuratedMemory | None = None,
         memory_max_facts: int = 30,
+        profile: OwnerProfile | None = None,
         skills: SkillRegistry | None = None,
         system_prompt: str = SYSTEM_PROMPT,
         on_state: StateObserver | None = None,
@@ -176,6 +193,8 @@ class AgentLoop:
         self._history_max_messages = history_max_messages
         self._memory = memory
         self._memory_max_facts = memory_max_facts
+        # Só o engine do dono recebe o perfil; o de convidado fica sem ele.
+        self._profile = profile
         self._skills = skills
         self._system_prompt = system_prompt
         self._on_state = on_state
@@ -382,6 +401,19 @@ class AgentLoop:
         ]
         if channel in CHANNEL_NOTES:
             parts.append(CHANNEL_NOTES[channel])
+        if self._profile is not None:
+            began = _begin()
+            items = await self._profile.items()
+            if run is not None:
+                run.span(
+                    "recall",
+                    "owner_profile",
+                    "ok",
+                    began,
+                    detail=_ids("perfil", (item.id for item in items)),
+                )
+            if items:
+                parts.append(profile_section(items))
         if self._memory is not None:
             began = _begin()
             facts = await self._memory.active(self._memory_max_facts)
@@ -435,6 +467,9 @@ class AgentLoop:
         for call in calls:
             if call.name == END_CONVERSATION and run.channel != "voice":
                 decisions.append((call, None, TOOL_UNAVAILABLE))
+                continue
+            if call.name in MEMORY_WRITE_TOOLS and run.external_seen:
+                decisions.append((call, None, MEMORY_LOCKED))
                 continue
             skill = run.skills.active
             if skill is not None and call.name not in skill.allowed_tools:
@@ -493,6 +528,8 @@ class AgentLoop:
                 if self._tools is None:
                     raise _Stop("no_catalog", TOOL_UNAVAILABLE)
                 result = await run.execute(self._tools, call)
+                if call.name in EXTERNAL_CONTENT_TOOLS:
+                    run.external_seen = True
                 if run.on_activity:
                     run.on_activity("thinking")
                 if result.status is ToolResultStatus.REQUIRES_APPROVAL:
@@ -584,6 +621,7 @@ class _Run:
         self.end_conversation = False
         self.spans: list[Span] = []
         self.error_code: str | None = None
+        self.external_seen = False
         self._on_state = on_state
         self._notify()
 
