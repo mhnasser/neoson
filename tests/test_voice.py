@@ -27,6 +27,7 @@ from neoson_core.engine import (
 )
 from neoson_core.engine.persistence import SessionNotFound
 from neoson_core.engine.voice import (
+    SPEECH_TIMES,
     WAV_HEADER_BYTES,
     AudioClip,
     InvalidAudio,
@@ -769,3 +770,14 @@ def test_voice_notes_require_explicit_activation_and_wav(
         )
         big = b"\0" * (NOTE_LIMITS.max_bytes + 1)
         assert http.post(path, content=big).status_code == 413
+
+
+def test_usage_carries_turn_times() -> None:
+    engine, speech = Engine(), Speech()
+    pipeline = VoicePipeline(engine, speech, speech, TEXT_LIMITS)
+    usage: list[SpeechUsage] = []
+    replace_usage(pipeline, usage)
+    asyncio.run(pipeline.process(audio, None, "owner"))
+    (value,) = usage
+    assert set(value.times) == set(SPEECH_TIMES)
+    assert value.times["stt_ms"] is not None and value.times["answer_ms"] is not None

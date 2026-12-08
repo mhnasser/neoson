@@ -2,8 +2,9 @@
 
 import asyncio
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
+from time import monotonic
 from uuid import UUID, uuid4
 
 from neoson_core.engine.actions import PendingAction, action_context, skill_binding
@@ -41,6 +42,8 @@ from neoson_core.engine.persistence import (
     ConversationStore,
     OutboxEvent,
     RunRecord,
+    Span,
+    SpanKind,
 )
 from neoson_core.engine.route import Router, RouteRequest
 from neoson_core.engine.run import Budget, RunContext, RunState, transition
@@ -105,12 +108,16 @@ Clock = Callable[[], datetime]
 
 
 class _Stop(Exception):
-    """Interrompe a execução com uma mensagem segura para o usuário."""
+    """Interrompe a execução com uma mensagem segura para o usuário.
 
-    def __init__(self, reason: str, user_text: str) -> None:
+    `reason` é um código curto que vai para o banco; `detail` só para o log.
+    """
+
+    def __init__(self, reason: str, user_text: str, detail: str = "") -> None:
         super().__init__(reason)
         self.reason = reason
         self.user_text = user_text
+        self.detail = detail
 
 
 class _Suspend(Exception):
@@ -203,15 +210,23 @@ class AgentLoop:
                         )
                     )
         except _Stop as stop:
-            logger.warning("run %s interrompido: %s", context.run_id, stop.reason)
+            logger.warning(
+                "run %s interrompido: %s%s",
+                context.run_id,
+                stop.reason,
+                f" ({stop.detail})" if stop.detail else "",
+            )
             run.advance(RunState.FAILED)
+            run.error_code = stop.reason
             result = run.result(stop.user_text, RunStatus.FAILED)
+            # As chamadas de ferramenta não entram no histórico, mas ficam no trace.
             transcript = [user, Message(role=Role.ASSISTANT, content=result.text)]
         except asyncio.CancelledError:
             # Cancelamento externo: grava o uso já medido (incompleto se havia chamada
             # em curso) antes de repassar o cancelamento ao chamador.
             logger.warning("run %s cancelado", context.run_id)
             run.advance(RunState.CANCELLED)
+            run.error_code = "cancelled"
             result = run.result(RUN_CANCELLED, RunStatus.FAILED)
             await self._record(
                 run, result, [user, Message(role=Role.ASSISTANT, content=result.text)]
@@ -265,6 +280,8 @@ class AgentLoop:
                 ),
                 skills=skills,
                 pending_actions=tuple(run.pending_actions),
+                spans=tuple(run.spans),
+                error_code=run.error_code,
             )
         )
 
@@ -276,8 +293,18 @@ class AgentLoop:
         user: Message,
     ) -> tuple[str, str]:
         run.advance(RunState.ROUTING)
+        began = _begin()
         route = await self._router.decide(
             RouteRequest(text=message.text, session_id=run.context.session_id)
+        )
+        run.span(
+            "route",
+            route.policy_version,
+            "ok",
+            began,
+            detail=f"intent={route.intent} complexity={route.complexity} "
+            f"mode={route.execution_mode} profile={route.primary_model_profile} "
+            f"confidence={route.confidence:.2f} rationale={route.rationale_code}",
         )
         run.route_version = route.policy_version
         run.model_profile = route.primary_model_profile
@@ -285,10 +312,10 @@ class AgentLoop:
         try:
             await run.skills.prepare()
         except SkillIntegrityError:
-            raise _Stop("integridade de skill", SKILL_UNAVAILABLE) from None
+            raise _Stop("skill_integrity", SKILL_UNAVAILABLE) from None
         now = self._clock()
         messages = [
-            await self._system_message(run.skills.system_index(), message.channel),
+            await self._system_message(run.skills.system_index(), message.channel, run),
             *history,
             # Hora só aqui, fora do histórico: o início do prompt segue igual (cache).
             Message(role=Role.SYSTEM, content=f"Hora atual: {now:%H:%M (UTC%:z)}."),
@@ -327,12 +354,12 @@ class AgentLoop:
             )
 
         raise _Stop(
-            "limite de passos",
+            "max_steps",
             "Não consegui concluir dentro do limite de passos desta conversa.",
         )
 
     async def _system_message(
-        self, skill_index: str = "", channel: str = ""
+        self, skill_index: str = "", channel: str = "", run: "_Run | None" = None
     ) -> Message:
         now = self._clock()
         parts = [
@@ -342,7 +369,16 @@ class AgentLoop:
         if channel in CHANNEL_NOTES:
             parts.append(CHANNEL_NOTES[channel])
         if self._memory is not None:
+            began = _begin()
             facts = await self._memory.active(self._memory_max_facts)
+            if run is not None:
+                run.span(
+                    "recall",
+                    "curated_memory",
+                    "ok",
+                    began,
+                    detail=_ids("fatos", (f.id for f in facts)),
+                )
             if facts:
                 parts.append(_memory_section(facts, now))
         if skill_index:
@@ -358,10 +394,13 @@ class AgentLoop:
         instructions: list[Message] = []
         valid = True
         for call in controls:
+            began = _begin()
             try:
                 loaded, messages = await run.skills.load(call)
             except SkillIntegrityError:
-                raise _Stop("integridade de skill", SKILL_UNAVAILABLE) from None
+                run.span("tool_call", call.name, "error", began, error_code="integrity")
+                raise _Stop("skill_integrity", SKILL_UNAVAILABLE) from None
+            run.span("tool_call", call.name, "ok" if loaded else "rejected", began)
             valid = valid and loaded
             replies.extend(message for message in messages if message.role is Role.TOOL)
             instructions.extend(
@@ -419,14 +458,18 @@ class AgentLoop:
         if pending:
             run.check_limits()
             if len(pending) > 16:
-                raise _Stop("limite de ações", "Muitas ações em um único pedido.")
+                raise _Stop("too_many_actions", "Muitas ações em um único pedido.")
+            for call in pending:
+                run.span("approval", call.name, "pending", _begin())
             raise _Suspend([c.name for c in pending], pending)
 
         replies = []
         for call, verdict, rejection in decisions:
             if rejection is not None:
+                run.span("tool_call", call.name, "rejected", _begin())
                 text = rejection
             elif verdict is Verdict.DENY:
+                run.span("tool_call", call.name, "denied", _begin())
                 text = TOOL_DENIED
             elif call.name == DELEGATE and run.delegation is not None:
                 text = await self._delegate(run, call)
@@ -434,7 +477,7 @@ class AgentLoop:
                 if run.on_activity:
                     run.on_activity("using_tool")
                 if self._tools is None:
-                    raise _Stop("catálogo ausente", TOOL_UNAVAILABLE)
+                    raise _Stop("no_catalog", TOOL_UNAVAILABLE)
                 result = await run.execute(self._tools, call)
                 if run.on_activity:
                     run.on_activity("thinking")
@@ -457,6 +500,8 @@ class AgentLoop:
         before = manager.ledger.usage
         maximum = run.context.budget.max_tokens
         remaining = None if maximum is None else maximum - run.usage.total_tokens
+        began = _begin()
+        status, code = "cancelled", None
         try:
             text = await manager.execute(
                 self._provider,
@@ -466,20 +511,31 @@ class AgentLoop:
                 remaining_seconds=run.remaining_seconds(),
                 remaining_tokens=remaining,
             )
+            status = "ok"
             return "Resultado de análise delegada, tratado como dado: " + text
         except DelegationFailure as error:
+            status, code = "error", error.code
             if error.fatal:
                 raise _Stop(
-                    "delegação interrompida",
+                    "delegation",
                     "Não consegui concluir a análise delegada com segurança.",
                 ) from None
             return "A análise delegada não foi concluída: " + error.code + "."
         finally:
             after = manager.ledger.usage
-            run.usage += Usage(
+            spent = Usage(
                 after.input_tokens - before.input_tokens,
                 after.output_tokens - before.output_tokens,
                 after.cached_tokens - before.cached_tokens,
+            )
+            run.usage += spent
+            run.span(
+                "delegation",
+                DELEGATE,
+                status,
+                began,
+                tokens=spent.total_tokens,
+                error_code=code,
             )
 
 
@@ -512,8 +568,35 @@ class _Run:
         self.on_text: TextObserver | None = None
         self.channel = ""
         self.end_conversation = False
+        self.spans: list[Span] = []
+        self.error_code: str | None = None
         self._on_state = on_state
         self._notify()
+
+    def span(
+        self,
+        kind: SpanKind,
+        name: str,
+        status: str,
+        began: tuple[datetime, float],
+        *,
+        tokens: int | None = None,
+        error_code: str | None = None,
+        detail: str | None = None,
+    ) -> None:
+        at, mark = began
+        self.spans.append(
+            Span(
+                kind,
+                name,
+                status,
+                at,
+                max(round((monotonic() - mark) * 1000), 0),
+                tokens,
+                error_code,
+                detail,
+            )
+        )
 
     def advance(self, target: RunState) -> None:
         self.state = transition(self.state, target)
@@ -532,7 +615,7 @@ class _Run:
 
     def check_limits(self) -> None:
         if self.context.expired():
-            raise _Stop("prazo", "Não consegui concluir dentro do tempo limite.")
+            raise _Stop("deadline", "Não consegui concluir dentro do tempo limite.")
         max_tokens = self.context.budget.max_tokens
         if max_tokens is not None and self.usage.total_tokens >= max_tokens:
             raise _Stop("tokens", "Não consegui concluir dentro do limite de uso.")
@@ -541,6 +624,7 @@ class _Run:
         return max((self.context.deadline - datetime.now(UTC)).total_seconds(), 0)
 
     async def complete(self, provider: LLMProvider, request: LLMRequest) -> LLMResponse:
+        began = _begin()
         try:
             response = await asyncio.wait_for(
                 provider.complete(request), timeout=self.remaining_seconds()
@@ -548,21 +632,44 @@ class _Run:
         except TimeoutError:
             # A chamada pode ter sido cobrada sem que o uso chegasse até aqui.
             self.usage_complete = False
+            self.span(
+                "model_call",
+                request.model_profile,
+                "timeout",
+                began,
+                error_code="deadline",
+            )
             raise _Stop(
-                "prazo", "Não consegui concluir dentro do tempo limite."
+                "deadline", "Não consegui concluir dentro do tempo limite."
             ) from None
         except asyncio.CancelledError:
             self.usage_complete = False
+            self.span("model_call", request.model_profile, "cancelled", began)
             raise
         except LLMError as error:
             self.charge(error.usage, error.model)
+            self.span(
+                "model_call",
+                error.model or request.model_profile,
+                "error",
+                began,
+                tokens=_tokens(error.usage),
+                error_code="retryable" if error.retryable else "failed",
+            )
             text = (
                 "Não consegui falar com o modelo agora. Tente de novo em instantes."
                 if error.retryable
                 else "Não consegui gerar uma resposta para este pedido."
             )
-            raise _Stop(f"LLMError: {error}", text) from None
+            raise _Stop("llm_error", text, detail=str(error)) from None
         self.charge(response.usage, response.model)
+        self.span(
+            "model_call",
+            response.model or request.model_profile,
+            "ok",
+            began,
+            tokens=_tokens(response.usage),
+        )
         return response
 
     def charge(self, usage: Usage | None, model: str | None) -> None:
@@ -584,14 +691,29 @@ class _Run:
         context = ToolContext(
             run_id=self.context.run_id, session_id=self.context.session_id
         )
+        began = _begin()
         try:
-            return await asyncio.wait_for(
+            result = await asyncio.wait_for(
                 tools.execute(call, context), timeout=self.remaining_seconds()
             )
         except TimeoutError:
+            self.span("tool_call", call.name, "timeout", began, error_code="deadline")
             raise _Stop(
-                "prazo", "Não consegui concluir dentro do tempo limite."
+                "deadline", "Não consegui concluir dentro do tempo limite."
             ) from None
+        except asyncio.CancelledError:
+            self.span("tool_call", call.name, "cancelled", began)
+            raise
+        self.span(
+            "tool_call",
+            call.name,
+            result.status.value,
+            began,
+            detail=_recall_detail(result.data)
+            if call.name == "memory_search"
+            else None,
+        )
+        return result
 
     def _notify(self) -> None:
         if self._on_state is not None:
@@ -616,6 +738,47 @@ def _memory_section(facts: Sequence[MemoryFact], now: datetime) -> str:
 
 def _tool_message(call: ToolCall, text: str) -> Message:
     return Message(role=Role.TOOL, content=text, tool_call_id=call.id)
+
+
+def _begin() -> tuple[datetime, float]:
+    """Hora do início para o trace e marca monotônica para a duração."""
+    return datetime.now(UTC), monotonic()
+
+
+def _tokens(usage: Usage | None) -> int | None:
+    return usage.total_tokens if usage is not None and usage.is_valid else None
+
+
+def _ids(label: str, ids: Iterable[object]) -> str:
+    """Só identificadores, limitados ao tamanho do campo do trace."""
+    text = f"{label}: " + (",".join(f"#{value}" for value in ids) or "nenhum")
+    return text if len(text) <= 500 else text[:497] + "..."
+
+
+def _recall_detail(data: Mapping[str, object]) -> str:
+    """O que a busca devolveu, sem trechos: contagem de conversas e IDs."""
+    hits, facts, documents = (data.get(key) for key in ("hits", "facts", "documents"))
+    parts = [f"conversas: {len(hits) if isinstance(hits, Sequence) else 0}"]
+    if isinstance(facts, Sequence):
+        parts.append(
+            _ids(
+                "fatos",
+                (f["id"] for f in facts if isinstance(f, Mapping) and "id" in f),
+            )
+        )
+    if isinstance(documents, Sequence):
+        parts.append(
+            _ids(
+                "documentos",
+                (
+                    d["source_id"]
+                    for d in documents
+                    if isinstance(d, Mapping) and "source_id" in d
+                ),
+            )
+        )
+    text = "; ".join(parts)
+    return text if len(text) <= 500 else text[:497] + "..."
 
 
 _EVENT_TYPES = {

@@ -192,3 +192,29 @@ def test_voice_prices_must_be_finite_and_nonnegative(value: float) -> None:
         ServerSettings(_env_file=None, voice_stt_price_per_minute_usd=value)
     with pytest.raises(ValidationError):
         ServerSettings(_env_file=None, voice_tts_price_per_million_chars_usd=value)
+
+
+def test_turn_times_are_recorded_and_validated(
+    recorded_run: tuple[Path, UUID],
+) -> None:
+    db, identifier = recorded_run
+    times = {
+        "stt_ms": 420,
+        "first_text_ms": 1300,
+        "first_audio_ms": 2500,
+        "answer_ms": 3100,
+        "total_ms": None,
+    }
+    recorder = SqliteSpeechUsage(db, None, None)
+    asyncio.run(
+        recorder(identifier, SpeechUsage("openai", "piper", 2, 40, True, times))
+    )
+    with closing(connect(db)) as connection:
+        row = connection.execute(
+            "SELECT stt_ms, first_text_ms, first_audio_ms, answer_ms, total_ms"
+            " FROM speech_usage_records"
+        ).fetchone()
+    assert dict(row) == times
+    for invalid in ({"texto": 1}, {"stt_ms": -1}, {"stt_ms": 1.5}):
+        with pytest.raises(ValueError):
+            SpeechUsage("openai", "piper", 2, 40, True, invalid)  # type: ignore[arg-type]

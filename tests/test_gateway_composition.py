@@ -9,7 +9,7 @@ from neoson_core.infrastructure.config import ConfigError, load_settings
 from neoson_core.providers.fake import ScriptedProvider, call_tool, reply
 from neoson_core.skills.loader import load_skill
 from neoson_core.skills.registry import SqliteSkillRegistry
-from neoson_gateway.composition import api_token, build_engine
+from neoson_gateway.composition import api_token, build_engine, record_config
 from neoson_gateway.routing_runtime import runtime_hash
 
 
@@ -176,3 +176,17 @@ def test_runtime_hash_only_changes_when_delegation_is_enabled(
     enabled = runtime_hash(load_settings(env_file=None))
     monkeypatch.setenv("NEOSON_MAX_SUBAGENTS", "1")
     assert len({disabled, enabled, runtime_hash(load_settings(env_file=None))}) == 3
+
+
+def test_startup_records_which_config_parts_changed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "chave-ficticia")
+    monkeypatch.setenv("NEOSON_LLM_MODEL", "modelo-x")
+    first = record_config(load_settings(env_file=None))
+    assert first is not None and "binding" in first and "chave-ficticia" not in first
+    assert record_config(load_settings(env_file=None)) is None
+    monkeypatch.setenv("NEOSON_MAX_AGENT_STEPS", "7")
+    assert record_config(load_settings(env_file=None)) == ["steps"]
+    monkeypatch.setenv("NEOSON_LLM_PROVIDER", "echo")
+    assert record_config(load_settings(env_file=None)) is None

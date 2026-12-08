@@ -50,66 +50,67 @@ def binding_for(settings: ServerSettings) -> ModelBinding:
 
 
 def runtime_hash(settings: ServerSettings) -> str:
-    return digest(
-        {
-            "binding": binding_for(settings).model_dump(mode="json"),
-            "prices": {m: p.model_dump() for m, p in settings.llm_prices.items()},
-            "steps": settings.max_agent_steps,
-            "timeout": settings.run_timeout_seconds,
-            "approval": settings.approval_mode,
-            "history": settings.history_max_messages,
-            "timezone": settings.timezone,
-            "tools_version": "gateway-tools-v3",
-            "personal_provider": settings.personal_provider,
-            "microsoft_client": settings.microsoft_client_id,
-            "microsoft_tenant": settings.microsoft_tenant,
-            "personal_write_provider": settings.personal_write_provider,
-            "personal_write_binding": write_binding(settings),
-            "personal_sandbox": str(settings.personal_sandbox_db_path.resolve())
-            if settings.personal_write_provider == "fake"
-            else None,
-            "runtime_version": "session-routing-v1",
-            **(
-                {"outlook_mcp": outlook_binding(settings)}
-                if "outlook_mcp"
-                in (settings.personal_provider, settings.personal_write_provider)
-                else {}
-            ),
-            # Opcionais só entram ligados: o hash das instalações sem eles não muda.
-            **(
-                {"memory_graph": "graph-search-v1"}
-                if settings.memory_graph_enabled
-                else {}
-            ),
-            **(
-                {
-                    "web_fetch": {
-                        "version": "web-fetch-v1",
-                        "domains": sorted(settings.web_fetch_allowed_domains),
-                    }
+    return digest(runtime_parts(settings))
+
+
+def runtime_parts(settings: ServerSettings) -> dict[str, object]:
+    """O que entra no `runtime_hash`; a chave de cada parte nomeia a mudança."""
+    return {
+        "binding": binding_for(settings).model_dump(mode="json"),
+        "prices": {m: p.model_dump() for m, p in settings.llm_prices.items()},
+        "steps": settings.max_agent_steps,
+        "timeout": settings.run_timeout_seconds,
+        "approval": settings.approval_mode,
+        "history": settings.history_max_messages,
+        "timezone": settings.timezone,
+        "tools_version": "gateway-tools-v3",
+        "personal_provider": settings.personal_provider,
+        "microsoft_client": settings.microsoft_client_id,
+        "microsoft_tenant": settings.microsoft_tenant,
+        "personal_write_provider": settings.personal_write_provider,
+        "personal_write_binding": write_binding(settings),
+        "personal_sandbox": str(settings.personal_sandbox_db_path.resolve())
+        if settings.personal_write_provider == "fake"
+        else None,
+        "runtime_version": "session-routing-v1",
+        **(
+            {"outlook_mcp": outlook_binding(settings)}
+            if "outlook_mcp"
+            in (settings.personal_provider, settings.personal_write_provider)
+            else {}
+        ),
+        # Opcionais só entram ligados: o hash das instalações sem eles não muda.
+        **(
+            {"memory_graph": "graph-search-v1"} if settings.memory_graph_enabled else {}
+        ),
+        **(
+            {
+                "web_fetch": {
+                    "version": "web-fetch-v1",
+                    "domains": sorted(settings.web_fetch_allowed_domains),
                 }
-                if settings.web_fetch_enabled
-                else {}
-            ),
-            **(
-                {"weather": "weather-forecast-v1"}
-                if settings.weather_latitude is not None
-                else {}
-            ),
-            **(
-                {
-                    "delegation": {
-                        "attempts": settings.max_subagents,
-                        "timeout": settings.delegation_timeout_seconds,
-                        "tokens": settings.delegation_max_tokens,
-                        "output_tokens": settings.delegation_max_output_tokens,
-                    }
+            }
+            if settings.web_fetch_enabled
+            else {}
+        ),
+        **(
+            {"weather": "weather-forecast-v1"}
+            if settings.weather_latitude is not None
+            else {}
+        ),
+        **(
+            {
+                "delegation": {
+                    "attempts": settings.max_subagents,
+                    "timeout": settings.delegation_timeout_seconds,
+                    "tokens": settings.delegation_max_tokens,
+                    "output_tokens": settings.delegation_max_output_tokens,
                 }
-                if settings.delegation_enabled
-                else {}
-            ),
-        }
-    )
+            }
+            if settings.delegation_enabled
+            else {}
+        ),
+    }
 
 
 class BoundProvider:

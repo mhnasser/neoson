@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import UUID
 
 from neoson_core.engine import OutboxEvent
-from neoson_core.engine.voice import SpeechUsage
+from neoson_core.engine.voice import SPEECH_TIMES, SpeechUsage
 from neoson_core.infrastructure import outbox
 from neoson_core.infrastructure.db import connect, migrate, transaction
 
@@ -51,7 +51,10 @@ class SqliteSpeechUsage:
         now = datetime.now(UTC)
         with closing(connect(self.db)) as connection, transaction(connection):
             inserted = connection.execute(
-                "INSERT INTO speech_usage_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+                "INSERT INTO speech_usage_records (run_id, stt_provider, tts_provider,"
+                " stt_seconds, tts_characters, cost_usd, usage_complete, recorded_at,"
+                f" {', '.join(SPEECH_TIMES)})"
+                f" VALUES (?, ?, ?, ?, ?, ?, ?, ?{', ?' * len(SPEECH_TIMES)})"
                 " ON CONFLICT(run_id) DO NOTHING",
                 (
                     str(run_id),
@@ -62,6 +65,7 @@ class SqliteSpeechUsage:
                     cost,
                     int(usage.complete),
                     now.isoformat(),
+                    *(usage.times.get(name) for name in SPEECH_TIMES),
                 ),
             )
             if inserted.rowcount:

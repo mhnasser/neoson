@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Literal, Protocol
 from uuid import UUID, uuid4
 
 from neoson_core.engine._validation import frozen_mapping, require_text
@@ -34,6 +34,33 @@ class OutboxEvent:
             raise ValueError("OutboxEvent.occurred_at precisa ter fuso horário.")
 
 
+SpanKind = Literal[
+    "route", "recall", "model_call", "tool_call", "delegation", "approval"
+]
+
+
+@dataclass(frozen=True, slots=True)
+class Span:
+    """Um passo da execução para o trace: nunca argumentos, textos ou resultados."""
+
+    kind: SpanKind
+    name: str
+    status: str
+    started_at: datetime
+    duration_ms: int
+    tokens: int | None = None
+    error_code: str | None = None
+    detail: str | None = None
+
+    def __post_init__(self) -> None:
+        require_text(self.name, "Span.name")
+        require_text(self.status, "Span.status")
+        if self.duration_ms < 0 or (self.tokens is not None and self.tokens < 0):
+            raise ValueError("Span: duração e tokens não podem ser negativos.")
+        if self.detail is not None and len(self.detail) > 500:
+            raise ValueError("Span.detail: no máximo 500 caracteres.")
+
+
 @dataclass(frozen=True, slots=True)
 class RunRecord:
     """Resultado de uma execução e o que ela acrescentou à conversa."""
@@ -50,12 +77,15 @@ class RunRecord:
     events: tuple[OutboxEvent, ...] = ()
     skills: tuple[SkillRef, ...] = ()
     pending_actions: tuple[PendingAction, ...] = ()
+    spans: tuple[Span, ...] = ()
+    error_code: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "messages", tuple(self.messages))
         object.__setattr__(self, "events", tuple(self.events))
         object.__setattr__(self, "skills", tuple(self.skills))
         object.__setattr__(self, "pending_actions", tuple(self.pending_actions))
+        object.__setattr__(self, "spans", tuple(self.spans))
 
 
 class SessionNotFound(LookupError):

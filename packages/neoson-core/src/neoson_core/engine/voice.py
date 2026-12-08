@@ -7,7 +7,7 @@ import math
 import re
 import struct
 import wave
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from time import monotonic
@@ -385,29 +385,43 @@ class _Streamer:
 
 def _log_times(
     started: float, heard: float, answered: float | None, streamer: _Streamer | None
-) -> None:
-    """Uma linha por turno, só com durações: nunca texto nem áudio."""
+) -> dict[str, int | None]:
+    """Uma linha por turno, só com durações: nunca texto nem áudio.
 
-    def ms(mark: float | None) -> str:
-        return "-" if mark is None else str(round((mark - started) * 1000))
+    Devolve os mesmos tempos (ms desde o início) para o registro de uso da fala.
+    """
+
+    def ms(mark: float | None) -> int | None:
+        return None if mark is None else max(round((mark - started) * 1000), 0)
+
+    def shown(value: int | None) -> str:
+        return "-" if value is None else str(value)
 
     marks = {} if streamer is None else streamer.marks
+    times = {
+        "stt_ms": ms(heard),
+        "first_text_ms": ms(marks.get("texto1")),
+        "first_audio_ms": ms(marks.get("audio1")),
+        "answer_ms": ms(answered),
+        "total_ms": ms(monotonic()),
+    }
     sentence, synthesis = "-", "-"
     if streamer is not None and "frase1" in marks:
-        sentence = f"{ms(marks['frase1'])}/{streamer.first_chars}c"
+        sentence = f"{shown(ms(marks['frase1']))}/{streamer.first_chars}c"
     if streamer is not None and streamer.first_synthesis is not None:
         synthesis = str(round(streamer.first_synthesis * 1000))
     logger.info(
         "Voz tempos (ms): stt=%s texto1=%s frase1=%s sintese1=%s audio1=%s modelo=%s"
         " total=%s",
-        ms(heard),
-        ms(marks.get("texto1")),
+        shown(times["stt_ms"]),
+        shown(times["first_text_ms"]),
         sentence,
         synthesis,
-        ms(marks.get("audio1")),
-        ms(answered),
-        ms(monotonic()),
+        shown(times["first_audio_ms"]),
+        shown(times["answer_ms"]),
+        shown(times["total_ms"]),
     )
+    return times
 
 
 @dataclass(frozen=True, slots=True)
@@ -417,6 +431,9 @@ class VoiceResult:
     audio_status: AudioStatus = "ready"
 
 
+SPEECH_TIMES = ("stt_ms", "first_text_ms", "first_audio_ms", "answer_ms", "total_ms")
+
+
 @dataclass(frozen=True, slots=True)
 class SpeechUsage:
     stt_provider: str
@@ -424,6 +441,8 @@ class SpeechUsage:
     stt_seconds: float
     tts_characters: int
     complete: bool
+    # Milissegundos desde o início do turno; None quando a etapa não aconteceu.
+    times: Mapping[str, int | None] = field(default_factory=dict, hash=False)
 
     def __post_init__(self) -> None:
         if (
@@ -436,6 +455,11 @@ class SpeechUsage:
             or type(self.tts_characters) is not int
             or not 0 <= self.tts_characters <= 8000
             or type(self.complete) is not bool
+            or not set(self.times) <= set(SPEECH_TIMES)
+            or not all(
+                value is None or (type(value) is int and 0 <= value <= 3_600_000)
+                for value in self.times.values()
+            )
         ):
             raise ValueError("Métricas de voz inválidas.")
 
@@ -633,8 +657,9 @@ class VoicePipeline:
                 complete = (
                     complete and streamer.finished and streamer.status == "streamed"
                 )
-            if heard is not None:
-                _log_times(started, heard, answered, streamer)
+            times = (
+                {} if heard is None else _log_times(started, heard, answered, streamer)
+            )
             try:
                 if result is not None and self.record_usage is not None:
                     await self.record_usage(
@@ -645,6 +670,7 @@ class VoicePipeline:
                             seconds,
                             characters,
                             complete,
+                            times,
                         ),
                     )
             finally:
