@@ -42,7 +42,9 @@ def main() -> None:
             token,
             actions=build_actions(settings),
             voice=voice,
-            voice_notes=None if voice is None else build_voice_notes(voice),
+            voice_notes=None
+            if voice is None
+            else build_voice_notes(voice, channel="whatsapp"),
             queries=build_queries(settings),
             compute=compute,
             compute_api_token=settings.compute_api_token.get_secret_value()

@@ -1,5 +1,8 @@
 from uuid import uuid4
 
+import pytest
+from pydantic import ValidationError
+
 from neoson_contracts.api.v1.errors import ErrorResponse
 from neoson_contracts.api.v1.messages import MessageRequest, MessageResponse
 
@@ -7,7 +10,12 @@ from neoson_contracts.api.v1.messages import MessageRequest, MessageResponse
 def test_request_serializes_with_protocol_version() -> None:
     payload = MessageRequest(text="oi").model_dump(mode="json")
 
-    assert payload == {"protocol_version": 1, "session_id": None, "text": "oi"}
+    assert payload == {
+        "protocol_version": 1,
+        "session_id": None,
+        "text": "oi",
+        "channel": None,
+    }
 
 
 def test_client_tolerates_fields_added_by_a_newer_gateway() -> None:
@@ -30,6 +38,12 @@ def test_gateway_tolerates_fields_sent_by_a_newer_client() -> None:
     request = MessageRequest.model_validate({"text": "oi", "campo_novo": True})
 
     assert request.text == "oi"
+
+
+def test_message_channel_is_limited_to_known_channels() -> None:
+    assert MessageRequest(text="oi", channel="whatsapp").channel == "whatsapp"
+    with pytest.raises(ValidationError):
+        MessageRequest.model_validate({"text": "oi", "channel": "unknown"})
 
 
 def test_error_response_details_default_to_empty() -> None:

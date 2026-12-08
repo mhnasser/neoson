@@ -76,6 +76,15 @@ def test_session_id_is_optional(client: TestClient, engine: FakeEngine) -> None:
     ]
 
 
+def test_channel_is_forwarded_and_defaults_to_http(
+    client: TestClient, engine: FakeEngine
+) -> None:
+    client.post(URL, json={"text": "oi"})
+    client.post(URL, json={"text": "oi", "channel": "whatsapp"})
+
+    assert [message.channel for message in engine.received] == ["http", "whatsapp"]
+
+
 def test_accepts_text_at_the_maximum_length(client: TestClient) -> None:
     assert client.post(URL, json={"text": "a" * 8000}).status_code == 200
 

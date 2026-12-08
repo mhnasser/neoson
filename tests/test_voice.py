@@ -742,6 +742,7 @@ def test_voice_notes_have_own_slot_and_share_adapters(
     assert notes.transcriber is voice.transcriber
     assert notes.synthesizer is voice.synthesizer
     assert notes._slots is not voice._slots
+    assert notes.channel == "http"
     http, _ = notes_client(voice, notes)
 
     async def hold() -> None:
@@ -749,6 +750,17 @@ def test_voice_notes_have_own_slot_and_share_adapters(
 
     asyncio.run(hold())
     assert http.post("/api/v1/voice/notes", content=WAV).status_code == 200
+
+
+def test_voice_notes_can_use_the_whatsapp_channel(
+    parts: tuple[Engine, Speech, VoicePipeline],
+) -> None:
+    engine, _, voice = parts
+    notes = build_voice_notes(voice, channel="whatsapp")
+    http, _ = notes_client(voice, notes)
+
+    assert http.post("/api/v1/voice/notes", content=WAV).status_code == 200
+    assert engine.received[0].channel == "whatsapp"
 
 
 def test_voice_notes_require_explicit_activation_and_wav(

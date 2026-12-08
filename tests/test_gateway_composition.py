@@ -73,6 +73,36 @@ def test_gateway_connects_approved_skills_to_the_engine(
     assert provider.requests[1].messages[-1].role is Role.SYSTEM
 
 
+def test_persona_is_present_for_every_conversation_channel(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "chave-ficticia")
+    monkeypatch.setenv("NEOSON_LLM_MODEL", "modelo-x")
+    monkeypatch.setenv("NEOSON_DB_PATH", str(tmp_path / "neoson.db"))
+    provider = ScriptedProvider([reply("ok"), reply("ok"), reply("ok")])
+    monkeypatch.setattr(
+        "neoson_gateway.composition.OpenAIProvider.from_api_key",
+        lambda **kwargs: provider,
+    )
+    engine = build_engine(load_settings(env_file=None))
+
+    for channel in ("http", "whatsapp", "task"):
+        assert (
+            asyncio.run(engine.run(UserMessage("oi", channel=channel))).status
+            is RunStatus.COMPLETED
+        )
+
+    assert all(
+        "companheiro pessoal" in request.messages[0].content
+        for request in provider.requests
+    )
+    assert "Canal desta conversa: WhatsApp." in provider.requests[1].messages[0].content
+    assert (
+        "Canal desta execução: tarefa de fundo."
+        in provider.requests[2].messages[0].content
+    )
+
+
 def test_unknown_provider_is_rejected_by_the_configuration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

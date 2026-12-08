@@ -94,6 +94,7 @@ def messages_router(engine: Engine, api_token: str) -> APIRouter:
                 UserMessage(
                     text=request.text,
                     session_id=request.session_id,
+                    channel=request.channel or "http",
                     principal=HTTP_OWNER,
                 )
             )

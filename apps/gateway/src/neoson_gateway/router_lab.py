@@ -28,6 +28,7 @@ from neoson_core.routing.dataset import load_dataset
 from neoson_core.routing.lab_plan import BenchmarkPlan, load_plan
 from neoson_core.routing.lab_sandbox import Sandbox
 from neoson_core.routing.lab_store import EvaluationStore
+from neoson_gateway.persona import system_prompt
 
 
 def build_engine(
@@ -45,6 +46,7 @@ def build_engine(
         policy=tools.policy,
         clock=lambda: plan.now,
         store=SqliteConversationStore(path),
+        system_prompt=system_prompt(),
     )
 
 

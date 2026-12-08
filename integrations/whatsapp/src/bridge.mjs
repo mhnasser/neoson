@@ -149,7 +149,7 @@ export class Bridge {
     }
     const session = this.store.session(this.owner);
     return this.settle(await this.gateway.request('/messages', {
-      protocol_version: 1, text, ...(session ? { session_id: session } : {}),
+      protocol_version: 1, channel: 'whatsapp', text, ...(session ? { session_id: session } : {}),
     }));
   }
 

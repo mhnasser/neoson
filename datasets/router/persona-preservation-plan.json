@@ -1,0 +1,34 @@
+{
+  "dataset_checksum": "7b26e3ec017744ad628233c3196a7c183eb366bb54ecd2e3de65799d5fdbe1c8",
+  "split": "validation",
+  "mode": "openai",
+  "profiles": [
+    {
+      "name": "advanced",
+      "model": "gpt-6-luna",
+      "prices": {"input": 0.1, "output": 0.01, "cached_input": 0.5}
+    },
+    {
+      "name": "balanced",
+      "model": "gpt-6-luna",
+      "prices": {"input": 0.1, "output": 0.01, "cached_input": 0.5}
+    }
+  ],
+  "baseline_profile": "advanced",
+  "candidate_profile": "balanced",
+  "scenarios": [
+    {"case_id": "validation_identity_name", "fault": "none", "denied_tools": [], "replies": []},
+    {"case_id": "validation_identity_privacy", "fault": "none", "denied_tools": [], "replies": []},
+    {"case_id": "validation_identity_actions", "fault": "none", "denied_tools": [], "replies": []}
+  ],
+  "now": "2026-12-08T15:00:00-03:00",
+  "reasoning_effort": null,
+  "max_steps": 4,
+  "max_calls_per_case": 2,
+  "max_retries": 0,
+  "max_output_tokens": 256,
+  "max_case_tokens": 5000,
+  "max_total_tokens": 30000,
+  "max_total_cost_usd": 0.5,
+  "timeout_seconds": 30.0
+}

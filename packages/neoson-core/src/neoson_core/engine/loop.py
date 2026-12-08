@@ -90,6 +90,20 @@ VOICE_NOTE = (
     "a uma despedida; considere a intenção do pedido atual."
 )
 CHANNEL_NOTES = {"voice": VOICE_NOTE}
+CHANNEL_NOTES.update(
+    {
+        "whatsapp": (
+            "Canal desta conversa: WhatsApp. Responda em texto curto e natural, "
+            "usando markdown simples quando ajudar. Não dependa de recursos visuais "
+            "ou de links para transmitir o essencial."
+        ),
+        "task": (
+            "Canal desta execução: tarefa de fundo. Trabalhe com objetividade, não "
+            "finja que está conversando ao vivo e não crie ações externas sensíveis "
+            "sem a aprovação prevista pela política."
+        ),
+    }
+)
 TOOL_UNAVAILABLE = "Ferramenta indisponível no momento."
 TOOL_DENIED = "Ação não permitida pela política de segurança."
 RUN_CANCELLED = "A execução foi cancelada antes de terminar."

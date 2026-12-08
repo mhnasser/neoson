@@ -77,6 +77,7 @@ from neoson_core.tools.weather import WeatherForecast
 if TYPE_CHECKING:
     from neoson_core.tools.outlook_mcp import OutlookMCP
 from neoson_core.tools.web_fetch import WebFetch, WebFetcher
+from neoson_gateway.persona import system_prompt
 from neoson_gateway.queries import QueryConfig
 from neoson_gateway.routing_runtime import (
     BoundProvider,
@@ -144,6 +145,7 @@ def build_engine(settings: ServerSettings) -> Engine:
         memory=memory,
         memory_max_facts=settings.memory_max_facts,
         skills=SqliteSkillRegistry(settings.db_path),
+        system_prompt=system_prompt(),
         approval_runtime=runtime_hash(settings),
         delegation_limits=delegation_limits(settings),
     )
@@ -291,7 +293,7 @@ NOTE_LIMITS = VoiceLimits(
 )
 
 
-def build_voice_notes(voice: VoicePipeline) -> VoicePipeline:
+def build_voice_notes(voice: VoicePipeline, *, channel: str = "http") -> VoicePipeline:
     """Notas de voz: mesmos adaptadores do robô, mas limites e vaga próprios."""
     return VoicePipeline(
         voice.engine,
@@ -303,7 +305,7 @@ def build_voice_notes(voice: VoicePipeline) -> VoicePipeline:
         stt_provider=voice.stt_provider,
         tts_provider=voice.tts_provider,
         record_usage=voice.record_usage,
-        channel="http",
+        channel=channel,
         long_speech=True,
     )
 

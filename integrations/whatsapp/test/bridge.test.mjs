@@ -238,6 +238,7 @@ test('real HTTP request uses bearer, persists context and sends the response via
   await f.bridge.accept({ type: 'notify', messages: [message()] });
   assert.equal(requests[0].token, 'Bearer fake-local-token');
   assert.equal(requests[0].path, '/api/v1/messages');
+  assert.equal(requests[0].body.channel, 'whatsapp');
   assert.equal(f.sent[0][1].text, 'Olá!');
 });
 

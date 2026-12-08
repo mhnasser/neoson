@@ -6,12 +6,14 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 MessageStatus = Literal["completed", "needs_approval", "failed"]
+MessageChannel = Literal["http", "whatsapp", "task"]
 
 
 class MessageRequest(BaseModel):
     protocol_version: Literal[1] = 1
     session_id: UUID | None = None
     text: str = Field(min_length=1, max_length=8000)
+    channel: MessageChannel | None = None
 
 
 class MessageResponse(BaseModel):
