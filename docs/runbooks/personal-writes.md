@@ -1,6 +1,7 @@
-# Criar compromisso ou rascunho após revisão
+# Criar ou excluir compromisso e criar rascunho após revisão
 
-As ferramentas `calendar_create` e `email_draft` propõem efeitos concretos. O
+As ferramentas `calendar_create`, `calendar_delete` e `email_draft` propõem efeitos
+concretos. O
 gateway suspende em `needs_approval`; somente a decisão autenticada e a retomada
 do proprietário executam a ação. Leitura, login OAuth e consentimento da ação são
 etapas diferentes. O modo `echo` não chama ferramentas.
@@ -84,9 +85,17 @@ Isso não oferece garantia distribuída de exatamente uma vez: antes de restaura
 backup ou usar cópias de bancos, confira o destino e possíveis atrasos de busca
 do fornecedor. A API não oferece reset/retry de ações ambíguas.
 
-Não existe envio ou exclusão neste incremento. Compromissos não têm convidados e
-não geram convites; rascunhos permanecem sem envio. Envio manual posterior no
-aplicativo de e-mail é uma ação separada do operador.
+Não existe envio de e-mail nem exclusão de e-mail ou rascunho. Compromissos não
+têm convidados e não geram convites; rascunhos permanecem sem envio. Envio manual
+posterior no aplicativo de e-mail é uma ação separada do operador.
+
+`calendar_delete` exclui um compromisso por ação aprovada, com o ID, o título e os
+horários vindos de `calendar_list`. Antes de apagar, o adaptador relê o evento: se
+título ou horários mudaram, nada é excluído (`event_changed`); eventos com
+convidados (receberiam cancelamento) ou que não são únicos (série, ocorrência ou
+exceção) são recusados (`event_protected`). Só o Outlook MCP e o sandbox executam
+a exclusão; o Graph próprio responde `permissions`. Uma falha depois do pedido de
+exclusão deixa a ação `unknown`, sem repetição: confira a agenda.
 
 O CI usa somente sandbox e HTTP mock. Consentimento e efeitos reais não são
 comprovados pelos testes e precisam de validação externa explícita.

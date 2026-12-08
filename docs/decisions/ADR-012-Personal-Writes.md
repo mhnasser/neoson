@@ -21,7 +21,8 @@ somente a retomada da ação durável fornece esse identificador.
 O evento tem título limitado e horários com offset, intervalo positivo de até
 24 horas, sem convidados, recorrência, corpo ou anexos. O draft tem um destinatário
 ASCII simples, assunto limitado e até 8.000 caracteres de texto simples. Não há
-ferramenta para enviar, alterar ou excluir itens. O adaptador não aceita URLs,
+ferramenta para enviar, alterar ou excluir itens (exceto excluir compromisso,
+na atualização de 2026-12-08 abaixo). O adaptador não aceita URLs,
 headers, parâmetros Graph ou tipos MIME fornecidos pelo modelo.
 
 `NEOSON_PERSONAL_WRITE_PROVIDER` é separado da leitura e vem `disabled`. O modo
@@ -80,6 +81,19 @@ destino escolhido; eventos de auditoria continuam contendo IDs e estados.
 Testes usam sandbox e HTTP mock, sem conta real ou mensagens a terceiros.
 
 Operação no [runbook](../runbooks/personal-writes.md).
+
+## Atualização — 2026-12-08: excluir compromisso
+
+A pedido do usuário, `calendar_delete` passa a existir; envio, alteração e exclusão
+de e-mail ou rascunho continuam fora. Risco `sensitive_write`, ação durável e uso
+único, como a criação. Os argumentos são o ID do evento mais título e horários com
+offset, para que a revisão mostre o que será apagado. Antes de apagar, o adaptador
+relê o evento e exige título e instantes iguais aos aprovados, nenhum convidado
+(excluir uma reunião organizada envia cancelamento) e tipo `singleInstance`
+(série, ocorrência ou exceção podem levar outras datas). Não há retry: falha
+depois do pedido deixa a ação `unknown`. O provedor `outlook_mcp` usa
+`outlook_delete_event`, já coberto pela categoria `calendar_write`; o sandbox
+registra o efeito simulado; o Graph próprio (`microsoft`) recusa a operação.
 
 ## Provedor Outlook MCP
 

@@ -3,7 +3,8 @@
 O modelo propõe uma ferramenta; apenas uma decisão autenticada do proprietário autoriza
 a chamada concreta salva. O fluxo está disponível no gateway com provedor `openai`,
 inclusive quando um provedor fake é injetado pelos testes. O modo `echo` não cria ações
-e não monta estes endpoints. `calendar_create` e `email_draft` oferecem escritas
+e não monta estes endpoints. `calendar_create`, `calendar_delete` e `email_draft`
+oferecem escritas
 limitadas com destino desativado por padrão, sandbox ou Microsoft por escolha
 explícita; veja o [runbook de escrita](personal-writes.md). Testes não usam contas reais.
 
