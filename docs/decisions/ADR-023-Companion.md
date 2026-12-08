@@ -1,0 +1,134 @@
+# ADR-023 — Companheiro proativo: relógio, tarefas, notificações e níveis de acesso
+
+- **Status:** accepted
+- **Data:** 2026-12-08
+- **Aceite:** 2026-12-08, pelo dono, com o plano das fases F9–F15.
+- **Referências:** [ADR-003](ADR-003-Seguranca-Tools.md), [ADR-006](ADR-006-Import-Boundaries.md),
+  [ADR-007](ADR-007-Skills.md), [ADR-012](ADR-012-Personal-Writes.md),
+  [ADR-013](ADR-013-Delegation.md), [ADR-022](ADR-022-Pi-Core-Compute-Node.md);
+  especificação §2, §5, §14 e §15.
+
+## Contexto
+
+O NeoSon só responde. Nenhum canal inicia uma conversa, e o único gatilho por horário é o
+backup diário. Para virar um companheiro proativo, ele precisa de quatro peças que não existem:
+
+- um relógio;
+- tarefas que sobrevivam a conversas e reinícios;
+- uma saída que ele mesmo inicie;
+- saber quem está falando.
+
+Hoje a rota de voz trata qualquer pessoa como o dono. Quem fala perto do robô usa as ferramentas
+pessoais e o histórico do dono.
+
+Restrições que continuam valendo:
+
+- a voz não pode piorar (ADR-022);
+- o modelo propõe e a política decide (ADR-003);
+- o NeoSon não publica o próprio código (ADR-007);
+- o worker não importa o gateway (ADR-006).
+
+## Decisão
+
+### Relógio no gateway
+
+Uma task asyncio no `lifespan` do gateway reserva as tarefas vencidas com lease, como as filas do
+grafo e da curadoria. Ela roda num engine próprio, montado por `build_engine`, com `Budget` e
+circuit breaker separados: uma falha de fundo não abre o circuito da conversa. Nenhuma transação
+fica aberta durante uma chamada ao modelo.
+
+O relógio fica no gateway porque é ele que já tem a sessão do Outlook MCP e o chaveiro destravado.
+O worker não serve: os handlers dele rodam dentro da transação e não podem esperar o modelo, e ele
+não pode importar a composição do gateway.
+
+### Tarefa como unidade persistente
+
+Lembrete, rotina, ciclo noturno, pesquisa e passo de objetivo são tarefas:
+
+- **Formato:** tipo, regra de recorrência (parser próprio com `zoneinfo`), próxima execução,
+  estado, prioridade, prazo, lease e tentativas.
+- **Histórico:** cada tarefa com modelo tem a própria sessão, com canal `task`. As execuções dessa
+  sessão são o histórico e o checkpoint dela, e a origem de uma execução vem do canal da sessão.
+- **Aprovação:** execuções de fundo rodam sem principal e nunca criam ação aprovável, como os canais
+  sem identidade confiável da ADR-003. A tarefa propõe; a aprovação acontece numa conversa normal
+  com o dono. Depois de uma ação aprovada, a nota do desfecho no histórico inclui o resumo do
+  resultado, e a próxima execução da tarefa continua dali. A retomada continua sem nova chamada ao
+  modelo.
+
+### Notificações e entrega
+
+Uma notificação tem texto, urgência, chave de deduplicação e momento de entrega.
+
+- **Claim por canal:** cada canal (`voice`, `whatsapp`) busca a sua com lease e confirma a entrega.
+  A confirmação grava a mensagem na sessão do canal, para a resposta do dono ter contexto.
+- **Janela de voz:** o claim de voz só vale numa janela curta depois do momento de entrega, e o
+  robô só o faz quando o dono está presente. Se a janela passa, a notificação vai para o WhatsApp.
+  O servidor não guarda estado de presença.
+- **Horário de silêncio e limite diário:** viram o momento de entrega, calculado na criação.
+
+### Níveis de acesso
+
+A composição monta dois engines:
+
+| Nível | Como é reconhecido | O que pode |
+|---|---|---|
+| **Dono** | Token do HTTP/painel; número do dono no WhatsApp; voz verificada no robô (regras na ADR-024, a escrever) | Todas as ferramentas, a memória, o perfil e o próprio histórico |
+| **Convidado** | Voz não reconhecida | Conversa e ferramentas sem dados pessoais. Sem memória, perfil ou fatos do dono, em sessão separada e sem principal |
+
+Reconhecimento dá **acesso**, nunca aprovação: escrita externa continua pedindo a decisão concreta
+da ADR-003 e da ADR-012.
+
+### Orçamento do trabalho de fundo
+
+O teto mensal é configurável; o dono escolheu US$ 15.
+
+- **O que conta:** o gasto do mês soma o uso das sessões `task` com as reservas da curadoria e do
+  grafo.
+- **Reserva:** antes de cada trabalho, uma reserva de pior caso (`max_tokens` e preço) precisa
+  caber no saldo. No teto, o fundo para e avisa o dono.
+- **Uma execução por vez:** o custo real chega atrasado, pelo worker.
+- **Regras antes do modelo:** lembrete antes de compromisso, conflito de agenda e serviço caído
+  vêm de regras determinísticas, sem custo.
+
+### Autonomia
+
+O fundo pode fazer escrita interna sem pedir: memória, tarefas, perfil e notificações. Ele avisa
+quando for relevante. `sensitive_write` sempre pede aprovação. Níveis de autonomia por categoria,
+no futuro, valem só para escrita interna.
+
+### Identidade e observação
+
+- **Persona:** a personalidade, os valores e o estilo ficam num arquivo versionado, carregado como
+  prompt de sistema. Mudar a persona é uma mudança de código normal (ADR-007), e trocar o modelo
+  não muda quem o NeoSon é.
+- **Perfil do dono:** fica só no banco, nunca no Git.
+- **Trace:** cada execução grava um trace por passo, sem argumentos privados em logs, eventos ou
+  vault.
+
+### Condição da voz
+
+Nada de fundo entra no caminho da fala. A verificação do falante roda em paralelo com a
+transcrição. Antes de ligar cada fase, o tempo do fim da fala até o primeiro áudio (p50/p95) é
+comparado com a linha de base da ADR-022.
+
+## Alternativas consideradas
+
+| Alternativa | Por que não |
+|---|---|
+| Relógio no worker da outbox | Handlers síncronos dentro da transação; o worker não pode importar o gateway |
+| Processo separado para o relógio | Duplicaria a sessão do Outlook MCP e o destrave do chaveiro |
+| Um timer do systemd por tarefa | Estado e lease fora do banco; sem deduplicação nem orçamento |
+| Push por WebSocket/SSE | O robô e a ponte já consultam o gateway em laço; o push só acrescentaria conexão longa |
+| Presença guardada no servidor | Estado duplicado; a janela de voz resolve sem ele |
+| Retomada que chama o modelo de novo | Contradiz a ADR-003; a nota com o resultado no histórico basta |
+| Aprovar pela voz reconhecida | Uma gravação poderia aprovar; fica como opção futura com nova decisão |
+
+## Consequências
+
+- Novas migrations para trace, tarefas e notificações.
+- Registrar ferramentas de tarefa sobe a versão das ferramentas no `runtime_hash`, o que invalida
+  aprovações pendentes.
+- Com uma execução de fundo por vez, tarefas podem atrasar.
+- O gateway passa a ter trabalho de fundo. Cada volta do relógio trata as próprias exceções, e uma
+  falha não derruba o servidor nem a voz.
+- O painel web fica em loopback, com acesso por túnel SSH, CSP restrita e conteúdo só como texto.

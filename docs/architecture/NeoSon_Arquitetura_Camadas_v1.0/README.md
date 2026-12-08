@@ -202,7 +202,7 @@ skills (Learning Workers), Robot na Raspberry Pi e cliente HTTP.
   OpenAI e a síntese é local, com o Piper.
 - **D02** põe no PC um laboratório de fine-tuning; hoje o PC só é usado para desenvolvimento.
 
-## 4. Pontos pendentes
+## 4. Pontos pendentes (em 2026-11-27)
 
 - **Worker na Pi.** Sem ele, uso e custo, painéis do vault e extração do grafo não rodam na
   implantação atual, e os eventos ficam na outbox até um worker consumi-los
@@ -214,3 +214,20 @@ skills (Learning Workers), Robot na Raspberry Pi e cliente HTTP.
 - **WhatsApp.** Planejado para substituir o canal anterior; transporte e conexão ficam para uma entrega futura.
 - **Logos oficiais.** O desenho usa ícones genéricos; para trocar, os arquivos oficiais precisam
   ser fornecidos.
+
+## 5. O que mudou depois deste desenho (2026-12-08)
+
+O PNG e as seções acima continuam como o retrato de 2026-11-27. Desde então:
+
+- **Worker na Pi:** roda junto do gateway, com o backup diário por timer
+  ([servicos-continuos](../../runbooks/servicos-continuos.md)).
+- **Notebook:** é nó de processamento ([ADR-022](../../decisions/ADR-022-Pi-Core-Compute-Node.md)).
+  Extrai PDFs e faz OCR pela fila da Pi ([compute](../../runbooks/compute.md)), e roda o Neo4j.
+- **outlook-mcp:** é o provedor de agenda e e-mail
+  ([ADR-020](../../decisions/ADR-020-Outlook-MCP.md), [outlook-mcp](../../runbooks/outlook-mcp.md)).
+  Lê, cria e exclui compromissos e cria rascunhos, sempre com aprovação.
+- **WhatsApp:** é um canal pela ponte local na Pi ([mensagens](../../runbooks/mensagens.md)).
+  Recebe texto e áudio do dono, e a aprovação é por resposta curta.
+- **Próximas fases:** [ADR-023](../../decisions/ADR-023-Companion.md) acrescenta relógio, tarefas,
+  notificações proativas, níveis de acesso e painel web. O diagrama será redesenhado quando esses
+  componentes existirem.
