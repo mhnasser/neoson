@@ -15,9 +15,12 @@ Os passos e códigos estão descritos em [logs e resiliência](logs-e-resilienci
 
 ## Acesso
 
-O modo padrão continua em loopback. Na instalação doméstica, o gateway pode escutar no IP
-privado da Pi se o firewall permitir a porta 8000 somente para o IP do notebook e para a própria
-Pi. Nesse modo, abra diretamente `http://<ip-da-pi>:8000/painel`.
+O modo padrão continua em loopback. Na instalação doméstica, o gateway pode escutar também na
+rede com `NEOSON_GATEWAY_HOST=0.0.0.0` se o firewall permitir a porta 8000 somente para o IP do
+notebook e para a própria Pi. Nesse modo, abra diretamente `http://<ip-da-pi>:8000/painel`.
+
+Não use o IP da Pi em `NEOSON_GATEWAY_HOST`: o gateway deixa de escutar em `127.0.0.1` e o
+robô, o worker e a ponte do WhatsApp, que usam `http://127.0.0.1:8000`, ficam sem servidor.
 
 O token continua obrigatório para os dados. Use somente uma rede Wi-Fi confiável: HTTP não cifra
 o token e essa porta não deve ser encaminhada para a internet.
@@ -25,7 +28,7 @@ o token e essa porta não deve ser encaminhada para a internet.
 Se preferir manter o gateway em loopback, abra um túnel e use o navegador local:
 
 ```bash
-ssh -N -L 8000:<ip-da-pi>:8000 <usuario>@<host-da-pi>
+ssh -N -L 8000:127.0.0.1:8000 <usuario>@<host-da-pi>
 ```
 
 Depois abra `http://localhost:8000/painel` e cole o `NEOSON_API_TOKEN`. O token fica só na aba
