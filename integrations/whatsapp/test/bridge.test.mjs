@@ -318,7 +318,8 @@ test('lost or oversized audio never reaches the gateway', async t => {
   const f = voiceFixture(t, () => spoken);
   f.store.enqueue(owner, { id: 'lost', chat: phone, text: '' });
   await f.bridge.accept({ type: 'notify', messages: [voiceMessage('long', { seconds: 181 })] });
-  assert.match(f.sent[0][1].text, /Não encontrei/); assert.match(f.sent[1][1].text, /3 minutos/);
+  assert.equal(f.sent[0][1].text, 'Não consegui ouvir esse áudio. Pode mandar de novo?');
+  assert.equal(f.sent[1][1].text, 'Mande áudios de até 3 minutos.');
   assert.equal(f.calls.length, 0); assert.equal(f.bridge.pending.size, 0);
 });
 

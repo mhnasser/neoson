@@ -156,9 +156,9 @@ export class Bridge {
     const message = this.pending.get(id);
     this.pending.delete(id);
     const audio = normalizeMessageContent(message?.message)?.audioMessage;
-    if (!audio) return 'Não encontrei esse áudio. Pode mandar de novo?';
+    if (!audio) return HEARD_NOT;
     if (Number(audio.seconds) > 180 || Number(audio.fileLength) > 5 * 1024 * 1024) {
-      return 'O áudio passa de 3 minutos. Mande um mais curto.';
+      return 'Mande áudios de até 3 minutos.';
     }
     let wav;
     try { wav = await this.media.toWav(await this.media.download(message)); } catch { return HEARD_NOT; }
