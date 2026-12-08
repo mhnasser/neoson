@@ -430,7 +430,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             try:
                 run_window(
                     animator,
-                    30,
+                    60,
                     not args.windowed,
                     0,
                     touch=touch,
