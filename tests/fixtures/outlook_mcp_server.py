@@ -120,6 +120,7 @@ async def outlook_create_event(
     attendees: list[str],
     is_online: bool,
     is_all_day: bool,
+    recurrence: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     payload = {
         "subject": subject,
@@ -128,6 +129,8 @@ async def outlook_create_event(
         "attendees": attendees,
         "key": key,
         "id": "created-event",
+        "type": "seriesMaster" if recurrence else "singleInstance",
+        "recurrence": recurrence,
     }
     state = record("create_event", payload)
     state["events"][key] = payload

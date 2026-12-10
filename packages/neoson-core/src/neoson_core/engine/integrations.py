@@ -51,6 +51,28 @@ class PersonalEffect:
     simulated: bool = False
 
 
+WEEKDAYS = (
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Recurrence:
+    """Regra já validada pela ferramenta; sem `until` nem `count`, não tem fim."""
+
+    frequency: str  # daily | weekly | monthly | yearly
+    interval: int = 1
+    days: tuple[str, ...] = ()  # monday..sunday, só em weekly
+    until: date | None = None
+    count: int | None = None
+
+
 class CalendarWriter(Protocol):
     async def create_event(
         self,
@@ -58,6 +80,7 @@ class CalendarWriter(Protocol):
         start: datetime,
         end: datetime,
         action_id: UUID,
+        recurrence: Recurrence | None = None,
     ) -> PersonalEffect: ...
 
     async def delete_event(

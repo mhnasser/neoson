@@ -5,7 +5,11 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from neoson_core.engine.actions import canonical, checksum
-from neoson_core.engine.integrations import IntegrationError, PersonalEffect
+from neoson_core.engine.integrations import (
+    IntegrationError,
+    PersonalEffect,
+    Recurrence,
+)
 from neoson_core.tools.integration_http import (
     ClientFactory,
     client_factory,
@@ -103,7 +107,12 @@ class MicrosoftPersonalWriter:
         start: datetime,
         end: datetime,
         action_id: UUID,
+        recurrence: Recurrence | None = None,
     ) -> PersonalEffect:
+        if recurrence is not None:
+            # shortcut: série só pelo Outlook MCP (o provedor em uso); implementar
+            # aqui, ancorada no fuso local, se o Graph próprio voltar a ser usado.
+            raise IntegrationError("permissions")
         return await self._create(
             "calendar",
             {

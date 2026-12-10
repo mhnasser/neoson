@@ -11,11 +11,13 @@ from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from neoson_core.engine.integrations import (
+    WEEKDAYS,
     CalendarItem,
     IntegrationError,
     MailItem,
     PersonalEffect,
     ReadPage,
+    Recurrence,
 )
 from neoson_core.tools.mcp_stdio import MCPConnection, MCPStdioClient
 from neoson_core.tools.microsoft_read import text, timestamp
@@ -62,6 +64,24 @@ def event_time(value: object) -> datetime:
         return parsed.replace(tzinfo=local) if parsed.tzinfo is None else parsed
     except (ValueError, ZoneInfoNotFoundError):
         raise IntegrationError("response") from None
+
+
+def graph_recurrence(rule: Recurrence, first: date) -> dict[str, object]:
+    """Objeto do Graph; o servidor preenche `range.startDate` pelo início no fuso."""
+    pattern: dict[str, object] = {"type": rule.frequency, "interval": rule.interval}
+    if rule.frequency == "weekly":
+        pattern["daysOfWeek"] = list(rule.days or (WEEKDAYS[first.weekday()],))
+    elif rule.frequency == "monthly":
+        pattern |= {"type": "absoluteMonthly", "dayOfMonth": first.day}
+    elif rule.frequency == "yearly":
+        pattern |= {"type": "absoluteYearly", "dayOfMonth": first.day}
+        pattern["month"] = first.month
+    span: dict[str, object] = {"type": "noEnd"}
+    if rule.until is not None:
+        span = {"type": "endDate", "endDate": rule.until.isoformat()}
+    elif rule.count is not None:
+        span = {"type": "numbered", "numberOfOccurrences": rule.count}
+    return {"pattern": pattern, "range": span}
 
 
 def rows(
@@ -195,7 +215,12 @@ class OutlookMCP:
             raise IntegrationError("approval")
 
     async def create_event(
-        self, title: str, start: datetime, end: datetime, action_id: UUID
+        self,
+        title: str,
+        start: datetime,
+        end: datetime,
+        action_id: UUID,
+        recurrence: Recurrence | None = None,
     ) -> PersonalEffect:
         self._approve(action_id)
         async with self._operation() as peer:
@@ -215,23 +240,26 @@ class OutlookMCP:
                     or event_time(old.get("start")) != start
                     or event_time(old.get("end")) != end
                     or old.get("attendees") != []
+                    or old.get("type")
+                    != ("seriesMaster" if recurrence else "singleInstance")
                 ):
                     raise IntegrationError("idempotency")
                 return PersonalEffect(event_id)
-            created = await peer.call(
-                "outlook_create_event",
-                {
-                    "subject": title,
-                    "start": start.isoformat(),
-                    "end": end.isoformat(),
-                    "timezone": self.zone.key,
-                    "calendar": "primary",
-                    "key": str(action_id),
-                    "attendees": [],
-                    "is_online": False,
-                    "is_all_day": False,
-                },
-            )
+            arguments: dict[str, object] = {
+                "subject": title,
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "timezone": self.zone.key,
+                "calendar": "primary",
+                "key": str(action_id),
+                "attendees": [],
+                "is_online": False,
+                "is_all_day": False,
+            }
+            if recurrence is not None:
+                first = start.astimezone(self.zone).date()
+                arguments["recurrence"] = graph_recurrence(recurrence, first)
+            created = await peer.call("outlook_create_event", arguments)
             if created.get("status") != "created":
                 raise IntegrationError("response")
             return PersonalEffect(identifier(created.get("event_id")))

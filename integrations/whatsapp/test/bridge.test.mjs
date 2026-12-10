@@ -176,6 +176,22 @@ test('several actions in one preview still require an explicit ID', async t => {
   assert.match(await f.bridge.answer('sim'), /mais de uma/);
 });
 
+test('recurring event preview says how it repeats and when it ends', async t => {
+  let preview;
+  const f = fixture(t, { request: async path => path === '/messages'
+    ? { ...response, status: 'needs_approval' } : [preview] });
+  const repeating = recurrence => ({ ...action(), arguments: { ...action().arguments, recurrence } });
+  preview = repeating({ frequency: 'weekly', interval: 2, days: ['monday', 'wednesday'], until: '2027-03-01' });
+  assert.match(await f.bridge.answer('Crie'),
+    /às 14:00\n🔁 Repete a cada 2 semanas \(seg, qua\), até 01\/03\/2027\n/);
+  preview = repeating({ frequency: 'monthly', count: 6 });
+  assert.match(await f.bridge.answer('Crie'), /🔁 Repete todo mês, 6 vezes\n/);
+  preview = repeating({ frequency: 'daily' });
+  assert.match(await f.bridge.answer('Crie'), /🔁 Repete todo dia, sem data para acabar\n/);
+  preview = repeating(null);
+  assert.doesNotMatch(await f.bridge.answer('Crie'), /Repete|recurrence/);
+});
+
 test('preview values cannot forge lines and unexpected arguments are all shown', async t => {
   let preview;
   const f = fixture(t, { request: async path => path === '/messages'

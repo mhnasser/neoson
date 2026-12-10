@@ -6,7 +6,11 @@ from pathlib import Path
 from uuid import UUID
 
 from neoson_core.engine.actions import canonical, checksum
-from neoson_core.engine.integrations import IntegrationError, PersonalEffect
+from neoson_core.engine.integrations import (
+    IntegrationError,
+    PersonalEffect,
+    Recurrence,
+)
 from neoson_core.infrastructure.db import connect, transaction
 
 
@@ -17,6 +21,7 @@ class DisabledPersonalWriter:
         start: datetime,
         end: datetime,
         action_id: UUID,
+        recurrence: Recurrence | None = None,
     ) -> PersonalEffect:
         raise IntegrationError("disabled")
 
@@ -75,16 +80,12 @@ class SqlitePersonalSandbox:
         start: datetime,
         end: datetime,
         action_id: UUID,
+        recurrence: Recurrence | None = None,
     ) -> PersonalEffect:
-        return self._create(
-            action_id,
-            "calendar",
-            {
-                "title": title,
-                "start": start.isoformat(),
-                "end": end.isoformat(),
-            },
-        )
+        payload = {"title": title, "start": start.isoformat(), "end": end.isoformat()}
+        if recurrence is not None:
+            payload["recurrence"] = repr(recurrence)
+        return self._create(action_id, "calendar", payload)
 
     async def delete_event(
         self,

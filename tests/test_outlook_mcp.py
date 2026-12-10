@@ -11,8 +11,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from neoson_core.engine.integrations import IntegrationError, PersonalEffect
-from neoson_core.tools.outlook_mcp import OutlookMCP
+from neoson_core.engine.integrations import IntegrationError, PersonalEffect, Recurrence
+from neoson_core.tools.outlook_mcp import OutlookMCP, graph_recurrence
 
 SERVER = Path(__file__).parent / "fixtures/outlook_mcp_server.py"
 
@@ -96,6 +96,65 @@ def test_event_key_preflight_reuses_same_effect(tmp_path: Path) -> None:
         asyncio.run(
             writer.create_event("Changed", start, start + timedelta(hours=1), action)
         )
+
+
+def test_recurring_event_sends_graph_rule_in_local_zone(tmp_path: Path) -> None:
+    writer = adapter(tmp_path, write=True)
+    action = uuid4()
+    # 01:30 UTC de sábado ainda é sexta-feira em São Paulo.
+    start = datetime(2026, 11, 28, 1, 30, tzinfo=UTC)
+    end = start + timedelta(hours=1)
+    rule = Recurrence("weekly", interval=2, until=date(2027, 3, 1))
+    first = asyncio.run(writer.create_event("Atlas", start, end, action, rule))
+    assert asyncio.run(writer.create_event("Atlas", start, end, action, rule)) == first
+    calls = json.loads((tmp_path / "calls.json").read_text(encoding="utf-8"))["calls"]
+    created = [c["payload"] for c in calls if c["name"] == "create_event"]
+    assert len(created) == 1 and created[0]["recurrence"] == {
+        "pattern": {"type": "weekly", "interval": 2, "daysOfWeek": ["friday"]},
+        "range": {"type": "endDate", "endDate": "2027-03-01"},
+    }
+    # A mesma ação sem a regra não aceita a série já criada como efeito.
+    with pytest.raises(IntegrationError, match="idempotency"):
+        asyncio.run(writer.create_event("Atlas", start, end, action))
+
+
+@pytest.mark.parametrize(
+    ("rule", "expected"),
+    [
+        (
+            Recurrence("monthly", count=6),
+            {
+                "pattern": {"type": "absoluteMonthly", "interval": 1, "dayOfMonth": 27},
+                "range": {"type": "numbered", "numberOfOccurrences": 6},
+            },
+        ),
+        (
+            Recurrence("yearly"),
+            {
+                "pattern": {
+                    "type": "absoluteYearly",
+                    "interval": 1,
+                    "dayOfMonth": 27,
+                    "month": 11,
+                },
+                "range": {"type": "noEnd"},
+            },
+        ),
+        (
+            Recurrence("weekly", days=("monday", "friday")),
+            {
+                "pattern": {
+                    "type": "weekly",
+                    "interval": 1,
+                    "daysOfWeek": ["monday", "friday"],
+                },
+                "range": {"type": "noEnd"},
+            },
+        ),
+    ],
+)
+def test_recurrence_shapes(rule: Recurrence, expected: dict[str, object]) -> None:
+    assert graph_recurrence(rule, date(2026, 11, 27)) == expected
 
 
 STORED: dict[str, Any] = {

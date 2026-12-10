@@ -1,8 +1,8 @@
 """Compromisso sem convidados (criar/excluir) e rascunho; exige ação durável."""
 
 from dataclasses import replace
-from datetime import timedelta
-from typing import Annotated, Self
+from datetime import date, timedelta
+from typing import Annotated, Literal, Self
 
 from pydantic import (
     AwareDatetime,
@@ -15,10 +15,12 @@ from pydantic import (
 )
 
 from neoson_core.engine.integrations import (
+    WEEKDAYS,
     CalendarWriter,
     EmailDraftWriter,
     IntegrationError,
     PersonalEffect,
+    Recurrence,
 )
 from neoson_core.engine.llm import ToolSpec
 from neoson_core.engine.tools import RiskLevel, ToolContext
@@ -33,6 +35,32 @@ def iso_time(value: object) -> object:
 
 
 IsoTime = Annotated[AwareDatetime, BeforeValidator(iso_time)]
+Weekday = Literal[
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"
+]
+
+
+class RecurrenceArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    frequency: Literal["daily", "weekly", "monthly", "yearly"]
+    interval: int = Field(1, ge=1, le=99, description="2 = a cada duas vezes.")
+    days: tuple[Weekday, ...] = Field(
+        (),
+        max_length=7,
+        description="Só weekly; inclui o dia do início. Vazio: o dia do início.",
+    )
+    until: date | None = Field(None, description="Última data, inclusive.")
+    count: int | None = Field(None, ge=1, le=999, description="Total de vezes.")
+
+    @model_validator(mode="after")
+    def coherent(self) -> Self:
+        if self.days and self.frequency != "weekly":
+            raise ValueError("days só vale para frequency weekly.")
+        if len(set(self.days)) != len(self.days):
+            raise ValueError("Dias repetidos em days.")
+        if self.until is not None and self.count is not None:
+            raise ValueError("Use until ou count, não os dois.")
+        return self
 
 
 class EventArguments(BaseModel):
@@ -40,6 +68,9 @@ class EventArguments(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     start: IsoTime
     end: IsoTime
+    recurrence: RecurrenceArguments | None = Field(
+        None, description="Omitir em evento único; sem until/count a série não acaba."
+    )
 
     @field_validator("title")
     @classmethod
@@ -52,6 +83,12 @@ class EventArguments(BaseModel):
     def interval(self) -> Self:
         if not timedelta(0) < self.end - self.start <= timedelta(hours=24):
             raise ValueError("O intervalo deve ser positivo e de até24horas.")
+        rule = self.recurrence
+        if rule is not None:
+            if rule.until is not None and rule.until < self.start.date():
+                raise ValueError("until não pode ser antes do início.")
+            if rule.days and WEEKDAYS[self.start.weekday()] not in rule.days:
+                raise ValueError("days deve incluir o dia da semana do início.")
         return self
 
 
@@ -105,7 +142,8 @@ def completed(effect: PersonalEffect, description: str) -> ToolOutput:
 class CalendarCreate(Tool[EventArguments]):
     name = "calendar_create"
     description = (
-        "Propõe compromisso de até24h sem convidados; exige revisão e aprovação."
+        "Propõe compromisso de até24h sem convidados, único ou recorrente; "
+        "exige revisão e aprovação."
     )
     risk = RiskLevel.SENSITIVE_WRITE
     arguments = EventArguments
@@ -122,16 +160,20 @@ class CalendarCreate(Tool[EventArguments]):
     async def run(self, arguments: EventArguments, context: ToolContext) -> ToolOutput:
         if context.action_id is None:
             return failed(IntegrationError("approval"))
+        rule = arguments.recurrence
+        recurrence = None if rule is None else Recurrence(**rule.model_dump())
         try:
             effect = await self.writer.create_event(
                 arguments.title,
                 arguments.start,
                 arguments.end,
                 context.action_id,
+                recurrence,
             )
         except IntegrationError as error:
             return failed(error)
-        return completed(effect, "Compromisso criado sem convidados.")
+        kind = "recorrente " if recurrence else ""
+        return completed(effect, f"Compromisso {kind}criado sem convidados.")
 
 
 class CalendarDelete(Tool[RemovalArguments]):

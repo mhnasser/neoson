@@ -23,8 +23,20 @@ const day = iso => new Date(iso).toLocaleDateString('pt-BR', { weekday: 'long', 
 const line = value => String(value).replace(/\s+/g, ' ');
 const event = a => `*${line(a.title)}*\n${day(a.start)}, das ${hour(a.start)} às `
   + (day(a.end) === day(a.start) ? hour(a.end) : `${day(a.end)}, ${hour(a.end)}`);
+const EVERY = { daily: ['todo dia', 'dias'], weekly: ['toda semana', 'semanas'],
+  monthly: ['todo mês', 'meses'], yearly: ['todo ano', 'anos'] };
+const WEEKDAY = { monday: 'seg', tuesday: 'ter', wednesday: 'qua', thursday: 'qui', friday: 'sex',
+  saturday: 'sáb', sunday: 'dom' };
+const repeats = ({ frequency, interval = 1, days = [], until, count }) => {
+  const [one, many] = EVERY[frequency] ?? [line(frequency), ''];
+  return `\n🔁 Repete ${interval === 1 ? one : `a cada ${interval} ${many}`}`
+    + (days.length ? ` (${days.map(d => WEEKDAY[d] ?? line(d)).join(', ')})` : '')
+    + (until ? `, até ${line(until).split('-').reverse().join('/')}`
+      : count ? `, ${count} vezes` : ', sem data para acabar');
+};
 const DESCRIBE = {
-  calendar_create: ['end,start,title', a => `📅 Posso criar este compromisso?\n${event(a)}`],
+  calendar_create: [['end,start,title', 'end,recurrence,start,title'],
+    a => `📅 Posso criar este compromisso?\n${event(a)}${a.recurrence ? repeats(a.recurrence) : ''}`],
   calendar_delete: ['end,event_id,start,title', a => `🗑️ Posso excluir este compromisso?\n${event(a)}`],
   email_draft: ['body,recipient,subject', a => '✉️ Posso criar este rascunho? Ele não será enviado.\n'
     + `Para: ${line(a.recipient)}\nAssunto: ${line(a.subject)}\n\n${a.body}`],
@@ -32,7 +44,7 @@ const DESCRIBE = {
 // Only an exact argument set gets the friendly layout; anything else shows every value as JSON.
 const describe = ({ tool, arguments: args }) => {
   const [keys, text] = DESCRIBE[tool] ?? [];
-  if (keys === Object.keys(args).sort().join()) return text(args);
+  if ([keys].flat().includes(Object.keys(args).sort().join())) return text(args);
   return `Posso executar *${tool}*?\n` + Object.entries(args).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join('\n');
 };
 

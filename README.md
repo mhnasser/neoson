@@ -153,8 +153,8 @@ Ferramentas disponíveis:
   Fornecedor fake explícito, Microsoft Graph com OAuth mínimo ou
   [Outlook MCP local](docs/runbooks/outlook-mcp.md); consulte o
   [runbook de integrações pessoais](docs/runbooks/personal-integrations.md).
-- `calendar_create`, `calendar_delete` e `email_draft`: criar ou excluir compromisso
-  sem convidados ou criar rascunho sem envio, com aprovação persistente por ação e
+- `calendar_create`, `calendar_delete` e `email_draft`: criar compromisso (único ou
+  recorrente) ou excluir um único, sem convidados, ou criar rascunho sem envio, com aprovação persistente por ação e
   destino separado, desativado por padrão.
   Veja o [runbook de escrita limitada](docs/runbooks/personal-writes.md).
 - `web_fetch`: lê o texto de uma página http(s), bloqueando a rede interna; fora dos

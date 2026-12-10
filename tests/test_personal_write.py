@@ -53,6 +53,8 @@ EVENT: dict[str, object] = {
     "start": NOW.isoformat(),
     "end": (NOW + timedelta(hours=1)).isoformat(),
 }
+# NOW é quinta-feira.
+WEEKLY = {"frequency": "weekly", "days": ["tuesday", "thursday"], "until": "2026-12-31"}
 DRAFT: dict[str, object] = {"recipient": RECIPIENT, "subject": PRIVATE, "body": PRIVATE}
 REMOVAL: dict[str, object] = {"event_id": "event-1", **EVENT}
 
@@ -107,6 +109,7 @@ def setup(
     "name,arguments",
     [
         ("calendar_create", EVENT),
+        ("calendar_create", {**EVENT, "recurrence": WEEKLY}),
         ("calendar_delete", REMOVAL),
         ("email_draft", DRAFT),
     ],
@@ -199,6 +202,14 @@ def test_model_or_memory_grant_cannot_execute_without_persistent_action(
         {**EVENT, "end": NOW.isoformat()},
         {**EVENT, "start": "2026-10-22T12:00:00"},
         {**EVENT, "end": (NOW + timedelta(days=2)).isoformat()},
+        {**EVENT, "recurrence": {"frequency": "hourly"}},
+        {**EVENT, "recurrence": {"frequency": "weekly", "interval": 0}},
+        {**EVENT, "recurrence": {"frequency": "weekly", "byMonthDay": 1}},
+        {**EVENT, "recurrence": {"frequency": "daily", "days": ["thursday"]}},
+        {**EVENT, "recurrence": {"frequency": "weekly", "days": ["monday"]}},
+        {**EVENT, "recurrence": {**WEEKLY, "days": ["thursday", "thursday"]}},
+        {**EVENT, "recurrence": {**WEEKLY, "count": 3}},
+        {**EVENT, "recurrence": {"frequency": "daily", "until": "2026-10-21"}},
     ],
 )
 def test_event_bounds_and_no_invitees(

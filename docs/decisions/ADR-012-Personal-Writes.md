@@ -19,7 +19,8 @@ executar. Grants em memória, instruções do modelo e permissões de skill não
 somente a retomada da ação durável fornece esse identificador.
 
 O evento tem título limitado e horários com offset, intervalo positivo de até
-24 horas, sem convidados, recorrência, corpo ou anexos. O draft tem um destinatário
+24 horas, sem convidados, corpo ou anexos (recorrência entrou na atualização de
+2026-12-10 abaixo). O draft tem um destinatário
 ASCII simples, assunto limitado e até 8.000 caracteres de texto simples. Não há
 ferramenta para enviar, alterar ou excluir itens (exceto excluir compromisso,
 na atualização de 2026-12-08 abaixo). O adaptador não aceita URLs,
@@ -94,6 +95,19 @@ relê o evento e exige título e instantes iguais aos aprovados, nenhum convidad
 depois do pedido deixa a ação `unknown`. O provedor `outlook_mcp` usa
 `outlook_delete_event`, já coberto pela categoria `calendar_write`; o sandbox
 registra o efeito simulado; o Graph próprio (`microsoft`) recusa a operação.
+
+## Atualização — 2026-12-10: compromisso recorrente
+
+A pedido do usuário, `calendar_create` aceita `recurrence` opcional: frequência
+diária, semanal, mensal ou anual, intervalo de 1 a 99, dias da semana (só semanal,
+incluindo o dia do início) e fim por data (`until`) ou por número de vezes
+(`count`, até 999); sem nenhum dos dois a série não tem fim, e a prévia diz isso.
+A regra faz parte dos argumentos revisados e do fingerprint. O dia do mês e o mês
+das séries mensal e anual saem do início, no fuso configurado. O `outlook_mcp`
+envia o objeto `recurrence` do Graph ao `outlook_create_event` com o mesmo fuso,
+e a conferência de idempotência exige `seriesMaster` (ou `singleInstance` sem
+regra). O sandbox registra a regra; o Graph próprio (`microsoft`) recusa série.
+Editar ou excluir série e ocorrência continua fora (`event_protected`).
 
 ## Provedor Outlook MCP
 

@@ -57,7 +57,9 @@ conta. Refazer login não reativa ações `unknown` ou `executing`.
    ações pelo `run_id`, autenticado com o bearer do proprietário.
 2. Confira `tool`, `tool_description`, argumentos completos, sessão, prazo e
    fingerprint. O evento inclui título, início e fim com offset; não aceita
-   convidados e dura até 24 horas. O draft mostra destinatário único, assunto e
+   convidados e dura até 24 horas. Se repetir, `recurrence` traz `frequency`
+   (`daily`, `weekly`, `monthly`, `yearly`), `interval`, `days` (semanal) e o fim
+   (`until` ou `count`); sem fim, a série continua indefinidamente. O draft mostra destinatário único, assunto e
    texto completo (até 8.000 caracteres), sem anexos, CC/BCC ou envio.
 3. Use `/decision` com `approve:true` ou `false`. Não é permitido acrescentar novos
    argumentos. Para alterar conteúdo, negue e crie outra proposta.
@@ -84,6 +86,10 @@ marcador divergente/duplicado ou draft que já foi enviado bloqueia recriação.
 Isso não oferece garantia distribuída de exatamente uma vez: antes de restaurar
 backup ou usar cópias de bancos, confira o destino e possíveis atrasos de busca
 do fornecedor. A API não oferece reset/retry de ações ambíguas.
+
+Uma série recorrente é criada de uma vez, com a primeira ocorrência no início
+revisado; só o Outlook MCP e o sandbox criam séries (o Graph próprio responde
+`permissions`). Para encerrar ou apagar uma série, use o Outlook.
 
 Não existe envio de e-mail nem exclusão de e-mail ou rascunho. Compromissos não
 têm convidados e não geram convites; rascunhos permanecem sem envio. Envio manual
