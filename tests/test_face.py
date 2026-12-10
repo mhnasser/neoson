@@ -31,6 +31,7 @@ from neoson_robot.face import (
     FullscreenGuard,
     Gestures,
     Stroke,
+    TouchEvent,
     behave,
     blink_factor,
     eye_outline,
@@ -625,7 +626,7 @@ def test_touch_changes_reads_the_touch_button_and_position() -> None:
         + input_event(1, 0x110, 1)  # outro botão
         + input_event(1, 0x14A, 2)  # repetição
     )
-    expected = [True, (0, 400), (1, 240), False]
+    expected = [True, (0, 400), (1, 240), None, False]  # None = fim do quadro (SYN)
     assert touch_changes(data) == expected
     assert touch_changes(data[:-5]) == expected  # evento cortado no fim
 
@@ -660,7 +661,9 @@ def test_read_touches_streams_presses_and_positions_until_the_end(
         + input_event(3, 0x01, 240)
         + input_event(0, 0, 0)
         + input_event(3, 0x00, 600)
+        + input_event(0, 0, 0)
         + input_event(1, 0x14A, 0)
+        + input_event(0, 0, 0)
     )
     seen: list[tuple[float, object]] = []
     read_touches(device, lambda t, event: seen.append((t, event)), clock=lambda: 7.0)
@@ -731,3 +734,33 @@ def test_camera_view_kills_stubborn_process_and_handles_missing_camera() -> None
     camera.open()
     ended.code = 1  # o rpicam-hello saiu sozinho (ex.: câmera desconectada)
     assert not camera.running()
+
+
+def test_hold_after_a_touch_elsewhere_is_not_a_jump(tmp_path: Path) -> None:
+    # No toque novo, a tela manda o x antes do y: juntar o x novo com o y do toque
+    # anterior parecia um salto do dedo e cancelava o segurar.
+    device = tmp_path / "event7"
+    device.write_bytes(
+        input_event(1, 0x14A, 1)
+        + input_event(3, 0x00, 100)
+        + input_event(3, 0x01, 100)
+        + input_event(0, 0, 0)
+        + input_event(1, 0x14A, 0)
+        + input_event(0, 0, 0)
+        + input_event(1, 0x14A, 1)  # segura parado em outro lugar
+        + input_event(3, 0x00, 500)
+        + input_event(3, 0x01, 300)
+        + input_event(0, 0, 0)
+    )
+    seen: list[TouchEvent] = []
+    read_touches(device, lambda _t, event: seen.append(event))
+    assert seen == [True, (0.125, 0.125), False, True, (0.625, 0.375)]
+    gestures = Gestures()
+    for event in seen:
+        if event is True:
+            gestures.press(1.0)
+        elif event is False:
+            gestures.release(1.1)
+        else:
+            gestures.move(1.0, *event)
+    assert gestures.held(1.0 + HOLD_TO_CLOSE)

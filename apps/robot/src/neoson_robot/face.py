@@ -51,6 +51,7 @@ CAMERA_COMMAND = ("rpicam-hello", "-t", "0", "--fullscreen", "--info-text", "")
 ROOT = Path("/")
 _EV_KEY, _BTN_TOUCH = 0x01, 0x14A  # linux/input-event-codes.h
 _EV_ABS, _ABS_X, _ABS_Y = 0x03, 0x00, 0x01
+_EV_SYN, _SYN_REPORT = 0x00, 0x00
 _INPUT_EVENT = struct.Struct("llHHi")  # struct input_event (timeval, type, code, value)
 _ABSINFO = struct.Struct("6i")  # struct input_absinfo (value, min, max, ...)
 # Instantes (s) em que o rosto confere se está mesmo em tela cheia.
@@ -866,16 +867,18 @@ def choice_at(x: float, y: float, width: float, height: float) -> bool | None:
     return None
 
 
-def touch_changes(data: bytes) -> list[bool | tuple[int, int]]:
-    """Eventos crus do evdev: pressão (True), soltura (False) e (eixo, valor) da
-    posição em ABS_X/ABS_Y."""
+def touch_changes(data: bytes) -> list[bool | tuple[int, int] | None]:
+    """Eventos crus do evdev: pressão (True), soltura (False), (eixo, valor) da
+    posição em ABS_X/ABS_Y e fim do quadro (None, SYN_REPORT)."""
     usable = len(data) - len(data) % _INPUT_EVENT.size
-    changes: list[bool | tuple[int, int]] = []
+    changes: list[bool | tuple[int, int] | None] = []
     for _sec, _usec, kind, code, value in _INPUT_EVENT.iter_unpack(data[:usable]):
         if kind == _EV_KEY and code == _BTN_TOUCH and value in (0, 1):
             changes.append(value == 1)
         elif kind == _EV_ABS and code in (_ABS_X, _ABS_Y):
             changes.append((code, value))
+        elif kind == _EV_SYN and code == _SYN_REPORT:
+            changes.append(None)
     return changes
 
 
@@ -937,6 +940,7 @@ def read_touches(
         return
     span = axis_span(fd)
     position: dict[int, int] = {}
+    moved = False
     pending = b""
     try:
         while True:
@@ -951,11 +955,15 @@ def read_touches(
             for change in touch_changes(pending[:usable]):
                 if isinstance(change, bool):
                     sink(clock(), change)
-                    continue
-                position[change[0]] = change[1]
-                if len(position) == 2:
+                elif change is not None:
+                    position[change[0]] = change[1]
+                    moved = True
+                elif moved and len(position) == 2:
+                    # Só no fim do quadro: o toque novo manda o x antes do y, e o x
+                    # novo com o y do toque anterior parecia um salto do dedo.
                     x, y = position[_ABS_X] / span, position[_ABS_Y] / span
                     sink(clock(), (x, y))
+                    moved = False
             pending = pending[usable:]
     finally:
         os.close(fd)
