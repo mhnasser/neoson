@@ -128,10 +128,11 @@ def test_eyelid_hides_below_eye_until_it_smiles() -> None:
     )  # cobre o olho inteiro na largura
 
 
-def test_rest_alternates_awake_and_asleep_for_half_an_hour_each() -> None:
-    assert PROGRAM == (("neutro", 1800.0), ("dormindo", 1800.0))
+def test_rest_is_half_an_hour_awake_and_an_hour_asleep() -> None:
+    assert PROGRAM == (("neutro", 1800.0), ("dormindo", 3600.0))
     assert program_face(3.0)[0] == "neutro"
     assert program_face(1800.0 + 60)[0] == "dormindo"
+    assert program_face(1800.0 + 3540)[0] == "dormindo"
     assert program_face(1800.0 + 60)[1].left.h < 30  # olhos fechados
     assert program_face(CYCLE + 3.0)[0] == "neutro"
     # Acordado, repete o olhar e as piscadas a cada 8 s; nunca sorri nem se assusta.
@@ -296,9 +297,11 @@ def test_mouth_talks_while_speaking_and_keeps_talking_with_an_emoji() -> None:
     animator = Animator()
     animator.follow("speaking", 120.0)
     animator.frame(1.0)
-    heights = [height(animator.frame(2.0 + i / 30).mouth) for i in range(60)]
+    faces = [animator.frame(2.0 + i / 30) for i in range(60)]
+    assert all(face.mouth.width == 0 for face in faces)  # sem o "o" em traço
+    heights = [face.pill.h for face in faces]  # pílula cheia, como os olhos
     assert min(heights) < 0.4 * max(heights)  # abre e fecha
-    assert max(heights) == pytest.approx(height(EXPRESSIONS["falando"].mouth), rel=0.1)
+    assert max(heights) == pytest.approx(EXPRESSIONS["falando"].pill.h, rel=0.1)
     animator.express("feliz")
     animator.frame(5.0)
     mouths = [animator.frame(6.0 + i / 30).mouth for i in range(30)]
@@ -364,10 +367,10 @@ def test_animator_rejects_phases_shorter_than_the_transition() -> None:
 def test_scene_scales_and_centers_on_any_screen() -> None:
     calm = EXPRESSIONS["neutro"]
     items = scene(calm, 800, 480)
-    # Olhos e três pontinhos, cada um com camadas e as duas pálpebras.
+    # Olhos, três pontinhos e a boca de falar, cada um com camadas e as duas pálpebras.
     per_part = len(LAYERS) + 2
-    assert len(items) == 5 * per_part
-    hidden = items[2 * per_part :]  # pontinhos recolhidos: sem área nenhuma
+    assert len(items) == 6 * per_part
+    hidden = items[2 * per_part :]  # pontinhos e boca de falar recolhidos: sem área
     assert all(len({round(v, 6) for v in points[::2]}) == 1 for points in hidden)
     assert bounds(items[2]) == pytest.approx(bounds(eye_outline(calm.left)))
 

@@ -14,8 +14,9 @@ para o outro) não entra no loop: aparece quando alguém esfrega a tela.
 
 A boca é um traço de espessura igual e pontas redondas, com o mesmo brilho dos olhos: reta
 em repouso acordado (sempre visível, inclusive ao piscar e olhar para os lados), zigue-zague
-pulsando ao escutar, "o" que abre e fecha ao falar, "o" parado no susto, sorriso nas
-expressões felizes, arco para baixo em triste e bravo, linha ondulada em confuso. Processando,
+pulsando ao escutar, "o" parado no susto, sorriso nas expressões felizes, arco para baixo
+em triste e bravo, linha ondulada em confuso. Ao falar, a boca é uma pílula cheia, no estilo
+dos olhos, que abre e fecha; com um emoji durante a fala, a boca da emoção é que fala. Processando,
 no lugar da boca ficam os três pontinhos. Dormindo, não há boca: três "z" sobem em diagonal
 ao lado do olho direito, um depois do outro, crescendo e sumindo.
 

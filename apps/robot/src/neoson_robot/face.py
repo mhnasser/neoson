@@ -1,10 +1,11 @@
 """Rosto do robô na tela de 7": olhos animados e boca em traço, em tela cheia.
 
 Em repouso, o rosto fica 30 min acordado (olhando para os lados e piscando, com a boca
-em reta) e 30 min dormindo (sem boca, com "z" subindo), com transições suaves; depois
+em reta) e 1 h dormindo (sem boca, com "z" subindo), com transições suaves; depois
 de uma conversa recomeça acordado. Durante
 a conversa o rosto segue o estado do robô (escutando, pensando com três pontinhos,
-falando com a boca abrindo e fechando, triste no erro, sonolento sem servidor) e um
+falando com uma boca cheia em pílula abrindo e fechando, triste no erro, sonolento
+sem servidor) e um
 emoji da resposta muda a expressão por alguns segundos, com boca. Esfregar a tela
 é carinho: os olhos viram arcos felizes e balançam enquanto o dedo se move. Três
 toques rápidos (dedo parado) mostram a câmera em tela cheia e dois voltam ao rosto;
@@ -188,6 +189,7 @@ NO_DOTS = tuple(Eye(DESIGN_W / 2 + dx, MOUTH_Y, 0, 0, 0) for dx in (-52, 0, 52))
 ZZZ_FROM, ZZZ_TO = (630.0, 230.0), (750.0, 45.0)  # cada "z" sobe nessa diagonal
 ZZZ_PERIOD = 3.0  # s que um "z" leva para subir e sumir; nasce um a cada terço
 NO_ZS = (zed(*ZZZ_FROM, 0.0, 0.0),) * 3
+NO_PILL = Eye(DESIGN_W / 2, MOUTH_Y, 0, 0, 0)
 
 
 @dataclass(frozen=True)
@@ -197,24 +199,26 @@ class Face:
     mouth: Stroke = NO_MOUTH
     dots: tuple[Eye, ...] = NO_DOTS  # três pontinhos de "pensando"
     zs: tuple[Stroke, ...] = NO_ZS  # "zzz" de dormindo
+    pill: Eye = NO_PILL  # boca cheia de falar
 
     def each(self, change: Callable[[Eye], Eye]) -> "Face":
         """Muda só os olhos."""
         return replace(self, left=change(self.left), right=change(self.right))
 
     def shifted(self, dx: float = 0.0, dy: float = 0.0) -> "Face":
-        """Move o rosto inteiro (olhos, boca, pontinhos e "z")."""
+        """Move o rosto inteiro (olhos, bocas, pontinhos e "z")."""
         return Face(
             self.left.moved(dx, dy),
             self.right.moved(dx, dy),
             self.mouth.moved(dx, dy),
             tuple(dot.moved(dx, dy) for dot in self.dots),
             tuple(z.moved(dx, dy) for z in self.zs),
+            self.pill.moved(dx, dy),
         )
 
     def parts(self) -> tuple[Eye, ...]:
-        """Formas cheias: olhos e pontinhos."""
-        return (self.left, self.right, *self.dots)
+        """Formas cheias: olhos, pontinhos e a boca de falar."""
+        return (self.left, self.right, *self.dots, self.pill)
 
     def strokes(self) -> tuple[Stroke, ...]:
         """Traços: boca e os três "z"."""
@@ -238,7 +242,8 @@ def _pair(
     )
 
 
-TALK = oval(DESIGN_W / 2, MOUTH_Y, 46, 26)
+# Pílula cheia, no estilo dos olhos: o dono não gostou do "o" em traço ao falar.
+TALK = Eye(DESIGN_W / 2, MOUTH_Y, 100, 56, 28)
 _HMM = (Eye(250, 220, 140, 140, 56, lid=0.35), Eye(550, 212, 150, 168, 60))
 
 EXPRESSIONS: dict[str, Face] = {
@@ -285,8 +290,8 @@ EXPRESSIONS: dict[str, Face] = {
         _pair(150, 246, 160, 150, 56, lid=0.32, tilt=-0.5),
         mouth=_arc(100, -16, MOUTH_Y + 8),
     ),
-    # Boca em "o", que abre e fecha no ritmo da fala (`talking`).
-    "falando": replace(_pair(150, 240, 150, 176, 60), mouth=TALK),
+    # Boca em pílula, que abre e fecha no ritmo da fala (`talking`).
+    "falando": replace(_pair(150, 240, 150, 176, 60), pill=TALK),
     "triste": replace(
         _pair(150, 258, 150, 150, 58, lid=0.32, tilt=0.4),
         mouth=_arc(110, -30, MOUTH_Y + 12),
@@ -294,10 +299,10 @@ EXPRESSIONS: dict[str, Face] = {
     "sonolento": replace(_pair(150, 256, 150, 170, 60, lid=0.55), mouth=_line(400, 70)),
     "dormindo": _pair(150, 262, 150, 14, 7),  # olhos fechados: dois traços
 }
-# Repouso: 30 min acordado (olhando para os lados e piscando) e 30 min dormindo.
+# Repouso: 30 min acordado (olhando para os lados e piscando) e 1 h dormindo.
 PROGRAM: tuple[tuple[str, float], ...] = (
     ("neutro", 1800.0),
-    ("dormindo", 1800.0),
+    ("dormindo", 3600.0),
 )
 NEUTRAL_LOOP = 8.0  # s: o olhar e as piscadas do neutro se repetem
 # Expressão de cada estado do robô; estado fora daqui (repouso) é o loop.
@@ -392,6 +397,7 @@ def mix_face(a: Face, b: Face, t: float) -> Face:
         mix_stroke(a.mouth, b.mouth, t),
         tuple(mix_eye(x, y, t) for x, y in zip(a.dots, b.dots, strict=True)),
         tuple(mix_stroke(x, y, t) for x, y in zip(a.zs, b.zs, strict=True)),
+        mix_eye(a.pill, b.pill, t),
     )
 
 
@@ -417,16 +423,17 @@ def track(u: float, keys: Sequence[tuple[float, float]]) -> float:
 def talking(face: Face, u: float) -> Face:
     """A boca abre e fecha umas 4 vezes por segundo, com força variando, como sílabas.
 
-    Sem boca na expressão, fala com o "o" do "falando".
+    Fala com a boca em traço da expressão (emoji durante a fala) ou, sem ela, com a
+    pílula do "falando".
     """
     opening = abs(math.sin(math.pi * 4.2 * u)) * (
         0.6 + 0.4 * math.sin(2 * math.pi * 0.8 * u)
     )
-    mouth = face.mouth if face.mouth.width > 0 else TALK
     # Aberta, a boca fica um pouco mais estreita; fechada, vira um traço largo.
-    return replace(
-        face, mouth=mouth.scaled(1.08 - 0.16 * opening, 0.25 + 0.75 * opening)
-    )
+    sx, sy = 1.08 - 0.16 * opening, 0.25 + 0.75 * opening
+    if face.mouth.width > 0:
+        return replace(face, mouth=face.mouth.scaled(sx, sy))
+    return replace(face, pill=TALK.scaled(sx, sy))
 
 
 def snore(u: float, index: int) -> Stroke:
@@ -1300,7 +1307,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--expression",
         choices=sorted(EXPRESSIONS),
-        help="repete só essa expressão (padrão: 30 min acordado e 30 min dormindo)",
+        help="repete só essa expressão (padrão: 30 min acordado e 1 h dormindo)",
     )
     parser.add_argument("--fps", type=_fps, default=DEFAULT_FPS)
     parser.add_argument(
