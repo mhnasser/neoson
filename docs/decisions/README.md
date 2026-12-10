@@ -31,3 +31,4 @@ Exemplo: `ADR-001-monolito-modular.md`.
 | [ADR-021](ADR-021-Multimodal-Ingestion.md) | Ingestão de PDFs e imagens com extração local primeiro | accepted |
 | [ADR-022](ADR-022-Pi-Core-Compute-Node.md) | Pi como núcleo e notebook de processamento | accepted |
 | [ADR-023](ADR-023-Companion.md) | Companheiro proativo: relógio, tarefas, notificações e níveis de acesso | accepted |
+| [ADR-024](ADR-024-Reconhecimento-de-Pessoas.md) | Reconhecimento do dono, da família e privilégios | accepted |

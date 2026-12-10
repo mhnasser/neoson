@@ -75,6 +75,9 @@ A composição monta dois engines:
 | **Dono** | Token do HTTP/painel; número do dono no WhatsApp; voz verificada no robô (regras na ADR-024, a escrever) | Todas as ferramentas, a memória, o perfil e o próprio histórico |
 | **Convidado** | Voz não reconhecida | Conversa e ferramentas sem dados pessoais. Sem memória, perfil ou fatos do dono, em sessão separada e sem principal |
 
+Atualizado pela [ADR-024](ADR-024-Reconhecimento-de-Pessoas.md): um terceiro nível, família, para
+pessoas da casa cadastradas.
+
 Reconhecimento dá **acesso**, nunca aprovação: escrita externa continua pedindo a decisão concreta
 da ADR-003 e da ADR-012.
 
