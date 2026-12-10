@@ -94,7 +94,7 @@ class Eye:
 
 Point = tuple[float, float]
 MOUTH_Y = 390.0
-MOUTH_POINTS = 64  # pontos de toda boca: ida e volta do traço, ou a volta do "o"
+MOUTH_POINTS = 64  # pontos de toda boca em traço: ida e volta pelo mesmo caminho
 MOUTH_WIDTH = 14.0  # espessura do traço da boca, sem o brilho
 
 
@@ -130,19 +130,12 @@ def curve(
 ) -> Stroke:
     """Traço aberto: x vai de uma ponta à outra e y = cy + shape(s), com s de 0 a 1.
 
-    O caminho vai e volta pelos mesmos pontos, num laço do tamanho do "o" (`oval`):
-    achatado, o "o" vira esta reta, e qualquer boca se transforma em outra sem salto.
+    O caminho vai e volta pelos mesmos pontos, então qualquer boca se transforma em
+    outra sem salto.
     """
     half = MOUTH_POINTS // 2
     there = [(cx - w / 2 + w * i / half, cy + shape(i / half)) for i in range(half + 1)]
     return Stroke(tuple(there + there[-2:0:-1]), width)
-
-
-def oval(cx: float, cy: float, rx: float, ry: float) -> Stroke:
-    """O "o" vazado: começa na ponta esquerda e passa por cima, como `curve`."""
-    angles = (math.pi + 2 * math.pi * k / MOUTH_POINTS for k in range(MOUTH_POINTS))
-    points = tuple((cx + rx * math.cos(a), cy + ry * math.sin(a)) for a in angles)
-    return Stroke(points, MOUTH_WIDTH)
 
 
 def _line(cx: float, w: float, cy: float = MOUTH_Y) -> Stroke:
@@ -242,7 +235,8 @@ def _pair(
     )
 
 
-# Pílula cheia, no estilo dos olhos: o dono não gostou do "o" em traço ao falar.
+# Bocas cheias, no estilo dos olhos, ao falar e no susto: o dono não gostou do "o" em
+# traço.
 TALK = Eye(DESIGN_W / 2, MOUTH_Y, 100, 56, 28)
 _HMM = (Eye(250, 220, 140, 140, 56, lid=0.35), Eye(550, 212, 150, 168, 60))
 
@@ -250,7 +244,7 @@ EXPRESSIONS: dict[str, Face] = {
     "neutro": replace(_pair(150, 240, 150, 180, 60), mouth=_line(400, 110)),
     "feliz": replace(_pair(155, 252, 176, 176, 88, smile=1.0), mouth=_arc(130, 34)),
     "surpreso": replace(
-        _pair(160, 232, 196, 196, 98), mouth=oval(400, MOUTH_Y + 2, 26, 28)
+        _pair(160, 232, 196, 196, 98), pill=Eye(DESIGN_W / 2, MOUTH_Y + 2, 46, 52, 23)
     ),
     "carinho": replace(_pair(150, 256, 170, 170, 85, smile=1.0), mouth=_arc(110, 28)),
     # Estados do robô (e alguns emojis da resposta).
@@ -423,8 +417,8 @@ def track(u: float, keys: Sequence[tuple[float, float]]) -> float:
 def talking(face: Face, u: float) -> Face:
     """A boca abre e fecha umas 4 vezes por segundo, com força variando, como sílabas.
 
-    Fala com a boca em traço da expressão (emoji durante a fala) ou, sem ela, com a
-    pílula do "falando".
+    Fala com a boca da expressão (emoji durante a fala), em traço ou cheia; sem boca,
+    com a pílula do "falando".
     """
     opening = abs(math.sin(math.pi * 4.2 * u)) * (
         0.6 + 0.4 * math.sin(2 * math.pi * 0.8 * u)
@@ -433,7 +427,8 @@ def talking(face: Face, u: float) -> Face:
     sx, sy = 1.08 - 0.16 * opening, 0.25 + 0.75 * opening
     if face.mouth.width > 0:
         return replace(face, mouth=face.mouth.scaled(sx, sy))
-    return replace(face, pill=TALK.scaled(sx, sy))
+    pill = face.pill if face.pill.w > 0 else TALK
+    return replace(face, pill=pill.scaled(sx, sy))
 
 
 def snore(u: float, index: int) -> Stroke:

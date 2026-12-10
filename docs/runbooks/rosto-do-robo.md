@@ -14,9 +14,9 @@ para o outro) não entra no loop: aparece quando alguém esfrega a tela.
 
 A boca é um traço de espessura igual e pontas redondas, com o mesmo brilho dos olhos: reta
 em repouso acordado (sempre visível, inclusive ao piscar e olhar para os lados), zigue-zague
-pulsando ao escutar, "o" parado no susto, sorriso nas expressões felizes, arco para baixo
-em triste e bravo, linha ondulada em confuso. Ao falar, a boca é uma pílula cheia, no estilo
-dos olhos, que abre e fecha; com um emoji durante a fala, a boca da emoção é que fala. Processando,
+pulsando ao escutar, sorriso nas expressões felizes, arco para baixo em triste e bravo,
+linha ondulada em confuso. No susto e ao falar, a boca é cheia, no estilo dos olhos (ao falar,
+uma pílula que abre e fecha); com um emoji durante a fala, a boca da emoção é que fala. Processando,
 no lugar da boca ficam os três pontinhos. Dormindo, não há boca: três "z" sobem em diagonal
 ao lado do olho direito, um depois do outro, crescendo e sumindo.
 
@@ -162,10 +162,11 @@ scp neoson-pi.local:/tmp/rosto.png .
 As expressões ficam em `EXPRESSIONS` (posição, tamanho e arredondamento de cada olho, e
 `smile` de 0 a 1 para o arco) e a ordem e a duração em `PROGRAM`. Os três pontinhos do
 "pensando" são partes do mesmo tipo dos olhos (`dots` do `Face`): recolhidos (largura e altura
-0) não aparecem. A boca e os "z" são traços (`Stroke`: pontos e espessura; `mouth` e `zs` do
-`Face`), desenhados com `create_line` uma vez por camada; espessura 0 = recolhido. Toda boca
-tem `MOUTH_POINTS` pontos: `curve` faz um traço aberto (ida e volta pelos mesmos pontos) e
-`oval` o "o", que achatado vira reta; por isso qualquer boca se transforma em outra sem salto.
+0) não aparecem; a boca cheia do susto e da fala (`pill`) também. As outras bocas e os "z" são
+traços (`Stroke`: pontos e espessura; `mouth` e `zs` do `Face`), desenhados com `create_line`
+uma vez por camada; espessura 0 = recolhido. Toda boca em traço tem `MOUTH_POINTS` pontos e
+`curve` faz um traço aberto (ida e volta pelos mesmos pontos); por isso qualquer boca se
+transforma em outra sem salto. Não usar "o" vazado em traço: o dono não gostou.
 `talking` abre e fecha a boca enquanto o robô fala e `snore` anima os "z". A espessura das camadas
 de cada olho fica em `LAYERS`; as cores saem de uma cor base por `palette` (brilho externo a
 30% da cor, borda na cor e miolo 10% mais perto do branco). Uma expressão nova precisa de uma

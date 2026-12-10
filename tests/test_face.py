@@ -323,12 +323,19 @@ def test_mouths_are_strokes_in_the_new_shapes() -> None:
     assert calm.box()[2] - calm.box()[0] > 80
     assert all(smiles(mouths[name]) for name in ("feliz", "carinho", "rindo"))
     assert frowns(mouths["triste"]) and frowns(mouths["bravo"])
-    ring = mouths["surpreso"]  # "o" vazado: a ida passa por cima, a volta por baixo
-    assert height(ring) == pytest.approx(ring.box()[2] - ring.box()[0], rel=0.15)
-    assert height(ring) > 2 * ring.width
+    assert mouths["surpreso"].width == 0  # susto: boca cheia, não traço
     assert height(mouths["escutando"]) > 40  # zigue-zague
     assert mouths["carregando"].width == 0  # processando: só os pontinhos
     assert mouths["dormindo"].width == 0
+
+
+def test_no_mouth_is_a_hollow_o() -> None:
+    # Preferência do dono: "o" em traço é desagradável; falar e susto usam boca cheia.
+    for name, face in EXPRESSIONS.items():
+        points = face.mouth.points  # traço aberto: a volta repete a ida
+        assert all(points[i] == points[-i] for i in range(1, MOUTH_POINTS // 2)), name
+    assert EXPRESSIONS["surpreso"].pill.w > 0
+    assert EXPRESSIONS["falando"].pill.w > 0
 
 
 def test_awake_rest_always_shows_the_mouth_and_sleep_shows_zzz() -> None:
