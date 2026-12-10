@@ -79,6 +79,7 @@ from neoson_core.tools.weather import WeatherForecast
 if TYPE_CHECKING:
     from neoson_core.tools.outlook_mcp import OutlookMCP
 from neoson_core.tools.web_fetch import WebFetch, WebFetcher
+from neoson_gateway.camera import CameraLook
 from neoson_gateway.persona import system_prompt
 from neoson_gateway.queries import QueryConfig
 from neoson_gateway.routing_runtime import (
@@ -104,7 +105,7 @@ TOOL_NAMES = (
     ProfileForget.name,
 )
 # Registradas só quando ligadas; skills podem declará-las mesmo assim.
-OPTIONAL_TOOL_NAMES = (WebFetch.name, WeatherForecast.name)
+OPTIONAL_TOOL_NAMES = (WebFetch.name, WeatherForecast.name, CameraLook.name)
 SKILL_TOOL_NAMES = TOOL_NAMES + OPTIONAL_TOOL_NAMES
 
 
@@ -448,6 +449,17 @@ def build_tools(
         ProfileSave(SqliteOwnerProfile(settings.db_path)),
         ProfileForget(SqliteOwnerProfile(settings.db_path)),
     ]
+    if settings.camera_look_enabled:
+        if settings.openai_api_key is None or not (
+            settings.camera_look_model or settings.llm_model
+        ):
+            raise ConfigError("Câmera exige OPENAI_API_KEY e um modelo com visão.")
+        tools.append(
+            CameraLook(
+                settings.openai_api_key.get_secret_value(),
+                settings.camera_look_model or settings.llm_model or "",
+            )
+        )
     if settings.web_fetch_enabled:
         tools.append(
             WebFetch(

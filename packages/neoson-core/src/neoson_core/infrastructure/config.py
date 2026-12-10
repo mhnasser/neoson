@@ -63,6 +63,8 @@ class ServerSettings(BaseSettings):
     openai_api_key: SecretStr | None = Field(
         default=None, validation_alias="OPENAI_API_KEY"
     )
+    camera_look_enabled: bool = False
+    camera_look_model: str | None = None
 
     db_path: Path = Path("data/neoson.db")
     router_lab_db_path: Path = Path("data/router-lab.db")

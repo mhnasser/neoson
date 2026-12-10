@@ -113,7 +113,14 @@ TOOL_DENIED = "Ação não permitida pela política de segurança."
 # shortcut: vale só dentro da execução; conteúdo externo de turnos anteriores, ainda no
 # histórico, não bloqueia. Rever (sessão marcada como contaminada) se aparecer abuso.
 EXTERNAL_CONTENT_TOOLS = frozenset(
-    {"calendar_list", "email_list", "web_fetch", "memory_search", "weather_forecast"}
+    {
+        "calendar_list",
+        "email_list",
+        "web_fetch",
+        "memory_search",
+        "weather_forecast",
+        "camera_look",
+    }
 )
 MEMORY_WRITE_TOOLS = frozenset(
     {"memory_save", "memory_forget", "profile_save", "profile_forget"}

@@ -100,6 +100,16 @@ def runtime_parts(settings: ServerSettings) -> dict[str, object]:
         ),
         **(
             {
+                "camera_look": {
+                    "version": "camera-look-v1",
+                    "model": settings.camera_look_model or settings.llm_model,
+                }
+            }
+            if settings.camera_look_enabled
+            else {}
+        ),
+        **(
+            {
                 "delegation": {
                     "attempts": settings.max_subagents,
                     "timeout": settings.delegation_timeout_seconds,
