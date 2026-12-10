@@ -4,13 +4,24 @@ Assistente pessoal de IA com interface física, motor Python próprio, memória,
 contínua. A especificação técnica e os diagramas estão em [`docs/architecture/`](docs/architecture/);
 as decisões de arquitetura, em [`docs/decisions/`](docs/decisions/).
 
-> **Estado:** fundação pronta (workspace, configuração, CI) e primeira versão do motor. O cliente
-> `neoson-robot` envia mensagens ao gateway em `POST /api/v1/messages`, e o Agent Loop responde
-> pelo modelo configurado (OpenAI), com roteador por regras, limites de passos, tempo e tokens, e
-> ferramentas autorizadas por uma Policy Engine, com integrações opcionais de leitura. A API
-> exige token, a conversa fica gravada em SQLite (sobrevive a reinícios) e o worker consome os
-> eventos da outbox com lease, retry e idempotência. Há busca no histórico, memória curada com
-> fonte, painéis no Obsidian e skills aprovadas com versões e avaliação por fixtures.
+> **Estado:** em uso diário numa Raspberry Pi 5, com um notebook como nó de processamento
+> ([ADR-022](docs/decisions/ADR-022-Pi-Core-Compute-Node.md)). Hoje o NeoSon:
+>
+> - conversa por voz no robô: wake word "Ei NeoSon", transcrição pela OpenAI ou por Whisper no
+>   notebook e fala local com Piper em streaming. Tem rosto animado na tela de 7", aprovação de
+>   ações pelo toque, status no display do peito e descrição da câmera quando pedida;
+> - conversa pelo WhatsApp, por texto e áudio, através de uma ponte local;
+> - lê a agenda e o e-mail do Outlook e cria ou exclui compromissos e rascunhos, sempre com
+>   aprovação concreta de cada ação ([ADR-003](docs/decisions/ADR-003-Seguranca-Tools.md));
+> - lembra conversas e fatos com a fonte, mantém o perfil do dono e um grafo de conhecimento e lê
+>   textos, PDFs e imagens;
+> - usa skills versionadas e avaliadas por fixtures, e propõe melhorias sem ativá-las sozinho;
+> - registra custo, uso e o trace de cada execução, com painéis no Obsidian.
+>
+> Por baixo há um Agent Loop próprio, com limites de passos, tempo e tokens, Policy Engine,
+> outbox com worker, SQLite com migrações e CI com Ruff, mypy estrito, Import Linter e pytest.
+> Próximos passos: reconhecer a voz do dono, tarefas e lembretes persistentes, iniciativa própria
+> e memória em camadas ([ADR-023](docs/decisions/ADR-023-Companion.md)).
 
 ## Requisitos
 
@@ -365,6 +376,8 @@ packages/neoson-core/        motor do NeoSon
 apps/gateway/                gateway HTTP (FastAPI)
 apps/robot/                  cliente da Raspberry Pi (só contratos e HTTP)
 apps/worker/                 worker da outbox
+integrations/whatsapp/       ponte local do WhatsApp (Node, Baileys)
+datasets/                    datasets sintéticos do Router Lab e da recuperação com grafo
 skill_library/               skills versionadas (SKILL.md + metadata.yaml)
 tests/                       testes automatizados
 docs/                        arquitetura, diagramas, decisões e inventário de hardware
