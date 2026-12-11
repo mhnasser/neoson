@@ -44,7 +44,7 @@ from neoson_core.infrastructure.db import connect
 from neoson_core.memory.session_store import SqliteConversationStore
 from neoson_core.providers.fake import ScriptedProvider, call_tool, reply
 from neoson_core.routing.rules import RulesRouter
-from neoson_core.tools.conversation import EndConversation
+from neoson_core.tools.conversation import EndConversation, ScreenView
 from neoson_core.tools.registry import Tool, ToolOutput, ToolRegistry
 from neoson_gateway.app import create_app
 from neoson_gateway.composition import NOTE_LIMITS, build_voice, build_voice_notes
@@ -153,6 +153,22 @@ def test_farewell_tool_reaches_voice_result_even_if_synthesis_fails(
     assert value.audio_status == (
         "synthesis_failed" if tts_failed else "streamed" if stream else "ready"
     )
+
+
+def test_screen_choice_reaches_the_robot_in_the_voice_result() -> None:
+    provider = ScriptedProvider(
+        [call_tool("screen_view", {"view": "face"}), reply("Voltei.")]
+    )
+    engine = AgentLoop(
+        provider,
+        RulesRouter("balanced"),
+        Budget(3, 5),
+        tools=ToolRegistry([ScreenView()]),
+    )
+    speech = Speech()
+    with client(VoicePipeline(engine, speech, speech)) as http:
+        response = http.post("/api/v1/voice", content=WAV)
+    assert response.status_code == 200 and response.json()["screen"] == "face"
 
 
 @pytest.mark.parametrize(("provider", "calls"), [("piper", ["Oi."]), ("openai", [])])

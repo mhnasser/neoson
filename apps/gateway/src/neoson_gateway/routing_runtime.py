@@ -101,7 +101,7 @@ def runtime_parts(settings: ServerSettings) -> dict[str, object]:
         **(
             {
                 "camera_look": {
-                    "version": "camera-look-v1",
+                    "version": "camera-look-v2",  # v2: screen_view e descrição ampla
                     "model": settings.camera_look_model or settings.llm_model,
                 }
             }

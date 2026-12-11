@@ -54,7 +54,7 @@ from neoson_core.routing.lab_plan import digest
 from neoson_core.routing.policy_registry import PolicyRegistry
 from neoson_core.routing.session_router import SessionRouter
 from neoson_core.skills.registry import SqliteSkillRegistry
-from neoson_core.tools.conversation import EndConversation
+from neoson_core.tools.conversation import EndConversation, ScreenView
 from neoson_core.tools.memory_facts import MemoryForget, MemorySave
 from neoson_core.tools.memory_search import MemorySearch
 from neoson_core.tools.microsoft_oauth import MicrosoftOAuth
@@ -107,7 +107,12 @@ TOOL_NAMES = (
     ProfileForget.name,
 )
 # Registradas só quando ligadas; skills podem declará-las mesmo assim.
-OPTIONAL_TOOL_NAMES = (WebFetch.name, WeatherForecast.name, CameraLook.name)
+OPTIONAL_TOOL_NAMES = (
+    WebFetch.name,
+    WeatherForecast.name,
+    CameraLook.name,
+    ScreenView.name,
+)
 SKILL_TOOL_NAMES = TOOL_NAMES + OPTIONAL_TOOL_NAMES
 
 
@@ -463,6 +468,7 @@ def build_tools(
                 settings.camera_look_model or settings.llm_model or "",
             )
         )
+        tools.append(ScreenView())
     if settings.web_fetch_enabled:
         tools.append(
             WebFetch(

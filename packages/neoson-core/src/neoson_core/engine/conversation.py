@@ -7,6 +7,8 @@ from uuid import UUID
 from neoson_core.engine.llm import TextObserver, Usage
 
 EngineActivity = Literal["thinking", "using_tool"]
+# O que a tela do robô deve mostrar depois da resposta (só no canal de voz).
+ScreenChoice = Literal["camera", "face"]
 ActivityObserver = Callable[[EngineActivity], None]
 
 
@@ -37,6 +39,7 @@ class RunResult:
     model: str | None = None
     session_id: UUID | None = None
     end_conversation: bool = False
+    screen: ScreenChoice | None = None
 
 
 class Engine(Protocol):

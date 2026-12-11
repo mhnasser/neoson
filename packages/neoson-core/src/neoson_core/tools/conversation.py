@@ -1,8 +1,15 @@
-"""Controle da janela de voz, sem desligar o detector local da wake word."""
+"""Controle da conversa de voz e da tela do robô, sem desligar a wake word."""
+
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from neoson_core.engine.tools import END_CONVERSATION, RiskLevel, ToolContext
+from neoson_core.engine.tools import (
+    END_CONVERSATION,
+    SCREEN_VIEW,
+    RiskLevel,
+    ToolContext,
+)
 from neoson_core.tools.registry import Tool, ToolOutput
 
 
@@ -29,3 +36,29 @@ class EndConversation(Tool[EndConversationArguments]):
         return ToolOutput(
             summary="Conversa encerrada. Despeça-se brevemente, sem fazer perguntas."
         )
+
+
+class ScreenViewArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    view: Literal["camera", "face"]
+
+
+class ScreenView(Tool[ScreenViewArguments]):
+    name = SCREEN_VIEW
+    description = (
+        "Troca o que a tela do robô mostra depois desta resposta: 'camera' mostra "
+        "a imagem ao vivo da câmera, 'face' volta aos olhos animados. Use 'camera' "
+        "quando o usuário pedir para mostrar o que você está vendo ou para ver a "
+        "câmera, e 'face' quando pedir para voltar ao normal, ao rosto ou para fechar "
+        "a câmera. "
+        "Para saber o que aparece na imagem, use camera_look."
+    )
+    # Só a tela local muda; nada é gravado nem enviado.
+    risk = RiskLevel.READ
+    arguments = ScreenViewArguments
+
+    async def run(
+        self, arguments: ScreenViewArguments, context: ToolContext
+    ) -> ToolOutput:
+        shown = "a câmera" if arguments.view == "camera" else "o rosto"
+        return ToolOutput(summary=f"A tela vai mostrar {shown} depois da sua resposta.")

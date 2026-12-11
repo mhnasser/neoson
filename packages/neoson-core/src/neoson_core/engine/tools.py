@@ -12,6 +12,9 @@ from neoson_core.engine.llm import ToolSpec
 from neoson_core.engine.messages import ToolCall, ToolResult
 
 END_CONVERSATION = "end_conversation"
+SCREEN_VIEW = "screen_view"
+# Controlam o corpo do robô: só fazem sentido (e só são oferecidas) na voz.
+VOICE_ONLY_TOOLS = frozenset({END_CONVERSATION, SCREEN_VIEW})
 
 
 class RiskLevel(StrEnum):

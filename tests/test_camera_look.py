@@ -126,7 +126,8 @@ def test_camera_tool_is_opt_in(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
         )
         return {spec.name for spec in tools.specs()}
 
-    assert "camera_look" not in names()
+    # A tela da câmera vem junto: sem câmera ligada, nenhuma das duas.
+    assert {"camera_look", "screen_view"}.isdisjoint(names())
     monkeypatch.setenv("OPENAI_API_KEY", "fake")
     monkeypatch.setenv("NEOSON_CAMERA_LOOK_ENABLED", "true")
-    assert "camera_look" in names()
+    assert {"camera_look", "screen_view"} <= names()

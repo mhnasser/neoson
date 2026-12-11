@@ -63,8 +63,10 @@ class CameraLook(Tool[CameraArguments]):
     name = "camera_look"
     description = (
         "Captura uma foto atual da câmera do robô e descreve o que está visível. "
-        "Use somente quando o usuário pedir para olhar ou descrever o ambiente "
-        "pela câmera. Nunca vigie continuamente nem reconheça pessoas."
+        "Use sempre que a resposta depender de ver: quando o usuário perguntar o que "
+        "você vê, pedir para olhar algo ou perguntar sobre um objeto, cor, texto ou "
+        "quantidade à sua frente. Não invente o que não viu. Nunca vigie "
+        "continuamente nem reconheça pessoas."
     )
     risk = RiskLevel.READ
     arguments = CameraArguments

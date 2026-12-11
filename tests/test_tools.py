@@ -28,7 +28,7 @@ from neoson_core.engine.tools import ApprovalMode, fingerprint
 from neoson_core.providers.fake import ScriptedProvider, call_tool, reply
 from neoson_core.routing.rules import RulesRouter
 from neoson_core.tools.calendar_fake import CalendarEvent, FakeCalendar
-from neoson_core.tools.conversation import EndConversation
+from neoson_core.tools.conversation import EndConversation, ScreenView
 from neoson_core.tools.registry import TOOL_FAILED, Tool, ToolOutput, ToolRegistry
 
 DAY = date(2026, 10, 21)
@@ -146,6 +146,29 @@ def test_failed_end_conversation_does_not_close_listening(
     result = asyncio.run(agent.run(UserMessage("Tchau!", channel="voice")))
     assert not result.end_conversation
     assert provider.requests[-1].messages[-1].content == TOOL_FAILED
+
+
+@pytest.mark.parametrize(
+    "channel,view,screen",
+    [("voice", "camera", "camera"), ("voice", "face", "face"), ("voice", "tv", None)]
+    + [("http", "camera", None)],
+)
+def test_screen_view_reaches_the_result_only_in_voice(
+    channel: str, view: str, screen: str | None
+) -> None:
+    provider = ScriptedProvider(
+        [call_tool("screen_view", {"view": view}), reply("Pronto.")]
+    )
+    agent = AgentLoop(
+        provider,
+        RulesRouter("balanced"),
+        Budget(3, 5),
+        tools=ToolRegistry([ScreenView()]),
+    )
+    result = asyncio.run(agent.run(UserMessage("Mostra a câmera", channel=channel)))
+    assert result.screen == screen and result.status is RunStatus.COMPLETED
+    offered = "screen_view" in {s.name for s in provider.requests[0].tools}
+    assert offered is (channel == "voice")
 
 
 def test_policy_follows_the_risk_level() -> None:

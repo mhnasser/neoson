@@ -9,6 +9,8 @@ from neoson_contracts.api.v1.messages import MessageResponse
 
 class VoiceResponse(MessageResponse):
     end_conversation: bool = False
+    # O que a tela do robô mostra depois da resposta; cliente antigo ignora.
+    screen: Literal["camera", "face"] | None = None
     audio_base64: str | None = None
     audio_format: Literal["wav"] = "wav"
     sample_rate_hz: Literal[16000] = 16000

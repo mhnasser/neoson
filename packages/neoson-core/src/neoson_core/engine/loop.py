@@ -12,6 +12,7 @@ from neoson_core.engine.conversation import (
     ActivityObserver,
     RunResult,
     RunStatus,
+    ScreenChoice,
     UserMessage,
 )
 from neoson_core.engine.curated import CuratedMemory, MemoryFact
@@ -57,6 +58,8 @@ from neoson_core.engine.skill_context import (
 from neoson_core.engine.skills import SkillIntegrityError, SkillRef, SkillRegistry
 from neoson_core.engine.tools import (
     END_CONVERSATION,
+    SCREEN_VIEW,
+    VOICE_ONLY_TOOLS,
     PolicyEngine,
     RiskLevel,
     ToolCatalog,
@@ -377,7 +380,8 @@ class AgentLoop:
                         tuple(
                             spec
                             for spec in (self._tools.specs() if self._tools else ())
-                            if spec.name != END_CONVERSATION or run.channel == "voice"
+                            if spec.name not in VOICE_ONLY_TOOLS
+                            or run.channel == "voice"
                         )
                         + ((DELEGATE_SPEC,) if run.delegation is not None else ())
                     ),
@@ -474,7 +478,7 @@ class AgentLoop:
         """Valida e consulta a política de todos os pedidos antes de executar algum."""
         decisions: list[tuple[ToolCall, Verdict | None, str | None]] = []
         for call in calls:
-            if call.name == END_CONVERSATION and run.channel != "voice":
+            if call.name in VOICE_ONLY_TOOLS and run.channel != "voice":
                 decisions.append((call, None, TOOL_UNAVAILABLE))
                 continue
             if call.name in MEMORY_WRITE_TOOLS and run.external_seen:
@@ -543,11 +547,13 @@ class AgentLoop:
                     run.on_activity("thinking")
                 if result.status is ToolResultStatus.REQUIRES_APPROVAL:
                     raise _Suspend([call.name])
-                if (
-                    call.name == END_CONVERSATION
-                    and result.status is ToolResultStatus.OK
-                ):
-                    run.end_conversation = True
+                if result.status is ToolResultStatus.OK:
+                    if call.name == END_CONVERSATION:
+                        run.end_conversation = True
+                    elif call.name == SCREEN_VIEW:
+                        run.screen = (
+                            "camera" if call.arguments["view"] == "camera" else "face"
+                        )
                 text = result.summary
             replies.append(_tool_message(call, text))
         return replies
@@ -628,6 +634,7 @@ class _Run:
         self.on_text: TextObserver | None = None
         self.channel = ""
         self.end_conversation = False
+        self.screen: ScreenChoice | None = None
         self.spans: list[Span] = []
         self.error_code: str | None = None
         self.external_seen = False
@@ -672,6 +679,7 @@ class _Run:
             model=self.model,
             session_id=self.context.session_id,
             end_conversation=self.end_conversation,
+            screen=self.screen,
         )
 
     def check_limits(self) -> None:
