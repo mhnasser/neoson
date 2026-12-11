@@ -1,7 +1,8 @@
 """Exportação para o vault do Obsidian (§13, D14): notas Markdown com YAML e agregados.
 
 Escrita atômica (`.tmp` → rename) e idempotente: sem mudança nos dados, nenhum arquivo
-é reescrito. Nada de prompts, mensagens ou segredos.
+é reescrito. Das skills, só o `SKILL.md` da versão ativa; nada de mensagens, propostas
+geradas ou segredos.
 """
 
 import json
@@ -367,7 +368,7 @@ def _report_values(label: str, r: ReportMetrics) -> dict[str, object]:
     }
 
 
-def render_skill(skill: SkillMetrics) -> str:
+def render_skill(skill: SkillMetrics, instructions: str) -> str:
     return (
         frontmatter(
             {
@@ -403,7 +404,13 @@ def render_skill(skill: SkillMetrics) -> str:
         f"({skill.runs_without_cost} execução/execuções sem custo).\n\n"
         f"Última avaliação: {_evaluation(skill)}. "
         f"Custo da avaliação: {_usd(skill.evaluation_cost_usd)}.\n\n"
-        "[[Dashboard/Skills-Learning|Skills & Learning]]\n"
+        "## Instruções\n\n"
+        "Cópia do `SKILL.md` desta versão, como foi aprovado no registro. Editar "
+        "esta nota não muda a skill: altere `skill_library/` e aprove com "
+        "`neoson-skills`.\n\n"
+        # Títulos descem dois níveis para ficarem dentro de "Instruções".
+        + re.sub(r"^(#{1,4}) ", r"##\1 ", instructions.strip(), flags=re.MULTILINE)
+        + "\n\n[[Dashboard/Skills-Learning|Skills & Learning]]\n"
     )
 
 
@@ -457,9 +464,18 @@ class VaultExporter:
                 skills, proposals
             ),
         }
+        instructions = {
+            row[0]: row[1]
+            for row in connection.execute(
+                "SELECT id, json_extract(files_json, '$.\"SKILL.md\"') FROM skills"
+                " WHERE status = 'active'"
+            )
+        }
         files.update(
             {
-                self._vault / ACTIVE_SKILLS_DIR / f"{s.id}.md": render_skill(s)
+                self._vault / ACTIVE_SKILLS_DIR / f"{s.id}.md": render_skill(
+                    s, instructions[s.id]
+                )
                 for s in skills
                 if s.status == "active"
             }

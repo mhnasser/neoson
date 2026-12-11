@@ -39,6 +39,7 @@ def approve(db: Path, version: str = "1.1.0") -> None:
     package = load_skill(LIBRARY / "planejar_dia")
     contents = dict(package.contents)
     contents["metadata.yaml"] = contents["metadata.yaml"].replace("1.1.0", version)
+    contents["SKILL.md"] += f"- Revisão {version}.\n"
     SqliteSkillRegistry(db).approve(package_from_texts(package.path, contents))
 
 
@@ -175,7 +176,7 @@ def test_partial_cost_is_explicit(populated: Path) -> None:
     assert active.cost_usd == 0.01 and active.runs_without_cost == 2
 
 
-def test_vault_has_only_aggregates_and_is_idempotent(
+def test_vault_has_aggregates_and_active_instructions_and_is_idempotent(
     populated: Path, tmp_path: Path
 ) -> None:
     vault = tmp_path / "vault"
@@ -193,10 +194,13 @@ def test_vault_has_only_aggregates_and_is_idempotent(
     assert "[[Dashboard/Skills-Learning|Skills & Learning]]" in (
         vault / "Dashboard/Home.md"
     ).read_text(encoding="utf-8")
+    text = note.read_text(encoding="utf-8")
+    assert "## Instruções\n" in text and "### Planejar o dia\n" in text
+    assert "#### Quando usar\n" in text and "- Revisão 1.2.0." in text
     for path in vault.rglob("*.md"):
         text = path.read_text(encoding="utf-8")
-        assert PRIVATE not in text
-        assert "## Quando usar" not in text and "allowed_tools" not in text
+        assert PRIVATE not in text and "allowed_tools" not in text
+        assert ("Quando usar" in text) == (path == note)
         metadata(path)
     times = {path: path.stat().st_mtime_ns for path in changed}
     assert export(populated, vault) == []
@@ -214,6 +218,8 @@ def test_rollback_and_retirement_update_generated_notes(
     note = vault / "Skills/Ativas/planejar_dia.md"
     assert metadata(note)["versao"] == "1.1.0"
     assert metadata(note)["execucoes_total"] == 1
+    text = note.read_text(encoding="utf-8")
+    assert "- Revisão 1.1.0." in text and "1.2.0." not in text
     registry.retire("planejar_dia")
     # Uma nota criada pelo usuário não pertence ao exporter.
     manual = vault / "Skills/Ativas/minhas-notas.md"

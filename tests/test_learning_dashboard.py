@@ -216,6 +216,10 @@ def test_end_to_end_learning_and_rollback_without_automatic_activation(
     prepared.pump()
     assert metadata(prepared.note)["estado"] == "approved"
     assert metadata(prepared.note)["candidata_ativa"] is True
+    active = settings.vault_path / "Skills/Ativas/resumir.md"
+    # Instruções aprovadas aparecem na nota da skill ativa, nunca na da proposta.
+    assert "Confira a fonte." in active.read_text(encoding="utf-8")
+    assert "Confira a fonte." not in prepared.note.read_text(encoding="utf-8")
     review.registry.rollback("resumir")
     prepared.pump()
     assert metadata(prepared.note)["estado"] == "approved"  # decisão histórica

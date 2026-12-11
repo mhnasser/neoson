@@ -74,7 +74,7 @@ sem nomes nem textos.
 
 `Dashboard/Skills-Learning.md` mostra o histórico por versão das skills: estado, execuções,
 sucesso, tokens, custo conhecido e última avaliação. Cada skill ativa tem uma nota com
-frontmatter em `Skills/Ativas/<id>.md`; rollback atualiza essa nota e retirada remove a nota
+frontmatter e as instruções (`SKILL.md`) da versão ativa em `Skills/Ativas/<id>.md`; rollback atualiza essa nota e retirada remove a nota
 gerada, preservando o histórico no painel. Aprovações, rollback, retirada e avaliações
 atualizam o painel pelo worker, assim como os resultados das execuções. A última avaliação
 corresponde à mesma versão e checksum; seus tokens e custos ficam separados do uso normal.
@@ -84,8 +84,9 @@ Sem skills aprovadas, mostra o catálogo vazio. Nenhuma skill é aprovada pela e
 O mesmo painel reúne propostas por estado e as últimas comparações base/candidata,
 incluindo regressões por caso. `Skills/Propostas/<uuid>.md` preserva cada proposta com
 tokens, custo, duração e indicação de candidata ativa. Depois de rollback, a aprovação
-continua no histórico, mas a nota indica que a candidata deixou de estar ativa. Conversas,
-instruções geradas e motivos textuais dos testes não são exportados. Veja o
+continua no histórico, mas a nota indica que a candidata deixou de estar ativa. Conversas
+e motivos textuais dos testes não são exportados; instruções geradas só aparecem, na nota da
+skill ativa, depois que a proposta é aprovada. Veja o
 [fluxo de aprendizado e revisão](docs/runbooks/revisao-skills.md).
 
 O `neoson-robot` é o cliente da Raspberry Pi. Ele depende só de `neoson-contracts` e de um

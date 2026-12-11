@@ -116,6 +116,8 @@ inválida). `current` não garante aprovação: configuração e base ainda são
 pela CLI. Uma proposta aprovada continua `approved` após rollback, mas `candidata_ativa`
 passa a falso. O catálogo e a nota da skill ativa mostram a versão restaurada.
 
-As notas não incluem conversas, instruções geradas nem motivos textuais dos testes.
+As notas não incluem conversas nem motivos textuais dos testes, e as notas de proposta não
+trazem as instruções geradas. Ao aprovar, o `SKILL.md` da candidata passa a aparecer na nota
+da skill ativa, em `Skills/Ativas/<id>.md`; revise o `--diff` sabendo disso.
 Desligar `NEOSON_METRICS_EXPORT_ENABLED` impede a exportação pelos eventos; o comando
 explícito continua disponível. Sem propostas reais, o painel mostra o estado vazio.

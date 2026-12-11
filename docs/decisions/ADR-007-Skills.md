@@ -76,8 +76,9 @@ nota por skill ativa em `Skills/Ativas/`. As execuções usam os tokens do run e
 A taxa de sucesso divide execuções concluídas pelo total, incluindo falhas e esperas por
 aprovação. Valores sem preço continuam desconhecidos; somas parciais indicam quantas
 execuções estão sem custo. Rollback atualiza a nota ativa; retirada remove apenas a nota
-gerada, mantendo as métricas históricas no painel. Nenhuma instrução, fixture ou conversa
-é exportada. A escrita é atômica por arquivo e repetições sem mudança não regravam notas.
+gerada, mantendo as métricas históricas no painel. Desde 2026-12-11, a pedido do dono, a
+nota da skill ativa traz também o `SKILL.md` da versão ativa, para leitura no Obsidian;
+metadados, fixtures, propostas e conversas continuam fora. A escrita é atômica por arquivo e repetições sem mudança não regravam notas.
 
 ## Implicações
 
