@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Painel do NeoSon</title>
+  <link rel="stylesheet" href="/painel/panel.css">
+  <script src="/painel/panel.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <h1 class="brand"><span class="eye" aria-hidden="true"></span>NeoSon</h1>
+    <nav class="tabs" aria-label="Seções do painel">
+      <button type="button" data-tab="runs" aria-current="page">Execuções</button>
+      <button type="button" data-tab="overview">Visão geral</button>
+      <button type="button" data-tab="actions">Autorizações</button>
+    </nav>
+    <button type="button" id="logout" class="quiet">Sair</button>
+  </header>
+
+  <main>
+    <section id="login" class="login" hidden>
+      <h2>Entrar no painel</h2>
+      <p>Cole o token do gateway (<code>NEOSON_API_TOKEN</code>). Ele fica só nesta aba e some ao fechá-la.</p>
+      <form id="login-form">
+        <label for="token">Token</label>
+        <input id="token" type="password" autocomplete="off" required>
+        <button type="submit">Entrar</button>
+      </form>
+      <p id="login-error" class="error" role="alert"></p>
+    </section>
+
+    <section id="runs" class="view" hidden>
+      <div class="split">
+        <div class="list-pane">
+          <h2>O que ele fez</h2>
+          <ol id="run-list" class="run-list"></ol>
+          <button type="button" id="more" class="quiet" hidden>Mostrar anteriores</button>
+        </div>
+        <article id="run-detail" class="detail" aria-live="polite">
+          <p class="hint">Escolha uma execução para ver cada passo.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="overview" class="view" hidden></section>
+
+    <section id="actions" class="view" hidden>
+      <h2>Esperando sua decisão</h2>
+      <div id="action-list"></div>
+    </section>
+
+    <p id="status" class="status" role="status"></p>
+  </main>
+</body>
+</html>
