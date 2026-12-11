@@ -279,6 +279,7 @@ def test_worker_exports_the_vault_without_conversation_content(
         "Dashboard/Home.md",
         "Dashboard/LLM-Custos.md",
         "Dashboard/NeoSon-System.md",
+        "Dashboard/Painel-Web.md",
         "Dashboard/Skills-Learning.md",
         "Dashboard/Voz-Custos.md",
         "Metricas/Diarias/2026-10-19.md",
@@ -296,6 +297,10 @@ def test_worker_exports_the_vault_without_conversation_content(
     assert daily["execucoes_total"] == 3
     costs = (vault / "Dashboard/LLM-Custos.md").read_text(encoding="utf-8")
     assert "| sem-preco | 1 |" in costs and "| — |" in costs
+    home = (vault / "Dashboard/Home.md").read_text(encoding="utf-8")
+    panel = (vault / "Dashboard/Painel-Web.md").read_text(encoding="utf-8")
+    assert "[[Dashboard/Painel-Web|Painel web]]" in home
+    assert '<iframe src="http://127.0.0.1:8000/painel"' in panel
 
 
 def test_exporting_again_without_new_data_changes_nothing(

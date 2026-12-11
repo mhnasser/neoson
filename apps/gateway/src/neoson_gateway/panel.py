@@ -12,7 +12,7 @@ FILES = {
 # Nada inline nem de fora: texto vindo de e-mails ou páginas nunca vira script.
 HEADERS = {
     "Content-Security-Policy": "default-src 'self'; base-uri 'none';"
-    " form-action 'none'; frame-ancestors 'none'",
+    " form-action 'none'; frame-ancestors app://obsidian.md",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-store",

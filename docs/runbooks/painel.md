@@ -21,15 +21,22 @@ O gateway continua só em `127.0.0.1` na Pi. Do PC, abra um túnel e use o naveg
 ssh -N -L 8000:127.0.0.1:8000 <usuario>@<host-da-pi>
 ```
 
-Depois abra `http://localhost:8000/painel` e cole o `NEOSON_API_TOKEN`. O token fica só na aba
-(`sessionStorage`) e some ao fechá-la; o botão Sair apaga na hora. O painel só aparece quando o
-gateway tem as consultas ligadas (implantação normal).
+No Obsidian desktop, abra o vault do NeoSon, siga **Dashboard → Home → Painel web** e passe
+para a visualização de leitura. A nota `Dashboard/Painel-Web.md` incorpora as três abas do
+painel. Se ainda não existir, execute `neoson-worker --export-vault` na Pi e atualize o espelho
+do vault no PC. Também é possível abrir `http://127.0.0.1:8000/painel` numa aba.
+
+Cole o `NEOSON_API_TOKEN` no formulário dentro do painel. O token fica só na sessão do painel
+(`sessionStorage`) e some ao fechá-lo; o botão Sair apaga na hora. O token e os argumentos das
+aprovações nunca são escritos na nota Markdown. O painel só aparece quando o gateway tem as
+consultas ligadas (implantação normal).
 
 ## Segurança
 
 - Os arquivos do painel não exigem token, mas todos os dados vêm da API com o bearer do dono.
 - Respostas do painel trazem `Content-Security-Policy: default-src 'self'` sem scripts ou estilos
-  inline, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` e `no-store`.
+  inline; `frame-ancestors` permite somente `app://obsidian.md`, a origem do Obsidian desktop.
+  Há também `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` e `no-store`.
 - Todo dado aparece como texto (`textContent`): um e-mail ou página com HTML ou script aparece
   escrito, não executa. Um teste impede `innerHTML` e código inline nos arquivos do painel.
 - Expor o gateway na rede da casa ou na internet não faz parte deste desenho; exigiria TLS e

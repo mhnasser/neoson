@@ -67,6 +67,9 @@ def test_panel_files_have_csp_and_no_auth_but_data_needs_the_token(
     page = api.get("/painel")
     assert page.status_code == 200 and "text/html" in page.headers["content-type"]
     assert "default-src 'self'" in page.headers["content-security-policy"]
+    assert (
+        "frame-ancestors app://obsidian.md" in page.headers["content-security-policy"]
+    )
     assert page.headers["x-content-type-options"] == "nosniff"
     assert "javascript" in api.get("/painel/panel.js").headers["content-type"]
     assert api.get("/painel/panel.css").status_code == 200

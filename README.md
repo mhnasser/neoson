@@ -148,7 +148,8 @@ execuções. Falhas com efeito incerto bloqueiam repetição automática. Veja o
 [procedimento de revisão e retomada](docs/runbooks/action-approvals.md).
 
 O gateway também serve um [painel web](docs/runbooks/painel.md) em `/painel` com essas
-consultas e as aprovações. Ele fica em loopback e é acessado por túnel SSH.
+consultas e as aprovações. Ele fica em loopback e é acessado por túnel SSH, inclusive
+dentro do Obsidian pela nota `Dashboard/Painel-Web.md` gerada no vault.
 
 A resposta vem do Agent Loop, pelo modelo configurado em `NEOSON_LLM_MODEL`. O modelo pode usar
 ferramentas registradas; cada pedido é validado e passa pela Policy Engine, e ações sensíveis
