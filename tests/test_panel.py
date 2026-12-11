@@ -87,6 +87,30 @@ def test_panel_never_injects_html_or_inline_code() -> None:
     assert "<script>" not in page and "style=" not in page and "onclick" not in page
 
 
+def test_panel_has_ux_controls_for_filters_and_overview() -> None:
+    folder = files("neoson_gateway") / "panel"
+    script = (folder / "panel.js").read_text(encoding="utf-8")
+    page = (folder / "index.html").read_text(encoding="utf-8")
+    stylesheet = (folder / "panel.css").read_text(encoding="utf-8")
+    assert all(
+        control in page
+        for control in (
+            "run-search",
+            "channel-filter",
+            "status-filter",
+            "clear-filters",
+        )
+    )
+    assert all(
+        control in script
+        for control in ("overview-range", "Ritmo de execuções", "metric(")
+    )
+    assert all(
+        selector in stylesheet
+        for selector in (".filters", ".kpis", ".chart-card", ".empty-state")
+    )
+
+
 def test_runs_are_listed_newest_first_with_pagination(tmp_path: Path) -> None:
     api, _ = client(tmp_path, [reply("um"), reply("dois"), reply("três")])
     ids = [send(api) for _ in range(3)]
