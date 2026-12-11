@@ -37,7 +37,11 @@ EMOJI = "\U0001f000-\U0001faff⌀-⏿☀-➿⬀-⯿️‍⃣\U000e0020-\U000e007
 EMOTES = re.compile(rf"[{EMOJI}]|(?<!\S)(?:[:;=]-?[()DPpOo/*3|]|\^_?\^|<3)(?!\S)")
 # Ids de itens do perfil (`#12`, `(#1, #8–14)`), que o prompt mostra e o modelo cita.
 _ITEM_ID = r"#\d+(?:\s*[–-]\s*#?\d+)?\b"
-ITEM_IDS = re.compile(rf"\s*\((?:\s*{_ITEM_ID}\s*(?:,|e\b)?)+\s*\)|{_ITEM_ID}")
+# Separador obrigatório entre itens e um só espaço antes do "(": sem retrocesso
+# exponencial nem quadrático em texto hostil.
+ITEM_IDS = re.compile(
+    rf" ?\(\s*{_ITEM_ID}(?:\s*(?:,|e\b)\s*{_ITEM_ID})*\s*\)|{_ITEM_ID}"
+)
 FACES = {
     emote: face
     for face, emotes in (

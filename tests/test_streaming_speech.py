@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import re
+import time
 from collections.abc import Sequence
 from typing import get_args
 from uuid import UUID, uuid4
@@ -179,6 +180,15 @@ def test_profile_item_ids_are_not_spoken() -> None:
     assert spoken("O canal #geral e a linguagem C# ficam.") == (
         "O canal #geral e a linguagem C# ficam."
     )
+
+
+def test_item_id_filter_stays_fast_on_hostile_text() -> None:
+    # Texto do modelo pode repetir conteúdo de fora: nada de retrocesso exponencial
+    # (grupo sem fechar) nem quadrático (muitos espaços antes de um parêntese).
+    for hostile in ("(" + "#1  " * 16, " " * 20000 + "(#1", "(#1" + " " * 20000):
+        started = time.perf_counter()
+        for_speech(hostile)
+        assert time.perf_counter() - started < 0.1
 
 
 def test_splitter_cuts_long_run_on_at_comma() -> None:
