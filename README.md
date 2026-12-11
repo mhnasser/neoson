@@ -11,7 +11,8 @@ as decisões de arquitetura, em [`docs/decisions/`](docs/decisions/).
 >   notebook e fala local com Piper em streaming. Tem rosto animado na tela de 7", aprovação de
 >   ações pelo toque, status no display do peito e descrição da câmera quando pedida;
 > - conversa pelo WhatsApp, por texto e áudio, através de uma ponte local;
-> - lê a agenda e o e-mail do Outlook e cria ou exclui compromissos e rascunhos, sempre com
+> - lê a agenda e o e-mail do Outlook, cria, altera ou exclui compromissos (inclusive
+>   séries) e cria rascunhos, sempre com
 >   aprovação concreta de cada ação ([ADR-003](docs/decisions/ADR-003-Seguranca-Tools.md));
 > - lembra conversas e fatos com a fonte, mantém o perfil do dono e um grafo de conhecimento e lê
 >   textos, PDFs e imagens;
@@ -153,8 +154,9 @@ Ferramentas disponíveis:
   Fornecedor fake explícito, Microsoft Graph com OAuth mínimo ou
   [Outlook MCP local](docs/runbooks/outlook-mcp.md); consulte o
   [runbook de integrações pessoais](docs/runbooks/personal-integrations.md).
-- `calendar_create`, `calendar_delete` e `email_draft`: criar compromisso (único ou
-  recorrente) ou excluir um único, sem convidados, ou criar rascunho sem envio, com aprovação persistente por ação e
+- `calendar_create`, `calendar_update`, `calendar_delete` e `email_draft`: criar,
+  alterar ou excluir compromisso sem convidados (único, uma data ou a série inteira)
+  ou criar rascunho sem envio, com aprovação persistente por ação e
   destino separado, desativado por padrão.
   Veja o [runbook de escrita limitada](docs/runbooks/personal-writes.md).
 - `web_fetch`: lê o texto de uma página http(s), bloqueando a rede interna; fora dos

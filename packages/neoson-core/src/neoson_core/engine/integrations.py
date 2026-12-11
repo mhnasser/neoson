@@ -20,6 +20,7 @@ class CalendarItem:
     title: str
     start: datetime
     end: datetime
+    series: bool = False  # ocorrência de compromisso que se repete
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +74,17 @@ class Recurrence:
     count: int | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class EventChange:
+    """Só os campos preenchidos mudam; `start` e `end` vêm juntos."""
+
+    title: str | None = None
+    start: datetime | None = None
+    end: datetime | None = None
+    recurrence: Recurrence | None = None
+    until: date | None = None  # encerra a série e mantém a regra atual
+
+
 class CalendarWriter(Protocol):
     async def create_event(
         self,
@@ -90,6 +102,18 @@ class CalendarWriter(Protocol):
         start: datetime,
         end: datetime,
         action_id: UUID,
+        series: bool = False,
+    ) -> PersonalEffect: ...
+
+    async def update_event(
+        self,
+        event_id: str,
+        title: str,
+        start: datetime,
+        end: datetime,
+        change: EventChange,
+        action_id: UUID,
+        series: bool = False,
     ) -> PersonalEffect: ...
 
 

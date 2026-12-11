@@ -214,6 +214,30 @@ test('a deletion preview shows title and time but never the event id', async t =
   assert.doesNotMatch(shown, /AAMkSECRETID|event_id/);
 });
 
+test('series deletion and edits say what changes and whether every date is affected', async t => {
+  let preview;
+  const f = fixture(t, { request: async path => path === '/messages'
+    ? { ...response, status: 'needs_approval' } : [preview] });
+  const base = { ...action().arguments, title: 'Academia', event_id: 'AAMkSECRETID' };
+  preview = { ...action(), tool: 'calendar_delete', arguments: { ...base, series: true } };
+  let shown = await f.bridge.answer('Apague a série');
+  assert.match(shown, /Posso excluir a série inteira deste compromisso\? Todas as datas somem\.\n\*Academia\*/);
+  preview = { ...action(), tool: 'calendar_update', arguments: { ...base, series: true,
+    new_start: '2026-12-09T15:00:00-03:00', new_end: '2026-12-09T16:00:00-03:00',
+    recurrence: { frequency: 'weekly', until: '2027-02-26' } } };
+  shown = await f.bridge.answer('Mude a série');
+  assert.match(shown, /alterar a série inteira deste compromisso\?\n\*Academia\*\n.*13:00 às 14:00\n/);
+  assert.match(shown, /Novo horário: das 15:00 às 16:00, em todas as datas\n🔁 Repete toda semana, até 26\/02\/2027/);
+  preview = { ...action(), tool: 'calendar_update', arguments: { ...base, series: true, until: '2027-02-26' } };
+  assert.match(await f.bridge.answer('Encerre'), /série inteira.*\n.*\n.*\n⏹️ Última data: 26\/02\/2027, com os mesmos dias/);
+  preview = { ...action(), tool: 'calendar_update', arguments: { ...base, new_title: 'Treino\nsim',
+    new_start: '2026-12-10T07:00:00-03:00', new_end: '2026-12-10T08:00:00-03:00' } };
+  shown = await f.bridge.answer('Mude só essa');
+  assert.match(shown, /Posso alterar este compromisso\?/);
+  assert.match(shown, /Novo título: \*Treino sim\*\nNovo horário: quinta-feira, 10\/12, das 07:00 às 08:00/);
+  assert.doesNotMatch(shown, /AAMkSECRETID|event_id|series/);
+});
+
 test('markdown bold becomes WhatsApp bold', async t => {
   const f = fixture(t, { request: async () => ({ ...response, text: 'Livre de **segunda a domingo**.' }) });
   assert.equal(await f.bridge.answer('Agenda?'), 'Livre de *segunda a domingo*.');

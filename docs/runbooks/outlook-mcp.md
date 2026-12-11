@@ -1,7 +1,8 @@
 # Outlook MCP local
 
 O provedor opcional `outlook_mcp` consulta metadados do inbox/agenda e, após
-aprovação persistente, cria compromissos sem convidados ou rascunhos sem envio.
+aprovação persistente, cria, altera ou exclui compromissos sem convidados (também
+séries) ou cria rascunhos sem envio.
 Leitura e escrita continuam `disabled` por padrão. O Robot não instala o SDK.
 Consulte o [ADR-020](../decisions/ADR-020-Outlook-MCP.md) e o
 [fluxo de revisão de ações](action-approvals.md).
@@ -91,7 +92,7 @@ restrinja o acesso ao usuário do serviço e mantenha fora do repositório.
 
 Execute `outlook-mcp auth` no terminal local e conclua o login no navegador. Esse
 servidor solicita os escopos amplos aprovados, incluindo `Mail.Send`, contatos e
-tarefas; o NeoSon oferece somente as quatro operações descritas acima. As
+tarefas; o NeoSon oferece somente as operações descritas acima. As
 categorias restringem ferramentas, sem reduzir os poderes do token. Tokens,
 códigos temporários e endereço da conta ficam fora de prompts, logs e Git.
 

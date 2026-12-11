@@ -31,12 +31,14 @@ O consentimento upstream de escrita inclui `Mail.ReadWrite`, `Mail.Send`,
 escopos consentidos. O risco residual é uma credencial capaz de operações que o
 NeoSon não oferece; protegê-la no keyring continua obrigatório.
 
-O modelo recebe somente as cinco ferramentas tipadas existentes: `email_list`,
-`calendar_list`, `calendar_create`, `calendar_delete` e `email_draft`. A camada MCP
-aceita apenas consultas correspondentes, criação de evento sem convidados, exclusão
-de um evento único sem convidados (`outlook_delete_event`, atualização de
-2026-12-08 no [ADR-012](ADR-012-Personal-Writes.md)) e rascunho sem envio, mais as
-chamadas internas de autenticação, identidade e conferência de evento.
+O modelo recebe somente as seis ferramentas tipadas existentes: `email_list`,
+`calendar_list`, `calendar_create`, `calendar_update`, `calendar_delete` e
+`email_draft`. A camada MCP aceita apenas consultas correspondentes, criação,
+alteração (`outlook_update_event`) e exclusão (`outlook_delete_event`) de evento sem
+convidados, inclusive série ou uma data dela (atualizações de 2026-12-08 e
+2026-12-11 no [ADR-012](ADR-012-Personal-Writes.md)), e rascunho sem envio, mais as
+chamadas internas de autenticação, identidade, conferência de evento e
+`outlook_list_events_delta` (toolset `delta`, só para achar a série-mãe).
 Catálogo, instruções e demais ferramentas do servidor não entram no modelo.
 
 Configurar categorias `calendar_write` e `mail_drafts`, sem `mail_send`, e restringir

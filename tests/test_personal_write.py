@@ -37,7 +37,12 @@ from neoson_core.tools.microsoft_oauth import WRITE_SCOPES, MicrosoftOAuth
 from neoson_core.tools.microsoft_write import SEAL_PROPERTY, MicrosoftPersonalWriter
 from neoson_core.tools.oauth_store import LocalTokenStore, OAuthTokens
 from neoson_core.tools.personal_sandbox import SqlitePersonalSandbox
-from neoson_core.tools.personal_write import CalendarCreate, CalendarDelete, EmailDraft
+from neoson_core.tools.personal_write import (
+    CalendarCreate,
+    CalendarDelete,
+    CalendarUpdate,
+    EmailDraft,
+)
 from neoson_core.tools.registry import ToolRegistry
 from neoson_gateway.app import create_app
 from neoson_gateway.composition import personal_writers
@@ -57,6 +62,9 @@ EVENT: dict[str, object] = {
 WEEKLY = {"frequency": "weekly", "days": ["tuesday", "thursday"], "until": "2026-12-31"}
 DRAFT: dict[str, object] = {"recipient": RECIPIENT, "subject": PRIVATE, "body": PRIVATE}
 REMOVAL: dict[str, object] = {"event_id": "event-1", **EVENT}
+LATER = (NOW + timedelta(hours=2)).isoformat()
+UPDATE: dict[str, object] = {**REMOVAL, "new_title": "Treino", "new_start": LATER}
+UPDATE["new_end"] = (NOW + timedelta(hours=3)).isoformat()
 
 
 def factory(handler: Callable[[httpx2.Request], httpx2.Response]) -> ClientFactory:
@@ -78,6 +86,7 @@ def setup(
     tools = ToolRegistry(
         [
             CalendarCreate(writer or sandbox, "sandbox local simulado"),
+            CalendarUpdate(writer or sandbox, "sandbox local simulado"),
             CalendarDelete(writer or sandbox, "sandbox local simulado"),
             EmailDraft(writer or sandbox, "sandbox local simulado"),
         ]
@@ -111,6 +120,10 @@ def setup(
         ("calendar_create", EVENT),
         ("calendar_create", {**EVENT, "recurrence": WEEKLY}),
         ("calendar_delete", REMOVAL),
+        ("calendar_delete", {**REMOVAL, "series": True}),
+        ("calendar_update", UPDATE),
+        ("calendar_update", {**REMOVAL, "series": True, "recurrence": WEEKLY}),
+        ("calendar_update", {**REMOVAL, "series": True, "until": "2027-02-26"}),
         ("email_draft", DRAFT),
     ],
 )
@@ -145,6 +158,7 @@ def test_review_exact_arguments_then_restart_resume_does_not_duplicate(
     tools = ToolRegistry(
         [
             CalendarCreate(replacement),
+            CalendarUpdate(replacement),
             CalendarDelete(replacement),
             EmailDraft(replacement),
         ]
@@ -173,6 +187,7 @@ def test_review_exact_arguments_then_restart_resume_does_not_duplicate(
     [
         ("calendar_create", EVENT),
         ("calendar_delete", REMOVAL),
+        ("calendar_update", UPDATE),
         ("email_draft", DRAFT),
     ],
 )
@@ -183,7 +198,12 @@ def test_model_or_memory_grant_cannot_execute_without_persistent_action(
 ) -> None:
     sandbox = SqlitePersonalSandbox(tmp_path / "sandbox.db")
     tools = ToolRegistry(
-        [CalendarCreate(sandbox), CalendarDelete(sandbox), EmailDraft(sandbox)]
+        [
+            CalendarCreate(sandbox),
+            CalendarUpdate(sandbox),
+            CalendarDelete(sandbox),
+            EmailDraft(sandbox),
+        ]
     )
     call = ToolCall("c", name, arguments)
     assert tools.check(call) is RiskLevel.SENSITIVE_WRITE
@@ -220,6 +240,32 @@ def test_event_bounds_and_no_invitees(
     )
     with pytest.raises(ToolRejected):
         tools.check(ToolCall("c", "calendar_create", arguments))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"new_title": None, "new_start": None, "new_end": None},
+        {"new_title": "   "},
+        {"new_end": None},
+        {"new_end": LATER},
+        {"new_end": (NOW + timedelta(days=2)).isoformat()},
+        {"recurrence": WEEKLY},
+        {"until": "2027-02-26"},
+        {"series": True, "recurrence": WEEKLY, "until": "2027-02-26"},
+        {"series": True, "new_start": (NOW + timedelta(days=1)).isoformat()},
+        {"attendees": []},
+    ],
+)
+def test_update_needs_a_coherent_change(
+    tmp_path: Path, change: dict[str, object]
+) -> None:
+    tools = ToolRegistry(
+        [CalendarUpdate(SqlitePersonalSandbox(tmp_path / "sandbox.db"))]
+    )
+    arguments = {k: v for k, v in {**UPDATE, **change}.items() if v is not None}
+    with pytest.raises(ToolRejected):
+        tools.check(ToolCall("c", "calendar_update", arguments))
 
 
 @pytest.mark.parametrize(

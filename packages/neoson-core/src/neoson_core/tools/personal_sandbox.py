@@ -7,6 +7,7 @@ from uuid import UUID
 
 from neoson_core.engine.actions import canonical, checksum
 from neoson_core.engine.integrations import (
+    EventChange,
     IntegrationError,
     PersonalEffect,
     Recurrence,
@@ -32,6 +33,19 @@ class DisabledPersonalWriter:
         start: datetime,
         end: datetime,
         action_id: UUID,
+        series: bool = False,
+    ) -> PersonalEffect:
+        raise IntegrationError("disabled")
+
+    async def update_event(
+        self,
+        event_id: str,
+        title: str,
+        start: datetime,
+        end: datetime,
+        change: EventChange,
+        action_id: UUID,
+        series: bool = False,
     ) -> PersonalEffect:
         raise IntegrationError("disabled")
 
@@ -94,15 +108,38 @@ class SqlitePersonalSandbox:
         start: datetime,
         end: datetime,
         action_id: UUID,
+        series: bool = False,
+    ) -> PersonalEffect:
+        payload = {
+            "event_id": event_id,
+            "title": title,
+            "start": start.isoformat(),
+            "end": end.isoformat(),
+        }
+        if series:
+            payload["series"] = "true"
+        return self._create(action_id, "calendar_delete", payload)
+
+    async def update_event(
+        self,
+        event_id: str,
+        title: str,
+        start: datetime,
+        end: datetime,
+        change: EventChange,
+        action_id: UUID,
+        series: bool = False,
     ) -> PersonalEffect:
         return self._create(
             action_id,
-            "calendar_delete",
+            "calendar_update",
             {
                 "event_id": event_id,
                 "title": title,
                 "start": start.isoformat(),
                 "end": end.isoformat(),
+                "change": repr(change),
+                "series": str(series).lower(),
             },
         )
 

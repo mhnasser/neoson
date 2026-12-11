@@ -21,8 +21,9 @@ const hour = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit',
 const day = iso => new Date(iso).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' });
 // Single-line fields must not forge extra preview lines.
 const line = value => String(value).replace(/\s+/g, ' ');
-const event = a => `*${line(a.title)}*\n${day(a.start)}, das ${hour(a.start)} às `
-  + (day(a.end) === day(a.start) ? hour(a.end) : `${day(a.end)}, ${hour(a.end)}`);
+const slot = (start, end) => `${day(start)}, das ${hour(start)} às `
+  + (day(end) === day(start) ? hour(end) : `${day(end)}, ${hour(end)}`);
+const event = a => `*${line(a.title)}*\n${slot(a.start, a.end)}`;
 const EVERY = { daily: ['todo dia', 'dias'], weekly: ['toda semana', 'semanas'],
   monthly: ['todo mês', 'meses'], yearly: ['todo ano', 'anos'] };
 const WEEKDAY = { monday: 'seg', tuesday: 'ter', wednesday: 'qua', thursday: 'qui', friday: 'sex',
@@ -34,17 +35,32 @@ const repeats = ({ frequency, interval = 1, days = [], until, count }) => {
     + (until ? `, até ${line(until).split('-').reverse().join('/')}`
       : count ? `, ${count} vezes` : ', sem data para acabar');
 };
+const changes = a => (a.new_title ? `\nNovo título: *${line(a.new_title)}*` : '')
+  + (!a.new_start ? '' : a.series
+    ? `\nNovo horário: das ${hour(a.new_start)} às ${hour(a.new_end)}, em todas as datas`
+    : `\nNovo horário: ${slot(a.new_start, a.new_end)}`)
+  + (a.recurrence ? repeats(a.recurrence) : '')
+  + (a.until ? `\n⏹️ Última data: ${line(a.until).split('-').reverse().join('/')}, com os mesmos dias` : '');
+// [required, optional, layout]
 const DESCRIBE = {
-  calendar_create: [['end,start,title', 'end,recurrence,start,title'],
+  calendar_create: ['end,start,title', 'recurrence',
     a => `📅 Posso criar este compromisso?\n${event(a)}${a.recurrence ? repeats(a.recurrence) : ''}`],
-  calendar_delete: ['end,event_id,start,title', a => `🗑️ Posso excluir este compromisso?\n${event(a)}`],
-  email_draft: ['body,recipient,subject', a => '✉️ Posso criar este rascunho? Ele não será enviado.\n'
+  calendar_delete: ['end,event_id,start,title', 'series', a => (a.series
+    ? '🗑️ Posso excluir a série inteira deste compromisso? Todas as datas somem.\n'
+    : '🗑️ Posso excluir este compromisso?\n') + event(a)],
+  calendar_update: ['end,event_id,start,title', 'new_end,new_start,new_title,recurrence,series,until',
+    a => `✏️ Posso alterar ${a.series ? 'a série inteira deste compromisso' : 'este compromisso'}?`
+      + `\n${event(a)}${changes(a)}`],
+  email_draft: ['body,recipient,subject', '', a => '✉️ Posso criar este rascunho? Ele não será enviado.\n'
     + `Para: ${line(a.recipient)}\nAssunto: ${line(a.subject)}\n\n${a.body}`],
 };
-// Only an exact argument set gets the friendly layout; anything else shows every value as JSON.
+// Only a known argument set gets the friendly layout; anything else shows every value as JSON.
 const describe = ({ tool, arguments: args }) => {
-  const [keys, text] = DESCRIBE[tool] ?? [];
-  if ([keys].flat().includes(Object.keys(args).sort().join())) return text(args);
+  const [required = '', optional = '', text] = DESCRIBE[tool] ?? [];
+  const needed = required.split(','), known = [...needed, ...optional.split(',')];
+  if (text && needed.every(key => key in args) && Object.keys(args).every(key => known.includes(key))) {
+    return text(args);
+  }
   return `Posso executar *${tool}*?\n` + Object.entries(args).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join('\n');
 };
 

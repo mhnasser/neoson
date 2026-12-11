@@ -27,8 +27,11 @@ ERRORS = {
     "credentials_busy": "Credencial em uso por outro processo. Tente novamente depois.",
     "rate_limit": "Fornecedor limitou as consultas. Tente novamente mais tarde.",
     "timeout": "A consulta ao fornecedor excedeu o prazo.",
-    "event_changed": "O compromisso mudou ou não foi encontrado; nada foi excluído.",
-    "event_protected": "Só excluo compromisso sem convidados e que não se repete.",
+    "event_changed": "O compromisso mudou ou não foi encontrado; nada foi alterado.",
+    "event_protected": "Só altero ou excluo compromisso sem convidados.",
+    "series_unknown": "Não identifiquei a série desse compromisso; nada foi alterado.",
+    "series_refused": "Não consegui alterar a série: ela tem datas editadas ou "
+    "excluídas, ou a mudança não cabe na regra. Confira no Outlook.",
 }
 
 
@@ -67,7 +70,10 @@ def output(
 
 class CalendarList(Tool[CalendarReadArguments]):
     name = "calendar_list"
-    description = "Consulta os compromissos de um dia, com limite de resultados."
+    description = (
+        "Consulta os compromissos de um dia, com limite de resultados; "
+        "series=true marca uma data de compromisso que se repete."
+    )
     risk = RiskLevel.READ
     arguments = CalendarReadArguments
 

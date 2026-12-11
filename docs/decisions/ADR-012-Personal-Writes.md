@@ -107,7 +107,29 @@ das séries mensal e anual saem do início, no fuso configurado. O `outlook_mcp`
 envia o objeto `recurrence` do Graph ao `outlook_create_event` com o mesmo fuso,
 e a conferência de idempotência exige `seriesMaster` (ou `singleInstance` sem
 regra). O sandbox registra a regra; o Graph próprio (`microsoft`) recusa série.
-Editar ou excluir série e ocorrência continua fora (`event_protected`).
+Editar ou excluir série e ocorrência entrou na atualização de 2026-12-11 abaixo.
+
+## Atualização — 2026-12-11: alterar e excluir série ou uma data
+
+A pedido do usuário. `calendar_list` marca com `series` as datas de compromisso que
+se repete. `calendar_delete` ganha `series`: `false` exclui só aquela data, `true`
+a série inteira. A nova `calendar_update` (`sensitive_write`, ação durável e uso
+único) altera título, horário e, só na série, a regra de repetição de um compromisso
+sem convidados; os argumentos trazem o item atual (id, título e horários de
+`calendar_list`) e as mudanças, que a prévia mostra, dizendo quando vale para todas
+as datas. O adaptador relê o item e exige título e horários aprovados e nenhum
+convidado. Para a série, acha a mãe pela `key` que as datas herdam (séries criadas
+pelo NeoSon) ou, sem key, pela única `seriesMaster` com o mesmo título no delta da
+janela daquela data; sem identificação única ou com convidados na mãe, nada é feito
+(`series_unknown`, `event_protected`). Novo horário da série fica no mesmo dia e
+desloca a primeira data pela mesma diferença no relógio local. `until` encerra a
+série numa data mantendo a regra atual, lida da mãe (a listagem não mostra a regra,
+então o modelo não a reescreve para só encerrar); `recurrence` troca a regra inteira
+e precisa incluir o dia da primeira data. O `outlook-mcp` recusa, sem alterar nada, mudar
+horário ou regra de série que já tem datas editadas ou excluídas (o Graph as
+descartaria); o NeoSon informa `series_refused`. Comportamento conferido numa série
+de teste real, criada e apagada. Sandbox registra; Graph próprio recusa.
+Fora: transformar evento único em série, remover a recorrência e convidados.
 
 ## Provedor Outlook MCP
 

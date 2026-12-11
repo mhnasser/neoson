@@ -11,7 +11,12 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from neoson_core.engine.integrations import IntegrationError, PersonalEffect, Recurrence
+from neoson_core.engine.integrations import (
+    EventChange,
+    IntegrationError,
+    PersonalEffect,
+    Recurrence,
+)
 from neoson_core.tools.outlook_mcp import OutlookMCP, graph_recurrence
 
 SERVER = Path(__file__).parent / "fixtures/outlook_mcp_server.py"
@@ -45,6 +50,7 @@ def test_stdio_reads_project_metadata_and_preserve_timezones(
     assert events.truncated and events.items[0].start == datetime(
         2026, 11, 28, 9, tzinfo=UTC
     )
+    assert events.items[0].series  # ocorrência de série
     calls = json.loads((tmp_path / "calls.json").read_text(encoding="utf-8"))["calls"]
     assert next(c["payload"] for c in calls if c["name"] == "calendar")[
         "after"
@@ -199,7 +205,6 @@ def test_delete_rereads_and_deletes_matching_event(tmp_path: Path) -> None:
         ({"subject": "Pediatra "}, "event_changed"),
         ({"start": "2026-11-28T12:30:00 (UTC)"}, "event_changed"),
         ({"attendees": [{"name": "Outra pessoa"}]}, "event_protected"),
-        ({"type": "occurrence"}, "event_protected"),
         ({"type": "seriesMaster"}, "event_protected"),
     ],
 )
@@ -209,6 +214,197 @@ def test_delete_refuses_changed_or_protected_event(
     with pytest.raises(IntegrationError, match=code):
         delete(seeded(tmp_path, **change))
     assert deletions(tmp_path) == 0
+
+
+SP = ZoneInfo("America/Sao_Paulo")
+# Série das segundas às 07:00; a data aprovada é a ocorrência de 30/11.
+MASTER: dict[str, Any] = {
+    "id": "master-1",
+    "subject": "Academia",
+    "start": "2026-11-23T10:00:00.0000000 (UTC)",
+    "end": "2026-11-23T11:00:00.0000000 (UTC)",
+    "attendees": [],
+    "type": "seriesMaster",
+    "key": "series-key",
+    # Formato devolvido pelo servidor real (sonda de 2026-12-11).
+    "recurrence": {
+        "pattern": {
+            "type": "weekly",
+            "interval": 1,
+            "month": 0,
+            "dayOfMonth": 0,
+            "daysOfWeek": ["monday", "wednesday", "friday"],
+            "firstDayOfWeek": "sunday",
+            "index": "first",
+        },
+        "range": {"type": "noEnd", "startDate": "2026-11-23", "endDate": "0001-01-01"},
+    },
+}
+OCCURRENCE = {
+    **MASTER,
+    "id": "occ-1",
+    "start": "2026-11-30T10:00:00.0000000 (UTC)",
+    "end": "2026-11-30T11:00:00.0000000 (UTC)",
+    "type": "occurrence",
+}
+OCC_START = datetime(2026, 11, 30, 7, tzinfo=SP)
+
+
+def series(tmp_path: Path, mode: str = "ok", /, **events: dict[str, Any]) -> OutlookMCP:
+    """`find_event_by_key` do servidor falso devolve o evento guardado nessa chave."""
+    state = {"calls": [], "events": events or {"series-key": MASTER, "o": OCCURRENCE}}
+    (tmp_path / "calls.json").write_text(json.dumps(state), encoding="utf-8")
+    return adapter(tmp_path, mode, write=True)
+
+
+def calls(tmp_path: Path, name: str) -> list[dict[str, Any]]:
+    state = json.loads((tmp_path / "calls.json").read_text(encoding="utf-8"))
+    return [call["payload"] for call in state["calls"] if call["name"] == name]
+
+
+def drop(writer: OutlookMCP, *, whole: bool) -> PersonalEffect:
+    end = OCC_START + timedelta(hours=1)
+    return asyncio.run(
+        writer.delete_event("occ-1", "Academia", OCC_START, end, uuid4(), whole)
+    )
+
+
+def edit(writer: OutlookMCP, change: EventChange, *, whole: bool) -> PersonalEffect:
+    end = OCC_START + timedelta(hours=1)
+    return asyncio.run(
+        writer.update_event("occ-1", "Academia", OCC_START, end, change, uuid4(), whole)
+    )
+
+
+def test_delete_one_occurrence_or_the_whole_series(tmp_path: Path) -> None:
+    assert drop(series(tmp_path), whole=False).id == "occ-1"
+    assert calls(tmp_path, "delete_event") == [{"event_id": "occ-1"}]
+    assert drop(series(tmp_path), whole=True).id == "master-1"
+    assert calls(tmp_path, "delete_event") == [{"event_id": "master-1"}]
+    assert calls(tmp_path, "find") == [{"key": "series-key"}]
+
+
+def test_series_created_in_outlook_is_found_by_title_in_the_window(
+    tmp_path: Path,
+) -> None:
+    plain = {key: value for key, value in MASTER.items() if key != "key"}
+    other = {**plain, "id": "master-2", "subject": "Outra série"}
+    occurrence = {key: value for key, value in OCCURRENCE.items() if key != "key"}
+    writer = series(tmp_path, m=plain, x=other, o=occurrence)
+    assert drop(writer, whole=True).id == "master-1"
+    window = calls(tmp_path, "delta")
+    assert window == [
+        {"start": OCC_START.isoformat(), "end": "2026-11-30T08:00:00-03:00"}
+    ]
+    # Duas séries com o mesmo título na janela: nada é apagado.
+    writer = series(tmp_path, m=plain, x={**plain, "id": "master-2"}, o=occurrence)
+    with pytest.raises(IntegrationError, match="series_unknown"):
+        drop(writer, whole=True)
+    assert calls(tmp_path, "delete_event") == []
+
+
+@pytest.mark.parametrize(
+    "events,code",
+    [
+        ({"one": {**OCCURRENCE, "type": "singleInstance"}}, "series_unknown"),
+        (
+            {"series-key": {**MASTER, "attendees": [{"name": "x"}]}, "o": OCCURRENCE},
+            "event_protected",
+        ),
+        (
+            {"series-key": {**MASTER, "type": "singleInstance"}, "o": OCCURRENCE},
+            "series_unknown",
+        ),
+    ],
+)
+def test_series_needs_a_guestless_master(
+    tmp_path: Path, events: dict[str, Any], code: str
+) -> None:
+    with pytest.raises(IntegrationError, match=code):
+        drop(series(tmp_path, **events), whole=True)
+    with pytest.raises(IntegrationError, match=code):
+        edit(series(tmp_path, **events), EventChange(title="Nova"), whole=True)
+    assert calls(tmp_path, "delete_event") == calls(tmp_path, "update_event") == []
+
+
+def test_update_occurrence_patches_only_that_date(tmp_path: Path) -> None:
+    moved = datetime(2026, 11, 30, 9, tzinfo=SP)
+    change = EventChange("Treino", moved, moved + timedelta(minutes=30))
+    assert edit(series(tmp_path), change, whole=False).id == "occ-1"
+    assert calls(tmp_path, "update_event") == [
+        {
+            "event_id": "occ-1",
+            "subject": "Treino",
+            "start": "2026-11-30T09:00:00-03:00",
+            "end": "2026-11-30T09:30:00-03:00",
+        }
+    ]
+
+
+def test_update_series_shifts_the_master_and_replaces_the_rule(
+    tmp_path: Path,
+) -> None:
+    moved = datetime(2026, 11, 30, 8, tzinfo=SP)
+    rule = Recurrence("weekly", days=("monday", "thursday"), until=date(2027, 3, 1))
+    change = EventChange(None, moved, moved + timedelta(hours=1), rule)
+    assert edit(series(tmp_path), change, whole=True).id == "master-1"
+    # A primeira data (23/11) anda uma hora, como a data aprovada.
+    assert calls(tmp_path, "update_event") == [
+        {
+            "event_id": "master-1",
+            "start": "2026-11-23T08:00:00-03:00",
+            "end": "2026-11-23T09:00:00-03:00",
+            "recurrence": {
+                "pattern": {
+                    "type": "weekly",
+                    "interval": 1,
+                    "daysOfWeek": ["monday", "thursday"],
+                },
+                "range": {"type": "endDate", "endDate": "2027-03-01"},
+            },
+        }
+    ]
+
+
+def test_until_ends_the_series_and_keeps_its_days(tmp_path: Path) -> None:
+    edit(series(tmp_path), EventChange(until=date(2027, 2, 26)), whole=True)
+    assert calls(tmp_path, "update_event") == [
+        {
+            "event_id": "master-1",
+            "recurrence": {
+                "pattern": {
+                    "type": "weekly",
+                    "interval": 1,
+                    "daysOfWeek": ["monday", "wednesday", "friday"],
+                    "firstDayOfWeek": "sunday",
+                    "index": "first",
+                },
+                "range": {"type": "endDate", "endDate": "2027-02-26"},
+            },
+        }
+    ]
+    plain = {k: v for k, v in MASTER.items() if k != "recurrence"}
+    with pytest.raises(IntegrationError, match="series_refused"):
+        edit(
+            series(tmp_path, **{"series-key": plain, "o": OCCURRENCE}),
+            EventChange(until=date(2027, 2, 26)),
+            whole=True,
+        )
+
+
+def test_series_rule_must_keep_the_first_day_and_server_refusals_are_named(
+    tmp_path: Path,
+) -> None:
+    tuesday = EventChange(recurrence=Recurrence("weekly", days=("tuesday",)))
+    with pytest.raises(IntegrationError, match="series_refused"):
+        edit(series(tmp_path), tuesday, whole=True)
+    assert calls(tmp_path, "update_event") == []
+    until = EventChange(recurrence=Recurrence("weekly", until=date(2026, 12, 31)))
+    with pytest.raises(IntegrationError, match="series_refused"):
+        edit(series(tmp_path, "refuse"), until, whole=True)
+    # Só título: a recusa não é da forma da série e segue como falha do servidor.
+    with pytest.raises(IntegrationError, match="mcp_failure"):
+        edit(series(tmp_path, "refuse"), EventChange(title="Nova"), whole=True)
 
 
 def test_delete_requires_write_and_an_existing_event(tmp_path: Path) -> None:

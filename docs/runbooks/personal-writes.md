@@ -1,6 +1,7 @@
 # Criar ou excluir compromisso e criar rascunho após revisão
 
-As ferramentas `calendar_create`, `calendar_delete` e `email_draft` propõem efeitos
+As ferramentas `calendar_create`, `calendar_update`, `calendar_delete` e `email_draft`
+propõem efeitos
 concretos. O
 gateway suspende em `needs_approval`; somente a decisão autenticada e a retomada
 do proprietário executam a ação. Leitura, login OAuth e consentimento da ação são
@@ -88,8 +89,19 @@ backup ou usar cópias de bancos, confira o destino e possíveis atrasos de busc
 do fornecedor. A API não oferece reset/retry de ações ambíguas.
 
 Uma série recorrente é criada de uma vez, com a primeira ocorrência no início
-revisado; só o Outlook MCP e o sandbox criam séries (o Graph próprio responde
-`permissions`). Para encerrar ou apagar uma série, use o Outlook.
+revisado; só o Outlook MCP e o sandbox criam, alteram ou excluem séries (o Graph
+próprio responde `permissions`).
+
+`calendar_list` marca com `series: true` cada data de compromisso que se repete.
+`calendar_update` e `calendar_delete` recebem o item como veio da listagem e
+`series`: `false` age só naquela data (vira exceção no Outlook) e `true` na série
+inteira. Na série, o novo horário fica no mesmo dia e vale para todas as datas;
+`until` encerra a série numa data mantendo os dias atuais; `recurrence` troca a
+regra inteira (por exemplo, outros dias) e precisa incluir o dia da primeira data. A série é achada pela key herdada (criada pelo
+NeoSon) ou pelo título na janela da data (criada no Outlook); se não houver uma
+única, ou se tiver convidados, nada muda. Mudar horário ou regra de série que já
+tem datas editadas ou excluídas é recusado sem alteração (`series_refused`): faça
+a mudança no Outlook.
 
 Não existe envio de e-mail nem exclusão de e-mail ou rascunho. Compromissos não
 têm convidados e não geram convites; rascunhos permanecem sem envio. Envio manual
@@ -98,8 +110,7 @@ posterior no aplicativo de e-mail é uma ação separada do operador.
 `calendar_delete` exclui um compromisso por ação aprovada, com o ID, o título e os
 horários vindos de `calendar_list`. Antes de apagar, o adaptador relê o evento: se
 título ou horários mudaram, nada é excluído (`event_changed`); eventos com
-convidados (receberiam cancelamento) ou que não são únicos (série, ocorrência ou
-exceção) são recusados (`event_protected`). Só o Outlook MCP e o sandbox executam
+convidados (receberiam cancelamento) são recusados (`event_protected`). Só o Outlook MCP e o sandbox executam
 a exclusão; o Graph próprio responde `permissions`. Uma falha depois do pedido de
 exclusão deixa a ação `unknown`, sem repetição: confira a agenda.
 

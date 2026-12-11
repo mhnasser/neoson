@@ -90,6 +90,7 @@ async def outlook_list_events(
                 "start": "2026-11-28T09:00:00 (UTC)",
                 "end": "2026-11-28T10:00:00 (UTC)",
                 "body": "PRIVATE_BODY",
+                "type": "occurrence",
             }
         ],
         "has_more": True,
@@ -137,6 +138,30 @@ async def outlook_create_event(
     if args.state:
         args.state.write_text(json.dumps(state), encoding="utf-8")
     return {"event_id": "created-event", "status": "created"}
+
+
+@server.tool()
+async def outlook_list_events_delta(
+    start: str, end: str, page_size: int
+) -> dict[str, Any]:
+    state = record("delta", {"start": start, "end": end})
+    return {"events": list(state["events"].values()), "has_more": False}
+
+
+@server.tool()
+async def outlook_update_event(
+    event_id: str,
+    subject: str | None = None,
+    start: str | None = None,
+    end: str | None = None,
+    recurrence: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {"event_id": event_id, "subject": subject}
+    payload |= {"start": start, "end": end, "recurrence": recurrence}
+    record("update_event", {k: v for k, v in payload.items() if v is not None})
+    if args.mode == "refuse":
+        raise ValueError("would discard edited occurrences; nothing was modified")
+    return {"status": "updated", "event_id": event_id}
 
 
 @server.tool()

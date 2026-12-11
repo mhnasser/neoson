@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from neoson_core.engine.integrations import (
     WEEKDAYS,
     CalendarItem,
+    EventChange,
     IntegrationError,
     MailItem,
     PersonalEffect,
@@ -30,7 +31,9 @@ ALLOWED_TOOLS = frozenset(
         "outlook_list_events",
         "outlook_find_event_by_key",
         "outlook_get_event",
+        "outlook_list_events_delta",
         "outlook_create_event",
+        "outlook_update_event",
         "outlook_delete_event",
         "outlook_create_draft",
     }
@@ -64,6 +67,9 @@ def event_time(value: object) -> datetime:
         return parsed.replace(tzinfo=local) if parsed.tzinfo is None else parsed
     except (ValueError, ZoneInfoNotFoundError):
         raise IntegrationError("response") from None
+
+
+SERIES_ITEMS = ("occurrence", "exception")
 
 
 def graph_recurrence(rule: Recurrence, first: date) -> dict[str, object]:
@@ -111,7 +117,7 @@ class OutlookMCP:
         environment = {
             "OUTLOOK_MCP_READ_ONLY": "false" if write else "true",
             "OUTLOOK_MCP_TIMEZONE": "UTC",
-            "OUTLOOK_MCP_TOOLSETS": "mail,calendar,drafts",
+            "OUTLOOK_MCP_TOOLSETS": "mail,calendar,drafts,delta",
             "OUTLOOK_MCP_ALLOW_CATEGORIES": json.dumps(
                 ["calendar_write", "mail_drafts"]
             ),
@@ -171,7 +177,7 @@ class OutlookMCP:
                     "before": end.isoformat(),
                     "count": limit,
                     "calendar": "primary",
-                    "concise": True,
+                    "concise": False,
                 },
             )
         items, more = rows(body, "events", limit)
@@ -181,6 +187,7 @@ class OutlookMCP:
                 text(row.get("subject", ""), 1024),
                 event_time(row.get("start")),
                 event_time(row.get("end")),
+                row.get("type") in SERIES_ITEMS,
             )
             for row in items
         )
@@ -264,6 +271,69 @@ class OutlookMCP:
                 raise IntegrationError("response")
             return PersonalEffect(identifier(created.get("event_id")))
 
+    async def _target(
+        self,
+        peer: MCPConnection,
+        event_id: str,
+        title: str,
+        start: datetime,
+        end: datetime,
+        series: bool,
+    ) -> tuple[str, dict[str, Any]]:
+        """Relê o item aprovado; devolve ele mesmo ou, com `series`, a série-mãe."""
+        try:
+            event = await peer.call("outlook_get_event", {"event_id": event_id})
+        except IntegrationError as error:
+            # Erro da ferramenta aqui é evento já apagado ou ID inválido.
+            if error.code != "mcp_failure":
+                raise
+            raise IntegrationError("event_changed") from None
+        if (
+            event.get("subject") != title
+            or event_time(event.get("start")) != start
+            or event_time(event.get("end")) != end
+        ):
+            raise IntegrationError("event_changed")
+        kind = event.get("type")
+        # Convidados recebem aviso; a mãe só muda pelo caminho explícito da série.
+        if event.get("attendees") != [] or kind not in (
+            "singleInstance",
+            *SERIES_ITEMS,
+        ):
+            raise IntegrationError("event_protected")
+        if not series:
+            return event_id, event
+        if kind not in SERIES_ITEMS:
+            raise IntegrationError("series_unknown")
+        key = event.get("key")
+        if isinstance(key, str) and key:
+            # Ocorrências herdam a key da mãe, e a busca por key devolve só a mãe.
+            found = await peer.call(
+                "outlook_find_event_by_key", {"key": key, "calendar": "primary"}
+            )
+        else:
+            # Série criada no Outlook: a mãe com o mesmo título na janela desta data.
+            found = await peer.call(
+                "outlook_list_events_delta",
+                {"start": start.isoformat(), "end": end.isoformat(), "page_size": 50},
+            )
+        items, more = rows(found, "events", 50)
+        masters = [
+            row
+            for row in items
+            if row.get("type") == "seriesMaster"
+            and (key or row.get("subject") == event.get("subject"))
+        ]
+        if more or len(masters) != 1:
+            raise IntegrationError("series_unknown")
+        master_id = identifier(masters[0].get("id"))
+        master = await peer.call("outlook_get_event", {"event_id": master_id})
+        if master.get("type") != "seriesMaster":
+            raise IntegrationError("series_unknown")
+        if master.get("attendees") != []:
+            raise IntegrationError("event_protected")
+        return master_id, master
+
     async def delete_event(
         self,
         event_id: str,
@@ -271,30 +341,74 @@ class OutlookMCP:
         start: datetime,
         end: datetime,
         action_id: UUID,
+        series: bool = False,
     ) -> PersonalEffect:
         self._approve(action_id)
         async with self._operation() as peer:
-            # Relê antes de apagar: só o evento exatamente aprovado.
-            try:
-                event = await peer.call("outlook_get_event", {"event_id": event_id})
-            except IntegrationError as error:
-                # Erro da ferramenta aqui é evento já apagado ou ID inválido.
-                if error.code != "mcp_failure":
-                    raise
-                raise IntegrationError("event_changed") from None
-            if (
-                event.get("subject") != title
-                or event_time(event.get("start")) != start
-                or event_time(event.get("end")) != end
-            ):
-                raise IntegrationError("event_changed")
-            # Convidados recebem cancelamento; série/ocorrência pode levar outras datas.
-            if event.get("attendees") != [] or event.get("type") != "singleInstance":
-                raise IntegrationError("event_protected")
-            deleted = await peer.call("outlook_delete_event", {"event_id": event_id})
+            target, _ = await self._target(peer, event_id, title, start, end, series)
+            deleted = await peer.call("outlook_delete_event", {"event_id": target})
             if deleted.get("status") != "deleted":
                 raise IntegrationError("response")
-            return PersonalEffect(event_id)
+            return PersonalEffect(target)
+
+    async def update_event(
+        self,
+        event_id: str,
+        title: str,
+        start: datetime,
+        end: datetime,
+        change: EventChange,
+        action_id: UUID,
+        series: bool = False,
+    ) -> PersonalEffect:
+        self._approve(action_id)
+        async with self._operation() as peer:
+            target, event = await self._target(
+                peer, event_id, title, start, end, series
+            )
+            patch: dict[str, Any] = {"event_id": target}
+            if change.title is not None:
+                patch["subject"] = change.title
+            first = event_time(event.get("start")).astimezone(self.zone)
+            if change.start is not None and change.end is not None:
+                moved = change.start
+                if series:
+                    # A mãe anda no relógio local o mesmo tanto que a data aprovada.
+                    shift = self._wall(change.start) - self._wall(start)
+                    moved = (first.replace(tzinfo=None) + shift).replace(
+                        tzinfo=self.zone
+                    )
+                patch["start"] = moved.isoformat()
+                patch["end"] = (moved + (change.end - change.start)).isoformat()
+            if change.recurrence is not None:
+                rule, day = change.recurrence, first.date()
+                if rule.days and WEEKDAYS[day.weekday()] not in rule.days:
+                    raise IntegrationError("series_refused")
+                patch["recurrence"] = graph_recurrence(rule, day)
+            if change.until is not None:
+                current = event.get("recurrence")
+                pattern = current.get("pattern") if isinstance(current, dict) else None
+                if not isinstance(pattern, dict):
+                    raise IntegrationError("series_refused")
+                # O Graph devolve 0 nos campos que o tipo de regra não usa.
+                kept = {k: v for k, v in pattern.items() if v not in (0, None, [])}
+                span = {"type": "endDate", "endDate": change.until.isoformat()}
+                patch["recurrence"] = {"pattern": kept, "range": span}
+            try:
+                updated = await peer.call("outlook_update_event", patch)
+            except IntegrationError as error:
+                # O servidor recusa, sem alterar nada, horário ou regra de série que
+                # já tem datas editadas ou excluídas (o Graph as descartaria).
+                reshaped = "start" in patch or "recurrence" in patch
+                if series and reshaped and error.code == "mcp_failure":
+                    raise IntegrationError("series_refused") from None
+                raise
+            if updated.get("status") != "updated":
+                raise IntegrationError("response")
+            return PersonalEffect(target)
+
+    def _wall(self, moment: datetime) -> datetime:
+        return moment.astimezone(self.zone).replace(tzinfo=None)
 
     async def create_draft(
         self, recipient: str, subject: str, body: str, action_id: UUID

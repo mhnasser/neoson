@@ -1,4 +1,4 @@
-"""Compromisso sem convidados (criar/excluir) e rascunho; exige ação durável."""
+"""Compromisso sem convidados (criar/alterar/excluir) e rascunho; ação durável."""
 
 from dataclasses import replace
 from datetime import date, timedelta
@@ -18,6 +18,7 @@ from neoson_core.engine.integrations import (
     WEEKDAYS,
     CalendarWriter,
     EmailDraftWriter,
+    EventChange,
     IntegrationError,
     PersonalEffect,
     Recurrence,
@@ -100,6 +101,42 @@ class RemovalArguments(BaseModel):
     title: str = Field(min_length=1, max_length=1024)
     start: IsoTime
     end: IsoTime
+    series: bool = Field(
+        False, description="Item com series=true: false só esta data, true a série."
+    )
+
+
+class UpdateArguments(RemovalArguments):
+    new_title: str | None = Field(None, min_length=1, max_length=120)
+    new_start: IsoTime | None = None
+    new_end: IsoTime | None = None
+    recurrence: RecurrenceArguments | None = Field(
+        None, description="Só com series=true: substitui a regra inteira."
+    )
+    until: date | None = Field(
+        None, description="Só com series=true: última data; mantém os dias da regra."
+    )
+
+    @model_validator(mode="after")
+    def change(self) -> Self:
+        moved = self.new_start is not None or self.new_end is not None
+        rule = self.recurrence is not None or self.until is not None
+        if self.new_title is None and not moved and not rule:
+            raise ValueError("Informe ao menos uma mudança.")
+        if self.new_title is not None and not self.new_title.strip():
+            raise ValueError("Título não pode ficar vazio.")
+        if rule and not self.series:
+            raise ValueError("recurrence e until só com series=true.")
+        if self.recurrence is not None and self.until is not None:
+            raise ValueError("Use recurrence ou until, não os dois.")
+        if moved:
+            if self.new_start is None or self.new_end is None:
+                raise ValueError("Informe new_start e new_end juntos.")
+            if not timedelta(0) < self.new_end - self.new_start <= timedelta(hours=24):
+                raise ValueError("O intervalo deve ser positivo e de até24horas.")
+            if self.series and self.new_start.date() != self.start.date():
+                raise ValueError("Na série, o novo horário fica no mesmo dia.")
+        return self
 
 
 class DraftArguments(BaseModel):
@@ -179,8 +216,9 @@ class CalendarCreate(Tool[EventArguments]):
 class CalendarDelete(Tool[RemovalArguments]):
     name = "calendar_delete"
     description = (
-        "Propõe excluir um compromisso sem convidados e que não se repete, com id, "
-        "título e horários exatos de calendar_list; exige revisão e aprovação."
+        "Propõe excluir um compromisso sem convidados, com id, título e horários "
+        "exatos de calendar_list; se ele se repete, series=false exclui só esta data "
+        "e series=true a série inteira; exige revisão e aprovação."
     )
     risk = RiskLevel.SENSITIVE_WRITE
     arguments = RemovalArguments
@@ -206,10 +244,62 @@ class CalendarDelete(Tool[RemovalArguments]):
                 arguments.start,
                 arguments.end,
                 context.action_id,
+                arguments.series,
             )
         except IntegrationError as error:
             return failed(error)
-        return completed(effect, "Compromisso excluído.")
+        return completed(
+            effect, "Série excluída." if arguments.series else "Compromisso excluído."
+        )
+
+
+class CalendarUpdate(Tool[UpdateArguments]):
+    name = "calendar_update"
+    description = (
+        "Propõe alterar título, horário ou repetição de um compromisso sem convidados, "
+        "com id, título e horários atuais de calendar_list; se ele se repete, "
+        "series=false altera só esta data e series=true a série inteira (horário no "
+        "mesmo dia; until encerra mantendo os dias; recurrence troca a regra inteira); "
+        "exige revisão e aprovação."
+    )
+    risk = RiskLevel.SENSITIVE_WRITE
+    arguments = UpdateArguments
+
+    def __init__(self, writer: CalendarWriter, target: str = "adaptador local") -> None:
+        self.writer = writer
+        self.target = target
+
+    def spec(self) -> ToolSpec:
+        return replace(
+            super().spec(), description=self.description + " Destino: " + self.target
+        )
+
+    async def run(self, arguments: UpdateArguments, context: ToolContext) -> ToolOutput:
+        if context.action_id is None:
+            return failed(IntegrationError("approval"))
+        rule = arguments.recurrence
+        change = EventChange(
+            arguments.new_title,
+            arguments.new_start,
+            arguments.new_end,
+            None if rule is None else Recurrence(**rule.model_dump()),
+            arguments.until,
+        )
+        try:
+            effect = await self.writer.update_event(
+                arguments.event_id,
+                arguments.title,
+                arguments.start,
+                arguments.end,
+                change,
+                context.action_id,
+                arguments.series,
+            )
+        except IntegrationError as error:
+            return failed(error)
+        return completed(
+            effect, "Série alterada." if arguments.series else "Compromisso alterado."
+        )
 
 
 class EmailDraft(Tool[DraftArguments]):

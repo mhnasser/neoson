@@ -71,6 +71,7 @@ from neoson_core.tools.personal_sandbox import (
 from neoson_core.tools.personal_write import (
     CalendarCreate,
     CalendarDelete,
+    CalendarUpdate,
     EmailDraft,
 )
 from neoson_core.tools.registry import Tool, ToolRegistry
@@ -96,6 +97,7 @@ TOOL_NAMES = (
     CalendarList.name,
     EmailList.name,
     CalendarCreate.name,
+    CalendarUpdate.name,
     CalendarDelete.name,
     EmailDraft.name,
     MemorySearch.name,
@@ -435,6 +437,7 @@ def build_tools(
         CalendarList(calendar),
         EmailList(email),
         CalendarCreate(calendar_writer, destination),
+        CalendarUpdate(calendar_writer, destination),
         CalendarDelete(calendar_writer, destination),
         EmailDraft(draft_writer, destination),
         MemorySearch(

@@ -6,6 +6,7 @@ from uuid import UUID
 
 from neoson_core.engine.actions import canonical, checksum
 from neoson_core.engine.integrations import (
+    EventChange,
     IntegrationError,
     PersonalEffect,
     Recurrence,
@@ -138,9 +139,22 @@ class MicrosoftPersonalWriter:
         start: datetime,
         end: datetime,
         action_id: UUID,
+        series: bool = False,
     ) -> PersonalEffect:
-        # shortcut: exclusão só pelo Outlook MCP (o provedor em uso); implementar
-        # aqui se o Graph próprio voltar a ser usado.
+        # shortcut: exclusão e alteração só pelo Outlook MCP (o provedor em uso);
+        # implementar aqui se o Graph próprio voltar a ser usado.
+        raise IntegrationError("permissions")
+
+    async def update_event(
+        self,
+        event_id: str,
+        title: str,
+        start: datetime,
+        end: datetime,
+        change: EventChange,
+        action_id: UUID,
+        series: bool = False,
+    ) -> PersonalEffect:
         raise IntegrationError("permissions")
 
     async def create_draft(
