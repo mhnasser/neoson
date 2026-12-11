@@ -31,9 +31,43 @@
     </section>
 
     <section id="runs" class="view" hidden>
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Atividade</p>
+          <h2>Execuções</h2>
+          <p class="lede compact">Acompanhe o que o NeoSon fez e abra o trace quando precisar investigar.</p>
+        </div>
+        <button type="button" id="refresh-runs" class="secondary">Atualizar</button>
+      </div>
+      <div class="filters" aria-label="Filtros de execuções">
+        <label class="field search-field">
+          <span>Buscar</span>
+          <input id="run-search" type="search" placeholder="Canal, modelo ou erro" autocomplete="off">
+        </label>
+        <label class="field">
+          <span>Canal</span>
+          <select id="channel-filter">
+            <option value="all">Todos</option>
+            <option value="http">Mensagem</option>
+            <option value="voice">Voz</option>
+            <option value="whatsapp">WhatsApp</option>
+            <option value="task">Tarefa</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Estado</span>
+          <select id="status-filter">
+            <option value="all">Todos</option>
+            <option value="completed">Concluída</option>
+            <option value="failed">Falhou</option>
+            <option value="needs_approval">Aguardando aprovação</option>
+          </select>
+        </label>
+        <button type="button" id="clear-filters" class="quiet">Limpar filtros</button>
+        <span id="run-count" class="filter-count" role="status"></span>
+      </div>
       <div class="split">
         <div class="list-pane">
-          <h2>O que ele fez</h2>
           <ol id="run-list" class="run-list"></ol>
           <button type="button" id="more" class="quiet" hidden>Mostrar anteriores</button>
         </div>
@@ -46,8 +80,14 @@
     <section id="overview" class="view" hidden></section>
 
     <section id="actions" class="view" hidden>
-      <h2>Esperando sua decisão</h2>
-      <div id="action-list"></div>
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Intervenção</p>
+          <h2>Autorizações</h2>
+          <p class="lede compact">Revise ações externas antes que sejam executadas.</p>
+        </div>
+      </div>
+      <div id="action-list" aria-live="polite"></div>
     </section>
 
     <p id="status" class="status" role="status"></p>

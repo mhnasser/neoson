@@ -1,6 +1,5 @@
 "use strict";
-// Painel do NeoSon: só DOM com textContent, nunca HTML montado de texto — dados podem
-// conter texto de e-mails ou páginas; como texto, não viram código nem roubam o token.
+// Painel do NeoSon: dados externos entram sempre como texto, nunca como HTML executável.
 
 const KEY = "neoson-token";
 const API = "/api/v1";
@@ -10,7 +9,7 @@ function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [name, value] of Object.entries(props)) {
     if (name === "class") node.className = value;
-    else if (name === "on") for (const [ev, fn] of Object.entries(value)) node.addEventListener(ev, fn);
+    else if (name === "on") for (const [event, fn] of Object.entries(value)) node.addEventListener(event, fn);
     else node.setAttribute(name, value);
   }
   for (const child of children.flat()) {
@@ -36,12 +35,13 @@ async function api(path, options = {}) {
   return response.json();
 }
 
-// ---------- formatação ----------
-const when = (iso) =>
-  new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-const ms = (value) =>
-  value == null ? "—" : value < 1000 ? `${value} ms` : `${(value / 1000).toFixed(1).replace(".", ",")} s`;
-const usd = (value) => (value == null ? "sem preço" : `US$ ${value.toFixed(4).replace(".", ",")}`);
+const when = (iso) => new Date(iso).toLocaleString("pt-BR", {
+  day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
+});
+const ms = (value) => value == null ? "—" : value < 1000 ? `${value} ms` : `${(value / 1000).toFixed(1).replace(".", ",")} s`;
+const usd = (value) => value == null ? "sem preço" : `US$ ${value.toFixed(4).replace(".", ",")}`;
+const number = (value) => new Intl.NumberFormat("pt-BR").format(value);
+const percent = (value) => `${Math.round(value)}%`;
 const CHANNELS = { voice: "voz", whatsapp: "WhatsApp", http: "mensagem", task: "tarefa" };
 const STATUS = { completed: "concluída", failed: "falhou", needs_approval: "esperando aprovação" };
 const ACTION_STATES = {
@@ -74,6 +74,8 @@ function show(tab) {
 
 async function load(tab) {
   setStatus("");
+  const view = $(tab);
+  view.setAttribute("aria-busy", "true");
   try {
     if (tab === "runs") await loadRuns(true);
     if (tab === "overview") await loadOverview();
@@ -81,56 +83,94 @@ async function load(tab) {
   } catch (error) {
     if (error instanceof Unauthorized) return logout("Token recusado. Confira o NEOSON_API_TOKEN e cole de novo.");
     setStatus(error.message, true);
+  } finally {
+    view.removeAttribute("aria-busy");
   }
 }
 
 // ---------- execuções ----------
+let runs = [];
 let before = null;
+let selectedRunId = null;
+
+function runMatches(run) {
+  const query = $("run-search").value.trim().toLocaleLowerCase();
+  const channel = $("channel-filter").value;
+  const status = $("status-filter").value;
+  const haystack = [run.channel, CHANNELS[run.channel], run.status, STATUS[run.status], run.model, run.error_code]
+    .filter(Boolean).join(" ").toLocaleLowerCase();
+  return (channel === "all" || run.channel === channel) &&
+    (status === "all" || run.status === status) && (!query || haystack.includes(query));
+}
+
+function renderRuns() {
+  const visible = runs.filter(runMatches);
+  const list = $("run-list");
+  list.replaceChildren();
+  if (!visible.length) {
+    list.append(el("li", { class: "empty-state" },
+      el("strong", {}, runs.length ? "Nenhuma execução corresponde aos filtros." : "Nenhuma execução ainda."),
+      el("span", {}, runs.length ? "Tente limpar ou combinar os filtros." : "Fale com o NeoSon ou mande uma mensagem pelo WhatsApp."),
+    ));
+  }
+  for (const run of visible) {
+    const item = el("li", {},
+      el("button", {
+        type: "button", class: `run ${run.status}${run.run_id === selectedRunId ? " is-selected" : ""}`,
+        on: { click: () => openRun(run.run_id, item) },
+      },
+      el("span", { class: "when" }, when(run.started_at)),
+      el("span", { class: "channel" }, CHANNELS[run.channel] || run.channel),
+      el("span", { class: "state" }, run.error_code ? `falhou: ${run.error_code}` : STATUS[run.status] || run.status),
+      el("span", { class: "nums" }, `${ms(run.duration_ms)} · ${number(run.total_tokens)} tokens`),
+      ),
+    );
+    list.append(item);
+  }
+  $("run-count").textContent = runs.length ? `${number(visible.length)} exibidas · ${number(runs.length)} carregadas` : "";
+  $("more").hidden = !before;
+}
 
 async function loadRuns(reset) {
   if (reset) {
     before = null;
-    $("run-list").replaceChildren();
+    runs = [];
+    selectedRunId = null;
+    $("run-detail").replaceChildren(el("p", { class: "hint" }, "Escolha uma execução para ver cada passo."));
   }
-  const page = await api(`/runs?limit=40${before ? `&before=${encodeURIComponent(before)}` : ""}`);
-  if (reset && page.items.length === 0) {
-    $("run-list").append(el("li", { class: "empty" }, "Nenhuma execução ainda. Fale com o NeoSon ou mande uma mensagem pelo WhatsApp."));
-  }
-  for (const run of page.items) {
-    const item = el(
-      "li", {},
-      el("button", { type: "button", class: `run ${run.status}`, on: { click: () => openRun(run.run_id, item) } },
-        el("span", { class: "when" }, when(run.started_at)),
-        el("span", { class: "channel" }, CHANNELS[run.channel] || run.channel),
-        el("span", { class: "state" }, run.error_code ? `falhou: ${run.error_code}` : STATUS[run.status] || run.status),
-        el("span", { class: "nums" }, `${ms(run.duration_ms)}, ${run.total_tokens} tokens`),
-      ),
-    );
-    $("run-list").append(item);
-  }
+  const page = await api(`/runs?limit=100${before ? `&before=${encodeURIComponent(before)}` : ""}`);
+  runs = reset ? page.items : [...runs, ...page.items];
   before = page.next_before;
-  $("more").hidden = !before;
+  renderRuns();
 }
 
 async function openRun(id, item) {
-  for (const node of document.querySelectorAll(".run-list li")) node.classList.toggle("open", node === item);
-  const run = await api(`/runs/${id}`);
-  const spans = run.spans || [];
-  $("run-detail").replaceChildren(
-    el("h2", {}, `${CHANNELS[run.channel] || run.channel || "execução"}, ${when(run.started_at)}`),
-    el("dl", { class: "facts" },
-      el("dt", {}, "Estado"), el("dd", {}, run.error_code ? `falhou (${run.error_code})` : STATUS[run.status] || run.status),
-      el("dt", {}, "Modelo"), el("dd", {}, run.model || "—"),
-      el("dt", {}, "Tokens"), el("dd", {}, `${run.usage.input_tokens} entrada, ${run.usage.output_tokens} saída, ${run.usage.cached_tokens} em cache`),
-      el("dt", {}, "Custo"), el("dd", {}, usd(run.cost_usd)),
-    ),
-    tape(spans),
-    stepTable(spans),
-    run.text ? el("details", {}, el("summary", {}, "Resposta"), el("p", { class: "answer" }, run.text)) : null,
-  );
+  try {
+    selectedRunId = id;
+    for (const node of document.querySelectorAll(".run")) node.classList.toggle("is-selected", node.closest("li") === item);
+    const run = await api(`/runs/${id}`);
+    const spans = run.spans || [];
+    const state = run.error_code ? `falhou (${run.error_code})` : STATUS[run.status] || run.status;
+    $("run-detail").replaceChildren(
+      el("div", { class: "detail-heading" },
+        el("div", {}, el("p", { class: "eyebrow" }, "Detalhe da execução"), el("h2", {}, `${CHANNELS[run.channel] || run.channel || "execução"}, ${when(run.started_at)}`)),
+        el("span", { class: `badge ${run.status}` }, state),
+      ),
+      el("dl", { class: "facts" },
+        el("dt", {}, "Modelo"), el("dd", {}, run.model || "—"),
+        el("dt", {}, "Tokens"), el("dd", {}, `${number(run.usage.input_tokens)} entrada · ${number(run.usage.output_tokens)} saída · ${number(run.usage.cached_tokens)} em cache`),
+        el("dt", {}, "Custo"), el("dd", {}, usd(run.cost_usd)),
+      ),
+      tape(spans),
+      stepTable(spans),
+      run.text ? el("details", {}, el("summary", {}, "Resposta do NeoSon"), el("p", { class: "answer" }, run.text)) : null,
+    );
+  } catch (error) {
+    if (error instanceof Unauthorized) return logout("Token recusado.");
+    setStatus(error.message, true);
+  }
 }
 
-// A fita: cada passo no seu lugar e com a sua duração, da rota à resposta.
 function tape(spans) {
   if (!spans.length) return el("p", { class: "hint" }, "Esta execução é anterior ao registro dos passos.");
   const starts = spans.map((s) => Date.parse(s.started_at));
@@ -151,93 +191,122 @@ function stepTable(spans) {
   if (!spans.length) return null;
   return el("table", { class: "steps" },
     el("thead", {}, el("tr", {}, ["Passo", "Nome", "Resultado", "Tempo", "Tokens", "Detalhe"].map((h) => el("th", { scope: "col" }, h)))),
-    el("tbody", {}, spans.map((s) =>
-      el("tr", { class: s.status },
-        el("td", {}, el("span", { class: `dot ${s.kind}` }), KINDS[s.kind] || s.kind),
-        el("td", {}, s.name),
-        el("td", {}, s.error_code ? `${s.status} (${s.error_code})` : s.status),
-        el("td", { class: "num" }, ms(s.duration_ms)),
-        el("td", { class: "num" }, s.tokens ?? "—"),
-        el("td", { class: "detail-cell" }, s.detail || ""),
-      ))),
+    el("tbody", {}, spans.map((s) => el("tr", { class: s.status },
+      el("td", {}, el("span", { class: `dot ${s.kind}` }), KINDS[s.kind] || s.kind),
+      el("td", {}, s.name),
+      el("td", {}, s.error_code ? `${s.status} (${s.error_code})` : s.status),
+      el("td", { class: "num" }, ms(s.duration_ms)),
+      el("td", { class: "num" }, s.tokens ?? "—"),
+      el("td", { class: "detail-cell" }, s.detail || ""),
+    ))),
   );
 }
 
 // ---------- visão geral ----------
+let overviewDays = 7;
+
 async function loadOverview() {
-  const o = await api("/observability?days=7");
-  const peak = Math.max(...o.days.map((d) => d.runs_total), 1);
-  const days = el("div", { class: "days" }, [...o.days].reverse().map((d) => {
-    const bar = el("span", { class: "bar" });
-    bar.style.height = `${(d.runs_total / peak) * 100}%`;
-    const failed = el("span", { class: "bar failed" });
-    failed.style.height = `${(d.failed / peak) * 100}%`;
-    return el("div", { class: "day" },
-      el("div", { class: "bars" }, bar, failed),
-      el("strong", {}, String(d.runs_total)),
-      el("span", {}, new Date(`${d.day}T12:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit" })),
-      el("span", { class: "cost" }, d.runs_total ? usd(d.cost_usd) : "—"),
-    );
-  }));
-  const total = o.days.reduce((sum, d) => sum + (d.cost_usd || 0), 0);
-  const unpriced = o.days.reduce((sum, d) => sum + d.runs_without_cost, 0);
+  const o = await api(`/observability?days=${overviewDays}`);
+  const total = o.days.reduce((sum, day) => sum + day.runs_total, 0);
+  const failed = o.days.reduce((sum, day) => sum + day.failed, 0);
+  const waiting = o.days.reduce((sum, day) => sum + day.waiting_approval, 0);
+  const totalCost = o.days.reduce((sum, day) => sum + (day.cost_usd || 0), 0);
+  const unpriced = o.days.reduce((sum, day) => sum + day.runs_without_cost, 0);
+  const successful = Math.max(total - failed - waiting, 0);
+  const peak = Math.max(...o.days.map((day) => day.runs_total), 1);
+  const period = el("select", { id: "overview-range", "aria-label": "Período da visão geral", on: { change: () => {
+    overviewDays = Number($("overview-range").value);
+    loadOverview().catch((error) => setStatus(error.message, true));
+  } } },
+  [7, 14, 30].map((days) => el("option", { value: days }, `${days} dias`)),
+  );
+  period.value = String(overviewDays);
+  const chart = el("div", { class: "chart", role: "group", "aria-label": `Execuções nos últimos ${overviewDays} dias` },
+    el("div", { class: "chart-scale", "aria-hidden": "true" }, el("span", {}, String(peak)), el("span", {}, String(Math.ceil(peak / 2))), el("span", {}, "0")),
+    el("div", { class: "chart-bars" }, [...o.days].reverse().map((day) => {
+      const failedHeight = day.failed / peak * 100;
+      const waitingHeight = day.waiting_approval / peak * 100;
+      return el("div", { class: "chart-column", role: "img", "aria-label": `${day.day}: ${day.runs_total} execuções, ${day.failed} falhas e ${day.waiting_approval} aguardando aprovação` },
+        el("div", { class: "chart-bar" },
+          el("span", { class: "bar-total", style: `height: ${Math.max(day.runs_total / peak * 100, day.runs_total ? 2 : 0)}%` }),
+          el("span", { class: "bar-failed", style: `height: ${failedHeight}%` }),
+          el("span", { class: "bar-waiting", style: `height: ${waitingHeight}%; bottom: ${failedHeight}%` }),
+        ),
+        el("strong", {}, String(day.runs_total)),
+        el("span", {}, new Date(`${day.day}T12:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit" })),
+      );
+    })),
+  );
   $("overview").replaceChildren(
-    el("h2", {}, "Últimos 7 dias"),
-    el("p", { class: "lede" },
-      `${o.days.reduce((s, d) => s + d.runs_total, 0)} execuções, US$ ${total.toFixed(2).replace(".", ",")} no modelo` +
-      (unpriced ? `, sem contar ${unpriced} sem preço configurado.` : ".")),
-    days,
+    el("div", { class: "section-heading" },
+      el("div", {}, el("p", { class: "eyebrow" }, "Observabilidade"), el("h2", {}, "Visão geral"), el("p", { class: "lede compact" }, `${number(total)} execuções analisadas no período selecionado.`)),
+      el("div", { class: "heading-actions" }, period, el("button", { type: "button", class: "secondary", on: { click: () => loadOverview().catch((error) => setStatus(error.message, true)) } }, "Atualizar")),
+    ),
+    el("div", { class: "kpis" },
+      metric("Execuções", number(total), `${number(successful)} concluídas`, "blue"),
+      metric("Falhas", number(failed), total ? percent(failed / total * 100) + " do total" : "Nenhuma no período", failed ? "red" : "green"),
+      metric("Custo", totalCost ? usd(totalCost) : "—", unpriced ? `${number(unpriced)} sem preço` : "Todos precificados", "purple"),
+      metric("P95", ms(o.run_latency.p95_ms), `${number(o.run_latency.count)} medições`, "orange"),
+    ),
+    el("section", { class: "chart-card" },
+      el("div", { class: "card-heading" }, el("div", {}, el("h3", {}, "Ritmo de execuções"), el("p", { class: "hint" }, "Total, falhas e aprovações pendentes por dia.")),
+        el("div", { class: "legend" }, legend("bar-total", "total"), legend("bar-failed", "falhas"), legend("bar-waiting", "aprovação"))),
+      chart,
+    ),
     el("div", { class: "grid" },
       block("Latência", el("dl", { class: "facts" },
         el("dt", {}, "Execução (mediana / pior 5%)"), el("dd", {}, `${ms(o.run_latency.p50_ms)} / ${ms(o.run_latency.p95_ms)}`),
         el("dt", {}, "Voz até o 1º áudio"), el("dd", {}, `${ms(o.voice_first_audio.p50_ms)} / ${ms(o.voice_first_audio.p95_ms)}`),
-        el("dt", {}, "Fila do worker"), el("dd", {}, `${o.outbox_pending} pendentes, ${o.outbox_dead_letter} com falha`),
+        el("dt", {}, "Fila do worker"), el("dd", {}, `${number(o.outbox_pending)} pendentes · ${number(o.outbox_dead_letter)} com falha`),
       )),
-      block("Falhas", list(o.failures, (f) => `${f.code}: ${f.count}`, "Nenhuma falha no período.")),
-      block("Ferramentas", list(o.tools, (t) => `${t.name}: ${t.calls} usos, ${t.errors} sem sucesso, ${ms(t.avg_ms)} em média`, "Nenhuma ferramenta usada.")),
-      block("Autorizações", list(o.approvals, (a) => `${ACTION_STATES[a.state] || a.state}: ${a.count}`, "Nenhum pedido de aprovação.")),
+      block("Falhas", list(o.failures, (f) => `${f.code}: ${number(f.count)}`, "Nenhuma falha no período.")),
+      block("Ferramentas", list(o.tools, (t) => `${t.name}: ${number(t.calls)} usos · ${number(t.errors)} sem sucesso · ${ms(t.avg_ms)} em média`, "Nenhuma ferramenta usada.")),
+      block("Autorizações", list(o.approvals, (a) => `${ACTION_STATES[a.state] || a.state}: ${number(a.count)}`, "Nenhum pedido de aprovação.")),
       block("Skills", list(o.skills, (s) => `${s.id} ${s.version} (${s.status}, aprovada em ${when(s.approved_at)})`, "Nenhuma skill aprovada.")),
       block("Mudanças de configuração", list(o.config_changes, (c) => `${when(c.changed_at)}: ${c.keys.join(", ") || "primeiro registro"}`, "Nenhuma mudança registrada.")),
     ),
   );
 }
 
+function metric(label, value, note, tone) {
+  return el("article", { class: `metric ${tone}` }, el("span", { class: "metric-label" }, label), el("strong", {}, value), el("small", {}, note));
+}
+function legend(className, label) { return el("span", { class: "legend-item" }, el("i", { class: className }), label); }
 const block = (title, body) => el("section", { class: "block" }, el("h3", {}, title), body);
-const list = (items, text, empty) =>
-  items.length ? el("ul", {}, items.map((item) => el("li", {}, text(item)))) : el("p", { class: "hint" }, empty);
+const list = (items, text, empty) => items.length ? el("ul", {}, items.map((item) => el("li", {}, text(item)))) : el("p", { class: "hint" }, empty);
 
 // ---------- autorizações ----------
 async function loadActions() {
   const actions = await api("/actions");
   $("action-list").replaceChildren(
-    ...(actions.length
-      ? actions.map(actionCard)
-      : [el("p", { class: "hint" }, "Nada esperando aprovação.")]),
+    ...(actions.length ? actions.map(actionCard) : [el("div", { class: "empty-state panel-empty" },
+      el("strong", {}, "Tudo em ordem"), el("span", {}, "Não há nenhuma ação externa esperando sua decisão."),
+    )]),
   );
 }
 
 function actionCard(action) {
   const card = el("article", { class: "action" },
-    el("h3", {}, action.tool),
-    el("p", { class: "hint" }, `${action.tool_description ? `${action.tool_description}. ` : ""}Vale até ${when(action.expires_at)}.`),
-    el("pre", {}, JSON.stringify(action.arguments, null, 2)),
+    el("div", { class: "action-heading" }, el("div", {}, el("p", { class: "eyebrow" }, "Aprovação necessária"), el("h3", {}, action.tool)), el("span", { class: "badge pending" }, "aguardando")),
+    el("p", { class: "hint" }, `${action.tool_description ? `${action.tool_description}. ` : ""}Expira em ${when(action.expires_at)}.`),
+    el("details", {}, el("summary", {}, "Ver argumentos"), el("pre", {}, JSON.stringify(action.arguments, null, 2))),
   );
   const decide = async (approve) => {
-    for (const b of card.querySelectorAll("button")) b.disabled = true;
+    for (const button of card.querySelectorAll("button")) button.disabled = true;
     try {
       await api(`/actions/${action.id}/decision`, { method: "POST", body: JSON.stringify({ approve }) });
       if (approve) await api(`/actions/${action.id}/resume`, { method: "POST", body: "{}" });
-      setStatus(approve ? "Aprovado e executado." : "Negado.");
+      setStatus(approve ? "Ação aprovada e executada." : "Ação negada.");
       await loadActions();
     } catch (error) {
       if (error instanceof Unauthorized) return logout("Token recusado.");
       setStatus(error.message, true);
-      for (const b of card.querySelectorAll("button")) b.disabled = false;
+      for (const button of card.querySelectorAll("button")) button.disabled = false;
     }
   };
   card.append(el("div", { class: "choices" },
     el("button", { type: "button", class: "deny", on: { click: () => decide(false) } }, "Negar"),
-    el("button", { type: "button", class: "approve", on: { click: () => decide(true) } }, "Aprovar"),
+    el("button", { type: "button", class: "approve", on: { click: () => decide(true) } }, "Aprovar e executar"),
   ));
   return card;
 }
@@ -260,7 +329,17 @@ $("login-form").addEventListener("submit", (event) => {
   show(current);
 });
 $("logout").addEventListener("click", () => logout());
-$("more").addEventListener("click", () => loadRuns(false).catch((e) => setStatus(e.message, true)));
+$("more").addEventListener("click", () => loadRuns(false).catch((error) => setStatus(error.message, true)));
+$("refresh-runs").addEventListener("click", () => load("runs"));
+$("run-search").addEventListener("input", renderRuns);
+$("channel-filter").addEventListener("change", renderRuns);
+$("status-filter").addEventListener("change", renderRuns);
+$("clear-filters").addEventListener("click", () => {
+  $("run-search").value = "";
+  $("channel-filter").value = "all";
+  $("status-filter").value = "all";
+  renderRuns();
+});
 for (const button of document.querySelectorAll("[data-tab]")) button.addEventListener("click", () => show(button.dataset.tab));
 
 if (sessionStorage.getItem(KEY)) show("runs");
