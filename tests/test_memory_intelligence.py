@@ -91,6 +91,7 @@ def test_metrics_count_states_sources_contradictions_and_jobs(tmp_path: Path) ->
         "document": {"active": 1},
     }
     assert (metrics.contradictions, metrics.corroborated) == (1, 1)
+    assert (metrics.active_relations, metrics.connected_entities) == (2, 3)
     assert metrics.jobs == {"extract:failed": 1, "extract:pending": 1}
     assert metrics.job_errors == {"invalid_output": 1}
     assert metrics.documents == {"active": 1}
@@ -100,15 +101,19 @@ def test_panel_has_only_counts(tmp_path: Path) -> None:
     db = seed(tmp_path)
     with closing(connect(db)) as connection:
         panel = render_memory(memory_metrics(connection))
-    assert "| Contradições (mesmo trio ativo e retirado) | 1 |" in panel
-    assert "| memory_fact | 1 | 2 | 1 |" in panel
+    assert "| Relações aprovadas | 2 |" in panel
+    assert "| Entidades conectadas | 3 |" in panel
+    assert "| Possíveis contradições | 1 |" in panel
+    assert "| Memória | 1 | 2 | 1 |" in panel
     assert "| extract / failed | 1 |" in panel
+    assert "[[Memoria/Usuario/Fatos|O que o NeoSon lembra de você]]" in panel
     assert not [text for text in PRIVATE if text in panel]
     assert "memory_fact:1" not in panel and "a" * 64 not in panel
     with closing(connect(tmp_path / "vazio.db")) as connection:
         migrate(connection)
         empty = render_memory(memory_metrics(connection))
-    assert "| — | 0 | 0 | 0 |" in empty
+    assert "Ainda não há conexões aprovadas no grafo" in empty
+    assert "| Nenhuma relação extraída | 0 | 0 | 0 |" in empty
 
 
 def test_exporter_writes_the_panel_idempotently_and_home_links_it(
@@ -142,4 +147,4 @@ def test_graph_review_refreshes_the_panel(
     pending = fact("Lia Prado", "Bruno Reis Co", "memory_fact:4", FactStatus.PENDING)
     assert graph_main.main(["activate", pending.id]) == 0
     panel = (tmp_path / "vault" / PANEL).read_text(encoding="utf-8")
-    assert "| Fatos pendentes de revisão | 0 |" in panel
+    assert "| Relações pendentes | 0 |" in panel

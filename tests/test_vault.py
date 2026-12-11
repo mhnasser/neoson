@@ -299,7 +299,8 @@ def test_worker_exports_the_vault_without_conversation_content(
     assert "| sem-preco | 1 |" in costs and "| — |" in costs
     home = (vault / "Dashboard/Home.md").read_text(encoding="utf-8")
     panel = (vault / "Dashboard/Painel-Web.md").read_text(encoding="utf-8")
-    assert "[[Dashboard/Painel-Web|Painel web]]" in home
+    assert "[[Dashboard/Painel-Web|Execuções e autorizações]]" in home
+    assert "[[Dashboard/Memory-Intelligence|Memória e conexões]]" in home
     assert '<iframe src="http://127.0.0.1:8000/painel"' in panel
 
 
@@ -360,5 +361,5 @@ def test_worker_can_regenerate_the_vault_from_the_database(
     assert main(["--export-vault"]) == 0
 
     home = (tmp_path / "vault" / "Dashboard" / "Home.md").read_text(encoding="utf-8")
-    assert "# NeoSon — Home" in home
+    assert "# NeoSon — visão geral" in home
     assert len(list((tmp_path / "vault" / "Metricas" / "Diarias").glob("*.md"))) == 7

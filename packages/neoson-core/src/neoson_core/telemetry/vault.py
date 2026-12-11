@@ -127,26 +127,40 @@ def render_home(
         f"{_usd(d.cost_usd)} |"
         for d in days
     )
+    if not rows:
+        rows = "| Nenhuma execução registrada | 0 | — | 0 | — |"
     last = (
         f"{system.last_run_at.astimezone(zone):%d/%m/%Y %H:%M}"
         if system.last_run_at
         else "nenhuma"
     )
+    runs = sum(day.runs_total for day in days)
+    failed = sum(day.failed for day in days)
+    waiting = sum(day.waiting_approval for day in days)
     return (
         frontmatter({"tipo": "neoson-dashboard", "painel": "Home"})
-        + "\n# NeoSon — Home\n\n"
-        f"Última execução: {last}\n\n"
+        + "\n# NeoSon — visão geral\n\n"
+        "Este é um retrato do último export do vault. "
+        f"Última execução registrada: {last}.\n\n"
+        "## Onde encontrar cada informação\n\n"
+        "- [[Dashboard/Painel-Web|Execuções e autorizações]]: veja o que aconteceu "
+        "e decida ações pendentes. Precisa do túnel SSH.\n"
+        "- [[Dashboard/Memory-Intelligence|Memória e conexões]]: veja o que foi "
+        "lembrado e se há relações aprovadas no grafo.\n"
+        "- [[Dashboard/LLM-Custos|Uso do modelo]] e "
+        "[[Dashboard/Voz-Custos|uso da voz]]: confira consumo e custos conhecidos.\n"
+        "- [[Dashboard/NeoSon-System|Saúde do sistema]]: veja a fila e falhas "
+        "que exigem atenção.\n"
+        "- [[Dashboard/Skills-Learning|Skills e aprendizado]]: veja habilidades "
+        "aprovadas e propostas.\n\n"
         "## Últimos 7 dias\n\n"
+        f"{runs} execuções; {failed} falhas; {waiting} aguardando aprovação. "
+        "Os custos abaixo podem ser parciais quando falta preço.\n\n"
         "| Dia | Execuções | Sucesso | Tokens | Custo |\n|---|---|---|---|---|\n"
         f"{rows}\n\n## Avisos\n\n"
         + ("\n".join(warnings) if warnings else "Nenhum aviso.")
-        + "\n\nPainéis: [[Dashboard/Painel-Web|Painel web]] · "
-        "[[Dashboard/LLM-Custos|LLM & Custos]] · "
-        "[[Dashboard/Voz-Custos|Voz & Custos]] · "
-        "[[Dashboard/NeoSon-System|NeoSon System]] · "
-        "[[Dashboard/Skills-Learning|Skills & Learning]] · "
-        "[[Dashboard/Router-Lab|Router Lab]] · "
-        "[[Dashboard/Memory-Intelligence|Memory Intelligence]]\n"
+        + "\n\nO [[Dashboard/Router-Lab|Router Lab]] é opcional e só aparece "
+        "quando o laboratório é executado.\n"
     )
 
 
