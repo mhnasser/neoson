@@ -599,7 +599,8 @@ def test_long_speech_strips_markdown_and_links_before_synthesis() -> None:
     engine, speech = Engine(), Speech()
     engine.result = replace(
         engine.result,
-        text="**Agenda**\n- Pediatra às 13h\n- Veja https://exemplo.com/x",
+        text="**Agenda**\n- Pediatra às 13h\n- Veja https://exemplo.com/x\n"
+        "Seu filho é Theo (#3, #7).",
     )
     pipeline = VoicePipeline(
         engine, speech, speech, TEXT_LIMITS, max_speech_chars=1500, long_speech=True
@@ -608,6 +609,7 @@ def test_long_speech_strips_markdown_and_links_before_synthesis() -> None:
     sent = " ".join(speech.outputs)
     assert "o link" in sent and "Pediatra às 13h" in sent
     assert not any(mark in sent for mark in ("*", "#", "http")) and "- " not in sent
+    assert "Seu filho é Theo." in sent and "7" not in sent
 
 
 def test_long_speech_failure_on_later_sentence_sends_no_audio() -> None:

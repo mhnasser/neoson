@@ -163,6 +163,24 @@ def test_emojis_and_emoticons_are_dropped_from_speech() -> None:
     assert set(FACES.values()) == set(get_args(Expression))
 
 
+def test_profile_item_ids_are_not_spoken() -> None:
+    def spoken(text: str) -> str:
+        return " ".join(for_speech(text).split())
+
+    assert spoken("#12 Se chama Ana, #3 estudou em Santo André.") == (
+        "Se chama Ana, estudou em Santo André."
+    )
+    assert spoken("Treino #4 às 10:30.") == "Treino às 10:30."
+    # Como o modelo cita os itens ao seguir a skill do perfil.
+    assert spoken("Prefere Mestre Ana (#1, #15). Carreira em dados (#4, #8–14).") == (
+        "Prefere Mestre Ana. Carreira em dados."
+    )
+    assert spoken("Mora em Santo André (#2 e #5).") == "Mora em Santo André."
+    assert spoken("O canal #geral e a linguagem C# ficam.") == (
+        "O canal #geral e a linguagem C# ficam."
+    )
+
+
 def test_splitter_cuts_long_run_on_at_comma() -> None:
     text = "a" * 150 + ", " + "b" * 108
     splitter = SentenceSplitter()

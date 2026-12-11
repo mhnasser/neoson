@@ -35,6 +35,9 @@ SpeechSink = Callable[[int, bytes, str | None], Awaitable[None]]
 EMOJI = "\U0001f000-\U0001faff⌀-⏿☀-➿⬀-⯿️‍⃣\U000e0020-\U000e007f"
 # Um emoji por vez, ou um emoticon ASCII solto entre espaços (não pega "10:30").
 EMOTES = re.compile(rf"[{EMOJI}]|(?<!\S)(?:[:;=]-?[()DPpOo/*3|]|\^_?\^|<3)(?!\S)")
+# Ids de itens do perfil (`#12`, `(#1, #8–14)`), que o prompt mostra e o modelo cita.
+_ITEM_ID = r"#\d+(?:\s*[–-]\s*#?\d+)?\b"
+ITEM_IDS = re.compile(rf"\s*\((?:\s*{_ITEM_ID}\s*(?:,|e\b)?)+\s*\)|{_ITEM_ID}")
 FACES = {
     emote: face
     for face, emotes in (
@@ -178,7 +181,7 @@ def read_wav(
 def for_speech(text: str) -> str:
     """Texto entregue à síntese: sem emojis (o rosto mostra) e com a grafia que soa
     como a pronúncia certa."""
-    text = EMOTES.sub("", text)
+    text = ITEM_IDS.sub("", EMOTES.sub("", text))
     for pattern, spoken in PRONUNCIATIONS:
         text = pattern.sub(spoken, text)
     return text
@@ -543,7 +546,8 @@ class VoicePipeline:
         self, text: str, deadline: float
     ) -> tuple[AudioClip | None, AudioStatus, int]:
         """Fala a resposta pronta, frase a frase, num único áudio."""
-        spoken = " ".join(for_speech(without_markdown(text)).split())
+        # for_speech antes: without_markdown tira o "#" dos ids dos itens do perfil.
+        spoken = " ".join(without_markdown(for_speech(text)).split())
         if len(spoken) > self.max_speech_chars:
             return None, "text_too_long", 0
         # Frases curtas ficam dentro do limite por chamada dos sintetizadores.
