@@ -21,7 +21,7 @@ O gateway continua só em `127.0.0.1` na Pi. Do PC, abra um túnel e use o naveg
 ssh -N -L 8000:127.0.0.1:8000 <usuario>@<host-da-pi>
 ```
 
-No Obsidian desktop, abra o vault do NeoSon, siga **Dashboard → Home → Painel web** e passe
+No Obsidian desktop, abra o vault do NeoSon, siga **Dashboard → Home → Execuções e autorizações** e passe
 para a visualização de leitura. A nota `Dashboard/Painel-Web.md` incorpora as três abas do
 painel. Se ainda não existir, execute `neoson-worker --export-vault` na Pi e atualize o espelho
 do vault no PC. Também é possível abrir `http://127.0.0.1:8000/painel` numa aba.

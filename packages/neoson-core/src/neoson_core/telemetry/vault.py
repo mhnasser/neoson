@@ -167,15 +167,15 @@ def render_web_panel() -> str:
     return (
         frontmatter({"tipo": "neoson-dashboard", "painel": "Painel web"})
         + "\n# Painel web do NeoSon\n\n"
-        "Abra o túnel SSH para a Pi antes de usar este painel. "
-        "O gateway continua em `127.0.0.1` na Pi; "
-        "o endereço abaixo é o túnel no seu computador.\n\n"
-        "```bash\nssh -N -L 8000:127.0.0.1:8000 <usuario>@<host-da-pi>\n```\n\n"
-        "Na visualização de leitura do Obsidian, entre com o token do gateway "
-        "dentro do painel. Ele não é salvo nesta nota.\n\n"
+        "Com o túnel SSH ativo, entre com o token do gateway no painel abaixo. "
+        "O token não é salvo nesta nota.\n\n"
         '<iframe src="http://127.0.0.1:8000/painel" title="Painel do NeoSon" '
         'width="100%" height="850" referrerpolicy="no-referrer"></iframe>\n\n'
-        "[Abrir o painel em uma aba](http://127.0.0.1:8000/painel)\n"
+        "[Abrir o painel em uma aba](http://127.0.0.1:8000/painel)\n\n"
+        "## Se o painel não abrir\n\n"
+        "Abra o túnel no computador e recarregue esta nota em visualização de leitura. "
+        "O gateway continua só em `127.0.0.1` na Pi.\n\n"
+        "```bash\nssh -N -L 8000:127.0.0.1:8000 <usuario>@<host-da-pi>\n```\n"
     )
 
 
