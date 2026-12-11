@@ -30,6 +30,8 @@ caminho. Deslizar além dessa margem cancela o toque longo; esfregar faz carinho
 - **3 toques rápidos** (até 0,5 s entre eles): mostra a imagem ao vivo da câmera em tela
   cheia, por cima do rosto. Esfregar no meio da sequência a cancela;
 - **2 toques rápidos**, com a câmera aberta: fecha a câmera e volta ao rosto;
+- **pela voz**, com a câmera ligada no gateway: "mostra o que você está vendo" abre a
+  câmera e "volta ao normal" volta ao rosto (ver `camera-look.md`);
 - **segurar 3 s com o dedo parado** no rosto, ou **Esc**: fecha o rosto e devolve a área de
   trabalho (para, por exemplo, reiniciar a Pi pelo menu). O atalho "Rosto do NeoSon" no menu
   reabre o rosto. Esfregar por mais de 3 s não fecha; com a câmera aberta, segurar não fecha

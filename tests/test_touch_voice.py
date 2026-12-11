@@ -195,6 +195,31 @@ def test_farewell_returns_to_wake_word_and_a_new_call_can_start_again(
     assert robot.activate() and robot.answered and capture.calls == 2
 
 
+def test_screen_choice_of_the_answer_goes_to_the_window() -> None:
+    response = VoiceResponse(
+        run_id=uuid4(),
+        session_id=uuid4(),
+        text="Olha só.",
+        status="completed",
+        screen="camera",
+        audio_base64=base64.b64encode(silent_wav()).decode(),
+    )
+
+    class Gateway:
+        def events(self, *args: Any) -> Iterator[VoiceEvent]:
+            yield VoiceCompleted(result=response)
+
+    capture, playback, display = FakeCapture(), FakePlayback(), StatusDisplay()
+    controller = VoiceController(capture, playback, display, Gateway())
+    screen = face.ScreenControl()
+    robot = ContinuousRobot(
+        controller, display, lambda: True, start=lambda w: w(), screen=screen
+    )
+    robot.check()
+    assert robot.activate()
+    assert screen.requests.get_nowait() == "camera" and screen.requests.empty()
+
+
 def test_offline_or_stopped_robot_never_wakes() -> None:
     robot, capture, gateway, jobs = runtime(lambda: False)
     wake, mic, detector = listener(robot)

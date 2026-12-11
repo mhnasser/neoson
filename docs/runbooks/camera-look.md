@@ -6,7 +6,13 @@ O NeoSon pode responder a pedidos como “Olhe pela câmera e diga o que há ao 
 
 1. Confirme que a câmera aparece em `rpicam-hello --list-cameras` para o mesmo usuário do gateway. A ferramenta usa `rpicam-still` com saída JPEG em memória.
 2. No ambiente privado do gateway, configure `NEOSON_CAMERA_LOOK_ENABLED=true`. `OPENAI_API_KEY` e um modelo com visão em `NEOSON_LLM_MODEL` são necessários; `NEOSON_CAMERA_LOOK_MODEL` pode selecionar outro modelo com visão.
-3. Reinicie apenas o gateway. Faça um pedido explícito para olhar pela câmera e confira a descrição falada. Se a câmera estiver ocupada pela prévia na tela, feche a prévia e tente novamente.
+3. Reinicie o gateway. Pergunte algo que dependa de ver ("o que você está vendo?", "de que cor é isto?") e confira a descrição falada.
+
+## Mostrar a câmera na tela por voz
+
+Com a câmera ligada, o gateway também oferece ao modelo a ferramenta `screen_view`, só no canal de voz: pedidos como “mostra o que você está vendo” abrem a imagem ao vivo na tela de 7 polegadas, e “volta ao normal” traz o rosto de volta. Quem decide é o modelo; a resposta leva a escolha em `screen` e o robô abre ou fecha a mesma prévia dos 3 toques (limite de 5 minutos). A prévia não é gravada nem enviada.
+
+A câmera atende um programa por vez. Com a prévia aberta, o robô a fecha quando começa a pensar, para o gateway poder tirar a foto, e a reabre depois da resposta, a menos que ela peça o rosto. Por isso a imagem some por alguns segundos a cada pergunta. Com o painel de aprovação na tela, a prévia não abre. Reinicie também o serviço de voz do robô ao atualizar.
 
 O recurso vem desligado. Como o reconhecimento seguro do dono pela voz ainda está em desenvolvimento, ative somente quando o acesso físico ao microfone e os canais autenticados estiverem sob controle. Para desligar, defina `NEOSON_CAMERA_LOOK_ENABLED=false` e reinicie o gateway.
 

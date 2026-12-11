@@ -30,6 +30,7 @@ from neoson_robot.face import (
     Face,
     FullscreenGuard,
     Gestures,
+    ScreenControl,
     Stroke,
     TouchEvent,
     behave,
@@ -604,6 +605,49 @@ def test_camera_gestures_can_be_off_and_long_press_on_camera_keeps_it() -> None:
     assert not on.held(5.0 + 10 * HOLD_TO_CLOSE)
     on.camera_closed()
     assert not on.camera
+
+
+def test_voice_requests_use_the_same_camera_actions_as_taps() -> None:
+    off = Gestures(camera_enabled=False)
+    assert off.request("camera") is None and not off.camera
+
+    on = Gestures()
+    assert on.request("rosto") is None
+    assert on.request("camera") == "camera" and on.camera
+    assert on.request("camera") is None  # já aberta
+    assert on.request("rosto") == "rosto" and not on.camera
+    assert on.request("tv") is None
+
+
+def test_screen_control_pauses_while_thinking_and_follows_the_answer() -> None:
+    def drained(screen: ScreenControl) -> list[str]:
+        views = []
+        while not screen.requests.empty():
+            views.append(screen.requests.get_nowait())
+        return views
+
+    screen = ScreenControl()
+    screen.thinking()  # nada aberto: nada a liberar
+    screen.answered("camera")
+    assert drained(screen) == ["camera"]
+
+    # A câmera é de um programa por vez: libera ao pensar e volta depois,
+    # inclusive quando o turno falha sem resposta.
+    screen.showing_camera = True
+    screen.thinking()
+    assert drained(screen) == ["rosto"]
+    screen.showing_camera = False
+    screen.answered(None)
+    assert drained(screen) == ["camera"]
+
+    # Pedido de voltar ao rosto vence a volta automática.
+    screen.showing_camera = True
+    screen.thinking()
+    screen.showing_camera = False
+    screen.answered("face")
+    assert drained(screen) == ["rosto", "rosto"]
+    screen.answered(None)
+    assert drained(screen) == []
 
 
 def input_event(kind: int, code: int, value: int) -> bytes:

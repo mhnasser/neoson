@@ -844,6 +844,16 @@ class Gestures:
         self.camera = False
         self._taps = []
 
+    def request(self, view: str) -> str | None:
+        """Pedido da voz ("camera"/"rosto"): a mesma ação dos toques, se couber."""
+        if view == "camera" and self.camera_enabled and not self.camera:
+            self.camera = True
+            return "camera"
+        if view == "rosto" and self.camera:
+            self.camera_closed()
+            return "rosto"
+        return None
+
     def reset(self) -> None:
         """Esquece toques em curso (ex.: enquanto um painel de aprovação aparece)."""
         self._pressed_at = None
@@ -1021,6 +1031,30 @@ class CameraView:
             process.wait()
 
 
+class ScreenControl:
+    """Pedidos da voz para a tela ("camera" ou "rosto"), atendidos pela janela no
+    próximo quadro. `showing_camera` é escrito só pela janela."""
+
+    def __init__(self) -> None:
+        self.requests: queue.SimpleQueue[str] = queue.SimpleQueue()
+        self.showing_camera = False
+        self._resume = False
+
+    def thinking(self) -> None:
+        """A câmera atende um programa por vez: libera para a foto do servidor."""
+        if self.showing_camera:
+            self.requests.put("rosto")
+            self._resume = True
+
+    def answered(self, view: str | None) -> None:
+        """Fim do turno, com a escolha da resposta (ou None se não houve)."""
+        if view == "face":
+            self.requests.put("rosto")
+        elif view == "camera" or self._resume:
+            self.requests.put("camera")
+        self._resume = False
+
+
 def needs_fullscreen(width: int, height: int, screen_w: int, screen_h: int) -> bool:
     """A janela está visivelmente menor que a tela (tolerância de 5%)."""
     return width < screen_w * 0.95 or height < screen_h * 0.95
@@ -1038,6 +1072,7 @@ def run_window(
     status: Callable[[float], str] | None = None,
     prompt: Callable[[], tuple[str, bool] | None] | None = None,
     on_choice: Callable[[bool], None] | None = None,
+    screen: ScreenControl | None = None,
 ) -> None:
     """Desenha o rosto em Tk até Esc, toque longo ou `seconds` (0 = sem fim).
 
@@ -1222,7 +1257,14 @@ def run_window(
                 handle(gestures.release(at), at)
             else:
                 handle(gestures.move(at, *event), at)
+        while screen is not None and not screen.requests.empty():
+            view = screen.requests.get_nowait()
+            # A câmera em tela cheia esconderia os botões de aprovação.
+            if shown is None or view == "rosto":
+                handle(gestures.request(view), t)
         follow_camera(t)
+        if screen is not None:
+            screen.showing_camera = gestures.camera
         if (seconds and t >= seconds) or gestures.held(t):
             close()
             return

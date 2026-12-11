@@ -27,7 +27,13 @@ from neoson_contracts.events.v1.robot import RobotState
 from neoson_robot.chest_display import default_status_file, write_status
 from neoson_robot.client import ApprovalClient, GatewayError
 from neoson_robot.config import api_token, gateway_url
-from neoson_robot.face import Animator, CameraView, find_touchscreen, run_window
+from neoson_robot.face import (
+    Animator,
+    CameraView,
+    ScreenControl,
+    find_touchscreen,
+    run_window,
+)
 from neoson_robot.pipewire import PipeWirePlayback
 from neoson_robot.session_state import FileSessionState
 from neoson_robot.voice_client import HttpVoiceGateway
@@ -261,6 +267,7 @@ class ContinuousRobot:
         *,
         start: Callable[[Callable[[], None]], None] = background,
         approvals: ApprovalPanel | None = None,
+        screen: ScreenControl | None = None,
     ) -> None:
         self.controller, self.display, self.ready, self.start = (
             controller,
@@ -268,7 +275,7 @@ class ContinuousRobot:
             ready,
             start,
         )
-        self.approvals = approvals
+        self.approvals, self.screen = approvals, screen
         self.stop = threading.Event()
         self.online = threading.Event()
         self.answered = False  # abre a janela de conversa do WakeListener
@@ -324,8 +331,11 @@ class ContinuousRobot:
         self.answered = False
 
         def turn() -> None:
+            view = None
             try:
                 outcome = self.controller.interact(True, self.stop.is_set)
+                if outcome.response is not None:
+                    view = outcome.response.screen
                 self.answered = outcome.feedback is Feedback.NONE and not (
                     outcome.response is not None and outcome.response.end_conversation
                 )
@@ -338,6 +348,8 @@ class ContinuousRobot:
                 ):
                     self.approvals.refresh(outcome.response.run_id)
             finally:
+                if self.screen is not None:
+                    self.screen.answered(view)
                 self._work.release()
 
         try:
@@ -388,7 +400,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         detector = load_wake_word(args.wake_dir, args.wake_threshold)
         request = SpokenRequest(mic, args.seconds)
         animator = Animator()
-        display = StatusDisplay(args.status_file, face=animator.follow)
+        screen = ScreenControl()
+
+        def follow(state: str, seconds: float) -> None:
+            animator.follow(state, seconds)
+            if state == RobotState.THINKING:
+                screen.thinking()
+
+        display = StatusDisplay(args.status_file, face=follow)
         token = api_token()
         with httpx2.Client(base_url=url, timeout=35, follow_redirects=False) as http:
             controller = VoiceController(
@@ -411,6 +430,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ready,
                 start=lambda work: work(),
                 approvals=approvals,
+                screen=screen,
             )
             listener = WakeListener(mic, detector, request, runtime)
 
@@ -437,6 +457,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     camera=CameraView() if touch else None,
                     prompt=approvals.view,
                     on_choice=approvals.choose,
+                    screen=screen,
                 )
             finally:
                 runtime.stop.set()
