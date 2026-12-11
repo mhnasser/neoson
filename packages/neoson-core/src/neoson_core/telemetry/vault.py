@@ -140,12 +140,29 @@ def render_home(
         "| Dia | Execuções | Sucesso | Tokens | Custo |\n|---|---|---|---|---|\n"
         f"{rows}\n\n## Avisos\n\n"
         + ("\n".join(warnings) if warnings else "Nenhum aviso.")
-        + "\n\nPainéis: [[Dashboard/LLM-Custos|LLM & Custos]] · "
+        + "\n\nPainéis: [[Dashboard/Painel-Web|Painel web]] · "
+        "[[Dashboard/LLM-Custos|LLM & Custos]] · "
         "[[Dashboard/Voz-Custos|Voz & Custos]] · "
         "[[Dashboard/NeoSon-System|NeoSon System]] · "
         "[[Dashboard/Skills-Learning|Skills & Learning]] · "
         "[[Dashboard/Router-Lab|Router Lab]] · "
         "[[Dashboard/Memory-Intelligence|Memory Intelligence]]\n"
+    )
+
+
+def render_web_panel() -> str:
+    return (
+        frontmatter({"tipo": "neoson-dashboard", "painel": "Painel web"})
+        + "\n# Painel web do NeoSon\n\n"
+        "Abra o túnel SSH para a Pi antes de usar este painel. "
+        "O gateway continua em `127.0.0.1` na Pi; "
+        "o endereço abaixo é o túnel no seu computador.\n\n"
+        "```bash\nssh -N -L 8000:127.0.0.1:8000 <usuario>@<host-da-pi>\n```\n\n"
+        "Na visualização de leitura do Obsidian, entre com o token do gateway "
+        "dentro do painel. Ele não é salvo nesta nota.\n\n"
+        '<iframe src="http://127.0.0.1:8000/painel" title="Painel do NeoSon" '
+        'width="100%" height="850" referrerpolicy="no-referrer"></iframe>\n\n'
+        "[Abrir o painel em uma aba](http://127.0.0.1:8000/painel)\n"
     )
 
 
@@ -453,6 +470,7 @@ class VaultExporter:
             self._vault / DASHBOARD_DIR / "Home.md": render_home(
                 recent_days(connection, today, self._zone), system, self._zone
             ),
+            self._vault / DASHBOARD_DIR / "Painel-Web.md": render_web_panel(),
             self._vault / DASHBOARD_DIR / "LLM-Custos.md": render_costs(
                 model_usage(connection, today, self._zone)
             ),
