@@ -73,13 +73,14 @@ function show(tab) {
 }
 
 async function load(tab) {
-  setStatus("");
+  setStatus("Carregando dados...");
   const view = $(tab);
   view.setAttribute("aria-busy", "true");
   try {
     if (tab === "runs") await loadRuns(true);
     if (tab === "overview") await loadOverview();
     if (tab === "actions") await loadActions();
+    setStatus("");
   } catch (error) {
     if (error instanceof Unauthorized) return logout("Token recusado. Confira o NEOSON_API_TOKEN e cole de novo.");
     setStatus(error.message, true);
@@ -226,12 +227,15 @@ async function loadOverview() {
     el("div", { class: "chart-bars" }, [...o.days].reverse().map((day) => {
       const failedHeight = day.failed / peak * 100;
       const waitingHeight = day.waiting_approval / peak * 100;
+      const totalBar = el("span", { class: "bar-total" });
+      const failedBar = el("span", { class: "bar-failed" });
+      const waitingBar = el("span", { class: "bar-waiting" });
+      totalBar.style.height = `${Math.max(day.runs_total / peak * 100, day.runs_total ? 2 : 0)}%`;
+      failedBar.style.height = `${failedHeight}%`;
+      waitingBar.style.height = `${waitingHeight}%`;
+      waitingBar.style.bottom = `${failedHeight}%`;
       return el("div", { class: "chart-column", role: "img", "aria-label": `${day.day}: ${day.runs_total} execuções, ${day.failed} falhas e ${day.waiting_approval} aguardando aprovação` },
-        el("div", { class: "chart-bar" },
-          el("span", { class: "bar-total", style: `height: ${Math.max(day.runs_total / peak * 100, day.runs_total ? 2 : 0)}%` }),
-          el("span", { class: "bar-failed", style: `height: ${failedHeight}%` }),
-          el("span", { class: "bar-waiting", style: `height: ${waitingHeight}%; bottom: ${failedHeight}%` }),
-        ),
+        el("div", { class: "chart-bar" }, totalBar, failedBar, waitingBar),
         el("strong", {}, String(day.runs_total)),
         el("span", {}, new Date(`${day.day}T12:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit" })),
       );
@@ -245,13 +249,25 @@ async function loadOverview() {
     el("div", { class: "kpis" },
       metric("Execuções", number(total), `${number(successful)} concluídas`, "blue"),
       metric("Falhas", number(failed), total ? percent(failed / total * 100) + " do total" : "Nenhuma no período", failed ? "red" : "green"),
-      metric("Custo", totalCost ? usd(totalCost) : "—", unpriced ? `${number(unpriced)} sem preço` : "Todos precificados", "purple"),
+      metric("Custo conhecido", total > unpriced ? usd(totalCost) : "—", unpriced ? `${number(unpriced)} sem preço` : total ? "Todos precificados" : "Sem execuções", "purple"),
       metric("P95", ms(o.run_latency.p95_ms), `${number(o.run_latency.count)} medições`, "orange"),
     ),
     el("section", { class: "chart-card" },
       el("div", { class: "card-heading" }, el("div", {}, el("h3", {}, "Ritmo de execuções"), el("p", { class: "hint" }, "Total, falhas e aprovações pendentes por dia.")),
         el("div", { class: "legend" }, legend("bar-total", "total"), legend("bar-failed", "falhas"), legend("bar-waiting", "aprovação"))),
       chart,
+      el("details", {}, el("summary", {}, "Ver números de cada dia"),
+        el("table", { class: "steps chart-data" },
+          el("caption", {}, `Execuções, falhas e autorizações nos últimos ${overviewDays} dias`),
+          el("thead", {}, el("tr", {}, ["Dia", "Execuções", "Falhas", "Aguardando aprovação"].map((label) => el("th", { scope: "col" }, label)))),
+          el("tbody", {}, [...o.days].reverse().map((day) => el("tr", {},
+            el("th", { scope: "row" }, new Date(`${day.day}T12:00`).toLocaleDateString("pt-BR")),
+            el("td", { class: "num" }, number(day.runs_total)),
+            el("td", { class: "num" }, number(day.failed)),
+            el("td", { class: "num" }, number(day.waiting_approval)),
+          ))),
+        ),
+      ),
     ),
     el("div", { class: "grid" },
       block("Latência", el("dl", { class: "facts" },
@@ -289,7 +305,8 @@ function actionCard(action) {
   const card = el("article", { class: "action" },
     el("div", { class: "action-heading" }, el("div", {}, el("p", { class: "eyebrow" }, "Aprovação necessária"), el("h3", {}, action.tool)), el("span", { class: "badge pending" }, "aguardando")),
     el("p", { class: "hint" }, `${action.tool_description ? `${action.tool_description}. ` : ""}Expira em ${when(action.expires_at)}.`),
-    el("details", {}, el("summary", {}, "Ver argumentos"), el("pre", {}, JSON.stringify(action.arguments, null, 2))),
+    el("h4", {}, "Confira os argumentos antes de decidir"),
+    el("pre", {}, JSON.stringify(action.arguments, null, 2)),
   );
   const decide = async (approve) => {
     for (const button of card.querySelectorAll("button")) button.disabled = true;

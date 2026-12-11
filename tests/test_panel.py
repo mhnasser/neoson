@@ -109,6 +109,10 @@ def test_panel_has_ux_controls_for_filters_and_overview() -> None:
         selector in stylesheet
         for selector in (".filters", ".kpis", ".chart-card", ".empty-state")
     )
+    assert 'el("caption"' in script and 'scope: "row"' in script
+    assert "style:" not in script  # CSP não permite atributos style inline.
+    assert "Confira os argumentos antes de decidir" in script
+    assert "Ver argumentos" not in script
 
 
 def test_runs_are_listed_newest_first_with_pagination(tmp_path: Path) -> None:
