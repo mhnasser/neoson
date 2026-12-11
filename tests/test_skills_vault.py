@@ -190,7 +190,7 @@ def test_vault_has_only_aggregates_and_is_idempotent(
     assert "1.1.0 | approved | 1 | 100.0%" in panel
     assert "1.2.0 | active | 3 | 33.3%" in panel
     assert "2026-10-20 13:00:00 UTC; 1/2" in panel
-    assert "[[Dashboard/Skills-Learning|Skills & Learning]]" in (
+    assert "[[Dashboard/Skills-Learning|Skills e aprendizado]]" in (
         vault / "Dashboard/Home.md"
     ).read_text(encoding="utf-8")
     for path in vault.rglob("*.md"):
