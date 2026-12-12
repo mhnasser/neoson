@@ -184,6 +184,12 @@ Ferramentas disponíveis:
 - `profile_save` e `profile_forget`: perfil do dono, por seção (como chamar, família, trabalho,
   rotina, preferências, pessoas). Fica só no banco, separado da persona do NeoSon, e entra no
   prompt apenas no engine do dono; veja o [runbook do perfil](docs/runbooks/perfil-do-dono.md).
+- `task_create`, `task_list`, `task_update` e `task_cancel`: tarefas e lembretes que sobrevivem a
+  conversas e reinícios, guardados na tabela `tasks`. A regra fica no horário local do dono:
+  `once 2026-12-12 15:00`, `daily 09:00`, `weekdays 09:00`, `weekly mon,thu 09:00` ou `every 30m`
+  (de 5 a 1440 minutos). Dá para pausar, retomar e cancelar pelo número. Por enquanto as tarefas
+  só ficam registradas: avisar e executar no horário depende do relógio do gateway, ainda não
+  implementado, e o NeoSon diz isso ao criar uma tarefa.
 
 Para desenvolver sem
 chave da OpenAI, use `NEOSON_LLM_PROVIDER=echo`: o motor devolve o próprio texto recebido. Os
