@@ -13,6 +13,7 @@
     <nav class="tabs" aria-label="Seções do painel">
       <button type="button" data-tab="runs" aria-current="page">Execuções</button>
       <button type="button" data-tab="overview">Visão geral</button>
+      <button type="button" data-tab="tasks">Tarefas</button>
       <button type="button" data-tab="actions">Autorizações</button>
     </nav>
     <button type="button" id="logout" class="quiet">Sair</button>
@@ -79,6 +80,80 @@
     </section>
 
     <section id="overview" class="view" hidden></section>
+
+    <section id="tasks" class="view" hidden>
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Agenda</p>
+          <h2>Tarefas e lembretes</h2>
+          <p class="lede compact">Lembretes chegam pelo WhatsApp no horário. Trabalhos o NeoSon faz sozinho e manda o resultado.</p>
+        </div>
+        <button type="button" id="refresh-tasks" class="secondary">Atualizar</button>
+      </div>
+      <form id="task-form" class="filters task-form" aria-label="Nova tarefa">
+        <label class="field grow">
+          <span>O que lembrar ou fazer</span>
+          <input id="task-title" required minlength="2" maxlength="300" autocomplete="off">
+        </label>
+        <label class="field">
+          <span>Tipo</span>
+          <select id="task-kind">
+            <option value="reminder">Lembrete</option>
+            <option value="agent">Trabalho do NeoSon</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Quando</span>
+          <select id="task-repeat">
+            <option value="once">Uma vez</option>
+            <option value="daily">Todo dia</option>
+            <option value="weekdays">Dias úteis</option>
+            <option value="weekly">Dias da semana</option>
+            <option value="every">A cada N minutos</option>
+          </select>
+        </label>
+        <label class="field" id="task-date-field">
+          <span>Data</span>
+          <input id="task-date" type="date">
+        </label>
+        <label class="field" id="task-time-field">
+          <span>Hora</span>
+          <input id="task-time" type="time" value="08:00">
+        </label>
+        <fieldset class="field days" id="task-days">
+          <legend>Dias</legend>
+          <label><input type="checkbox" value="mon"> seg</label>
+          <label><input type="checkbox" value="tue"> ter</label>
+          <label><input type="checkbox" value="wed"> qua</label>
+          <label><input type="checkbox" value="thu"> qui</label>
+          <label><input type="checkbox" value="fri"> sex</label>
+          <label><input type="checkbox" value="sat"> sáb</label>
+          <label><input type="checkbox" value="sun"> dom</label>
+        </fieldset>
+        <label class="field" id="task-every-field">
+          <span>Minutos (5 a 1440)</span>
+          <input id="task-every" type="number" min="5" max="1440" value="60">
+        </label>
+        <label class="field grow" id="task-result-field">
+          <span>O que o trabalho deve entregar</span>
+          <input id="task-result" maxlength="300" autocomplete="off">
+        </label>
+        <button type="submit" class="approve">Criar</button>
+      </form>
+      <p id="task-error" class="error" role="alert"></p>
+      <div class="columns">
+        <div>
+          <h3>Abertas</h3>
+          <ol id="task-list" class="task-list" aria-live="polite"></ol>
+          <h3>Encerradas recentes</h3>
+          <ol id="task-closed" class="task-list"></ol>
+        </div>
+        <div>
+          <h3>Notificações</h3>
+          <ol id="notification-list" class="task-list"></ol>
+        </div>
+      </div>
+    </section>
 
     <section id="actions" class="view" hidden>
       <div class="section-heading">

@@ -1,6 +1,7 @@
 # Painel web
 
-O gateway serve um painel em `/painel` para ver o que o NeoSon fez e decidir aprovações:
+O gateway serve um painel em `/painel` para ver o que o NeoSon fez, cuidar das tarefas e decidir
+aprovações:
 
 - **Execuções:** lista das mais recentes, com canal, estado, duração e tokens. Ao escolher uma,
   aparecem a fita dos passos (cada passo com a sua duração real) e a tabela do trace: rota,
@@ -8,6 +9,12 @@ O gateway serve um painel em `/painel` para ver o que o NeoSon fez e decidir apr
 - **Visão geral:** últimos 7 dias, com execuções, falhas e custo por dia; latência mediana e dos
   5% piores (execução e voz até o primeiro áudio); falhas por código; uso das ferramentas;
   estados das autorizações; skills e versões; mudanças de configuração.
+- **Tarefas:** lembretes e trabalhos abertos (agenda, próxima execução, última falha), os
+  últimos encerrados e as notificações recentes com o estado de cada uma: agendada, na fila,
+  enviando ou entregue. O formulário cria um lembrete ou um trabalho do NeoSon com as mesmas
+  regras de horário que ele usa nas conversas, e cada tarefa aberta tem Pausar ou Retomar e
+  Cancelar. Cancelar pede um segundo clique e não tem volta. Trabalhos criados aqui gastam o
+  mesmo orçamento mensal das tarefas de fundo ([mensagens proativas](mensagens.md#mensagens-proativas)).
 - **Autorizações:** ações esperando decisão, com os argumentos completos, e os botões Negar e
   Aprovar. Aprovar já executa a ação, como no painel da tela touch.
 
@@ -21,10 +28,10 @@ O gateway continua só em `127.0.0.1` na Pi. Do PC, abra um túnel e use o naveg
 ssh -N -L 8000:127.0.0.1:8000 <usuario>@<host-da-pi>
 ```
 
-No Obsidian desktop, abra o vault do NeoSon, siga **Dashboard → Home → Execuções e autorizações** e passe
-para a visualização de leitura. A nota `Dashboard/Painel-Web.md` incorpora as três abas do
-painel. Se ainda não existir, execute `neoson-worker --export-vault` na Pi e atualize o espelho
-do vault no PC. Também é possível abrir `http://127.0.0.1:8000/painel` numa aba.
+No Obsidian desktop, abra o vault do NeoSon, siga **Dashboard → Home → Execuções, tarefas e
+autorizações** e passe para a visualização de leitura. A nota `Dashboard/Painel-Web.md`
+incorpora o painel inteiro. Se ainda não existir, execute `neoson-worker --export-vault` na Pi
+e atualize o espelho do vault no PC. Também é possível abrir `http://127.0.0.1:8000/painel` numa aba.
 
 Cole o `NEOSON_API_TOKEN` no formulário dentro do painel. O token fica só na sessão do painel
 (`sessionStorage`) e some ao fechá-lo; o botão Sair apaga na hora. O token e os argumentos das

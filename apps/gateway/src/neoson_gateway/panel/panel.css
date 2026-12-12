@@ -155,6 +155,28 @@ summary { cursor: pointer; color: var(--eye); font-weight: 650; }
 .deny { background: none; border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 1rem; }
 button:disabled { opacity: 0.5; cursor: wait; }
 
+.task-form .grow { flex: 2 1 16rem; }
+.task-form .approve { align-self: end; }
+.task-form .days { display: block; border: 0; margin: 0; padding: 0; min-width: auto; }
+.days legend { padding: 0; margin-bottom: 0.3rem; }
+.days label { display: inline-flex; align-items: center; gap: 0.2rem; margin-right: 0.5rem; color: var(--ink); font-weight: 500; font-size: 0.9rem; }
+.columns { display: grid; grid-template-columns: 3fr 2fr; gap: 1.5rem; align-items: start; }
+.task-list { list-style: none; margin: 0 0 1.5rem; padding: 0; display: grid; gap: 0.5rem; }
+.task { display: grid; gap: 0.25rem; background: var(--sheet); border: 1px solid var(--line); border-left: 4px solid var(--eye); border-radius: 10px; padding: 0.8rem 0.9rem; }
+.task.paused, .task.cancelled, .task.queued { border-left-color: var(--muted); }
+.task.done, .task.delivered { border-left-color: var(--success); }
+.task.sending, .task.scheduled { border-left-color: var(--wait); }
+.task.failing { border-left-color: var(--fail); }
+.task-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
+.task-head strong { overflow-wrap: anywhere; }
+.task .meta { color: var(--muted); font-size: 0.85rem; overflow-wrap: anywhere; }
+.task .meta.error { color: var(--fail); }
+.task .choices { justify-content: flex-start; margin-top: 0.4rem; }
+.task .choices button { padding: 0.35rem 0.75rem; }
+.note-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; line-height: 1.45; }
+.badge.active, .badge.done, .badge.delivered { background: #e7f6ed; color: var(--success); }
+.badge.sending, .badge.scheduled { background: #f1ebfb; color: var(--wait); }
+
 @media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 760px) {
   .top { flex-wrap: wrap; gap: 0.75rem; padding: 0.75rem 1rem; }
@@ -162,7 +184,7 @@ button:disabled { opacity: 0.5; cursor: wait; }
   main { padding: 1.25rem 1rem 2rem; }
   .section-heading, .detail-heading, .card-heading { flex-direction: column; }
   .heading-actions { width: 100%; justify-content: space-between; }
-  .split { grid-template-columns: 1fr; }
+  .split, .columns { grid-template-columns: 1fr; }
   .filters { align-items: stretch; }
   .field { flex: 1 1 8rem; }
   .filter-count { width: 100%; margin: 0; padding: 0; }

@@ -88,7 +88,7 @@ class SqliteTaskStore:
                 " attempts = attempts + 1 WHERE id = ?",
                 (claim_id, iso(now + timedelta(seconds=lease_seconds)), row["id"]),
             )
-        task = _task(row)
+        task = task_from_row(row)
         return Claimed(
             task=task,
             claim_id=claim_id,
@@ -177,7 +177,7 @@ class SqliteTaskStore:
             row = connection.execute(
                 "SELECT * FROM tasks WHERE id = ?", (task_id,)
             ).fetchone()
-        return None if row is None else _task(row)
+        return None if row is None else task_from_row(row)
 
     def _open_tasks(self) -> list[Task]:
         with closing(connect(self._path)) as connection:
@@ -185,7 +185,7 @@ class SqliteTaskStore:
                 f"SELECT * FROM tasks WHERE {_OPEN}"
                 " ORDER BY status = 'paused', next_run_at, id"
             ).fetchall()
-        return [_task(row) for row in rows]
+        return [task_from_row(row) for row in rows]
 
     def _save(self, task: Task) -> bool:
         with closing(connect(self._path)) as connection, transaction(connection):
@@ -208,7 +208,7 @@ class SqliteTaskStore:
             return cursor.rowcount == 1
 
 
-def _task(row: sqlite3.Row) -> Task:
+def task_from_row(row: sqlite3.Row) -> Task:
     return Task(
         id=row["id"],
         kind=cast(TaskKind, row["kind"]),

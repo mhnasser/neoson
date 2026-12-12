@@ -9,7 +9,9 @@ from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from pathlib import Path
 from uuid import UUID
 
+from neoson_core.engine.tasks import Task
 from neoson_core.infrastructure.db import connect, migrations, schema_version
+from neoson_core.memory.tasks import task_from_row
 from neoson_core.telemetry.metrics import (
     DailyMetrics,
     daily_metrics,
@@ -364,3 +366,80 @@ def _percentiles(values: list[float] | list[int]) -> Percentiles:
         return round(ordered[max(math.ceil(share * len(ordered)) - 1, 0)])
 
     return Percentiles(rank(0.5), rank(0.95), len(ordered))
+
+
+@dataclass(frozen=True, slots=True)
+class TaskView:
+    task: Task
+    last_error: str | None
+    updated_at: datetime
+
+
+def task_board(db: Path, closed_limit: int = 20) -> list[TaskView]:
+    """Abertas pela próxima execução, depois as últimas encerradas."""
+    with closing(connect(db)) as c:
+        rows = c.execute(
+            "SELECT * FROM tasks WHERE status IN ('active', 'paused')"
+            " ORDER BY status = 'paused', next_run_at, id"
+        ).fetchall()
+        rows += c.execute(
+            "SELECT * FROM tasks WHERE status IN ('done', 'cancelled')"
+            " ORDER BY updated_at DESC, id DESC LIMIT ?",
+            (closed_limit,),
+        ).fetchall()
+    return [
+        TaskView(
+            task_from_row(r), r["last_error"], datetime.fromisoformat(r["updated_at"])
+        )
+        for r in rows
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class NotificationView:
+    id: UUID
+    channel: str
+    text: str
+    urgency: str
+    task_id: int | None
+    created_at: datetime
+    deliver_after: datetime
+    acked_at: datetime | None
+    state: str  # scheduled, queued, sending ou delivered
+
+
+def notification_history(
+    db: Path, now: datetime, limit: int = 50
+) -> list[NotificationView]:
+    """Mais recentes primeiro; `sending` foi buscada pela ponte e ainda sem ack."""
+    if type(limit) is not int or not 1 <= limit <= MAX_PAGE:
+        raise ValueError(f"limit deve estar entre 1 e {MAX_PAGE}.")
+    with closing(connect(db)) as c:
+        rows = c.execute(
+            "SELECT * FROM notifications ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    items = []
+    for r in rows:
+        deliver_after = datetime.fromisoformat(r["deliver_after"])
+        acked = None if r["acked_at"] is None else datetime.fromisoformat(r["acked_at"])
+        if acked is not None:
+            state = "delivered"
+        elif r["claimed_at"] is not None:
+            state = "sending"
+        else:
+            state = "scheduled" if deliver_after > now else "queued"
+        items.append(
+            NotificationView(
+                UUID(r["id"]),
+                r["channel"],
+                r["text"],
+                r["urgency"],
+                r["task_id"],
+                datetime.fromisoformat(r["created_at"]),
+                deliver_after,
+                acked,
+                state,
+            )
+        )
+    return items

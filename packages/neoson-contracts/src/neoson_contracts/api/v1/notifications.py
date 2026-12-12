@@ -36,3 +36,22 @@ class NotificationAck(BaseModel):
 class NotificationAcked(BaseModel):
     protocol_version: Literal[1] = 1
     session_id: UUID
+
+
+class NotificationRecord(BaseModel):
+    """`sending`: a ponte buscou e não confirmou; `scheduled`: espera o horário."""
+
+    id: UUID
+    channel: Literal["whatsapp"]
+    text: str
+    urgency: Literal["low", "normal", "high"]
+    task_id: int | None
+    created_at: datetime
+    deliver_after: datetime
+    acked_at: datetime | None
+    state: Literal["scheduled", "queued", "sending", "delivered"]
+
+
+class NotificationHistory(BaseModel):
+    protocol_version: Literal[1] = 1
+    items: list[NotificationRecord]

@@ -47,6 +47,8 @@ modelo com contexto.
   para o dia seguinte.
 - Gateway fora do ar: a busca falha, a ponte registra `notification_poll_failed` e tenta
   de novo no ciclo seguinte.
+- As últimas notificações, com o estado de cada uma, aparecem na aba Tarefas do
+  [painel web](painel.md).
 
 ## Áudios
 

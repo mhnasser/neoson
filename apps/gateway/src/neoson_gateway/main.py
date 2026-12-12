@@ -2,6 +2,7 @@ import uvicorn
 
 from neoson_core.infrastructure.config import ConfigError, load_settings
 from neoson_core.infrastructure.logs import configure_logging
+from neoson_core.memory.tasks import SqliteTaskStore
 from neoson_gateway.app import create_app
 from neoson_gateway.composition import (
     api_token,
@@ -57,6 +58,7 @@ def main() -> None:
             notifications=notifications,
             clock=clock,
             clock_interval_seconds=settings.clock_interval_seconds,
+            tasks=SqliteTaskStore(settings.db_path),
             voice_replay=VoiceReplayGuard(
                 settings.db_path, settings.voice_request_window_seconds
             )

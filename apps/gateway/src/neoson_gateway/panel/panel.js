@@ -60,6 +60,7 @@ function setStatus(text, isError = false) {
 }
 
 // ---------- navegação ----------
+const TABS = ["runs", "overview", "tasks", "actions"];
 let current = "runs";
 
 function show(tab) {
@@ -68,7 +69,7 @@ function show(tab) {
     if (button.dataset.tab === tab) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   }
-  for (const id of ["runs", "overview", "actions"]) $(id).hidden = id !== tab;
+  for (const id of TABS) $(id).hidden = id !== tab;
   load(tab);
 }
 
@@ -79,6 +80,7 @@ async function load(tab) {
   try {
     if (tab === "runs") await loadRuns(true);
     if (tab === "overview") await loadOverview();
+    if (tab === "tasks") await loadTasks();
     if (tab === "actions") await loadActions();
     setStatus("");
   } catch (error) {
@@ -291,6 +293,133 @@ function legend(className, label) { return el("span", { class: "legend-item" }, 
 const block = (title, body) => el("section", { class: "block" }, el("h3", {}, title), body);
 const list = (items, text, empty) => items.length ? el("ul", {}, items.map((item) => el("li", {}, text(item)))) : el("p", { class: "hint" }, empty);
 
+// ---------- tarefas ----------
+const TASK_STATES = { active: "ativa", paused: "pausada", done: "concluída", cancelled: "cancelada" };
+const NOTE_STATES = { queued: "na fila", sending: "enviando", delivered: "entregue" };
+const URGENCY = { high: "alta", normal: "normal", low: "baixa" };
+const TASK_ERRORS = { run_failed: "a execução não terminou", engine_error: "erro interno ao rodar" };
+const isOpen = (task) => task.status === "active" || task.status === "paused";
+const emptyItem = (title, text) => el("li", { class: "empty-state" }, el("strong", {}, title), el("span", {}, text));
+
+async function loadTasks() {
+  const [board, notes] = await Promise.all([api("/tasks"), api("/notifications?limit=50")]);
+  renderTasks(board.items);
+  renderNotes(notes.items);
+}
+
+function renderTasks(items) {
+  const open = items.filter(isOpen);
+  const closed = items.filter((task) => !isOpen(task));
+  $("task-list").replaceChildren(...(open.length ? open.map(taskCard)
+    : [emptyItem("Nenhuma tarefa aberta.", "Crie uma acima ou peça ao NeoSon: “me lembra amanhã às 15h de…”.")]));
+  $("task-closed").replaceChildren(...(closed.length ? closed.map(taskCard)
+    : [emptyItem("Nada encerrado ainda.", "Lembretes de uma vez e tarefas canceladas aparecem aqui.")]));
+}
+
+function taskCard(task) {
+  const meta = [`#${task.id}`, task.schedule];
+  if (task.status === "active" && task.next_run_at) meta.push(`próxima ${when(task.next_run_at)}`);
+  if (task.kind === "agent") meta.push("trabalho do NeoSon");
+  if (!isOpen(task)) meta.push(`${TASK_STATES[task.status]} em ${when(task.updated_at)}`);
+  const item = el("li", { class: `task ${task.status}${task.last_error ? " failing" : ""}` },
+    el("div", { class: "task-head" }, el("strong", {}, task.title), el("span", { class: `badge ${task.status}` }, TASK_STATES[task.status] || task.status)),
+    el("span", { class: "meta" }, meta.join(" · ")),
+    task.expected_result ? el("span", { class: "meta" }, `Entregar: ${task.expected_result}`) : null,
+    task.last_error ? el("span", { class: "meta error" }, `Última falha: ${TASK_ERRORS[task.last_error] || task.last_error}`) : null,
+  );
+  if (isOpen(task)) {
+    const next = task.status === "active" ? "paused" : "active";
+    const label = task.status === "active" ? "Pausar" : "Retomar";
+    item.append(el("div", { class: "choices" },
+      el("button", { type: "button", class: "secondary", "aria-label": `${label} ${task.title}`, on: { click: () => changeTask(task.id, next, item) } }, label),
+      cancelButton(task, item),
+    ));
+  }
+  return item;
+}
+
+// Cancelar não tem volta: o primeiro clique só pede confirmação.
+function cancelButton(task, item) {
+  const button = el("button", { type: "button", class: "deny", "aria-label": `Cancelar ${task.title}` }, "Cancelar");
+  button.addEventListener("click", () => {
+    if (button.dataset.armed) return changeTask(task.id, "cancelled", item);
+    button.dataset.armed = "yes";
+    button.textContent = "Confirmar cancelamento";
+    button.setAttribute("aria-label", `Confirmar o cancelamento de ${task.title}`);
+  });
+  return button;
+}
+
+async function changeTask(id, status, item) {
+  for (const button of item.querySelectorAll("button")) button.disabled = true;
+  try {
+    const board = await api(`/tasks/${id}/status`, { method: "POST", body: JSON.stringify({ status }) });
+    renderTasks(board.items);
+    setStatus({ paused: "Tarefa pausada.", active: "Tarefa retomada.", cancelled: "Tarefa cancelada." }[status]);
+  } catch (error) {
+    if (error instanceof Unauthorized) return logout("Token recusado.");
+    setStatus(error.message, true);
+    for (const button of item.querySelectorAll("button")) button.disabled = false;
+  }
+}
+
+function renderNotes(items) {
+  $("notification-list").replaceChildren(...(items.length ? items.map((note) => el("li", { class: `task note ${note.state}` },
+    el("div", { class: "task-head" },
+      el("span", { class: "meta" }, [when(note.created_at), `urgência ${URGENCY[note.urgency] || note.urgency}`, note.task_id ? `tarefa #${note.task_id}` : null].filter(Boolean).join(" · ")),
+      el("span", { class: `badge ${note.state}` }, note.state === "scheduled" ? `agendada para ${when(note.deliver_after)}` : NOTE_STATES[note.state] || note.state),
+    ),
+    el("p", { class: "note-text" }, note.text),
+  )) : [emptyItem("Nenhuma notificação ainda.", "Lembretes e resultados de trabalhos aparecem aqui.")]));
+}
+
+function syncTaskForm() {
+  const repeat = $("task-repeat").value;
+  $("task-date-field").hidden = repeat !== "once";
+  $("task-time-field").hidden = repeat === "every";
+  $("task-days").hidden = repeat !== "weekly";
+  $("task-every-field").hidden = repeat !== "every";
+  $("task-result-field").hidden = $("task-kind").value !== "agent";
+  $("task-date").required = repeat === "once";
+  $("task-time").required = repeat !== "every";
+}
+
+function taskRule() {
+  const repeat = $("task-repeat").value;
+  const time = $("task-time").value;
+  if (repeat === "once") return `once ${$("task-date").value} ${time}`;
+  if (repeat === "every") return `every ${$("task-every").value}m`;
+  if (repeat === "weekly") {
+    const days = [...$("task-days").querySelectorAll("input:checked")].map((box) => box.value);
+    if (!days.length) throw new Error("Escolha pelo menos um dia da semana.");
+    return `weekly ${days.join(",")} ${time}`;
+  }
+  return `${repeat} ${time}`;
+}
+
+async function createTask(event) {
+  event.preventDefault();
+  const button = $("task-form").querySelector('[type="submit"]');
+  $("task-error").textContent = "";
+  button.disabled = true;
+  try {
+    const kind = $("task-kind").value;
+    const body = { title: $("task-title").value, rule: taskRule(), kind };
+    const result = $("task-result").value.trim();
+    if (kind === "agent" && result) body.expected_result = result;
+    const board = await api("/tasks", { method: "POST", body: JSON.stringify(body) });
+    renderTasks(board.items);
+    $("task-title").value = "";
+    $("task-result").value = "";
+    setStatus("Tarefa criada.");
+  } catch (error) {
+    if (error instanceof Unauthorized) return logout("Token recusado.");
+    $("task-error").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
 // ---------- autorizações ----------
 async function loadActions() {
   const actions = await api("/actions");
@@ -331,7 +460,7 @@ function actionCard(action) {
 // ---------- entrada ----------
 function logout(message = "") {
   sessionStorage.removeItem(KEY);
-  for (const id of ["runs", "overview", "actions"]) $(id).hidden = true;
+  for (const id of TABS) $(id).hidden = true;
   $("login").hidden = false;
   $("login-error").textContent = message;
   document.body.classList.add("signed-out");
@@ -348,6 +477,12 @@ $("login-form").addEventListener("submit", (event) => {
 $("logout").addEventListener("click", () => logout());
 $("more").addEventListener("click", () => loadRuns(false).catch((error) => setStatus(error.message, true)));
 $("refresh-runs").addEventListener("click", () => load("runs"));
+$("refresh-tasks").addEventListener("click", () => load("tasks"));
+$("task-form").addEventListener("submit", createTask);
+$("task-repeat").addEventListener("change", syncTaskForm);
+$("task-kind").addEventListener("change", syncTaskForm);
+$("task-date").value = new Date().toLocaleDateString("sv-SE");
+syncTaskForm();
 $("run-search").addEventListener("input", renderRuns);
 $("channel-filter").addEventListener("change", renderRuns);
 $("status-filter").addEventListener("change", renderRuns);

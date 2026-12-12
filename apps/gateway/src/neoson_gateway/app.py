@@ -23,6 +23,7 @@ from neoson_core.engine.actions import ActionConflict, ActionNotFound, ActionSer
 from neoson_core.engine.compute import ComputeQueue
 from neoson_core.engine.notifications import NotificationStore
 from neoson_core.engine.task_clock import TaskClock
+from neoson_core.engine.tasks import TaskStore
 from neoson_core.engine.voice import VoicePipeline
 from neoson_core.memory.queries import readiness
 from neoson_gateway import __version__
@@ -31,6 +32,7 @@ from neoson_gateway.compute import compute_router
 from neoson_gateway.notifications import notifications_router
 from neoson_gateway.panel import panel_router
 from neoson_gateway.queries import QueryConfig, queries_router
+from neoson_gateway.tasks import tasks_router
 from neoson_gateway.voice import notes_router, voice_router, warm_speech
 from neoson_gateway.voice_replay import VoiceReplayGuard
 
@@ -132,6 +134,7 @@ def create_app(
     notifications: NotificationStore | None = None,
     clock: TaskClock | None = None,
     clock_interval_seconds: float = 30.0,
+    tasks: TaskStore | None = None,
 ) -> FastAPI:
     if not api_token:
         raise ValueError("O gateway exige um token de API.")
@@ -165,6 +168,8 @@ def create_app(
     if queries is not None:
         app.include_router(queries_router(queries, require_token(api_token)))
         app.include_router(panel_router())
+        if tasks is not None:
+            app.include_router(tasks_router(queries, tasks, require_token(api_token)))
 
     @app.get(
         "/api/v1/health/ready",

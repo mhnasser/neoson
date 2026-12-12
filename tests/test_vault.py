@@ -303,7 +303,7 @@ def test_worker_exports_the_vault_without_conversation_content(
     assert "| sem-preco | 1 |" in costs and "| — |" in costs
     home = (vault / "Dashboard/Home.md").read_text(encoding="utf-8")
     panel = (vault / "Dashboard/Painel-Web.md").read_text(encoding="utf-8")
-    assert "[[Dashboard/Painel-Web|Execuções e autorizações]]" in home
+    assert "[[Dashboard/Painel-Web|Execuções, tarefas e autorizações]]" in home
     assert "[[Dashboard/Memory-Intelligence|Memória e conexões]]" in home
     assert "[[Dashboard/Curadoria-Expressoes|Curadoria de expressões]]" in home
     assert '<iframe src="http://127.0.0.1:8000/painel"' in panel

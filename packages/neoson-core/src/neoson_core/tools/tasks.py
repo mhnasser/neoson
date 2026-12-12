@@ -6,7 +6,8 @@ Escrita interna, na área autorizada do NeoSon: risco `read`, como memória e pe
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, tzinfo
-from typing import Literal
+from typing import Literal, cast
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -33,6 +34,7 @@ RULE_HELP = (
 DUE_HELP = "Prazo opcional, 'AAAA-MM-DD HH:MM' no horário local."
 PRIORITY_HELP = "Prioridade: 'low', 'normal' ou 'high'."
 STATUS_NAMES = {"active": "ativa", "paused": "pausada"}
+PAST = "Esse horário já passou. Escolha outro."
 
 
 class CreateArguments(BaseModel):
@@ -100,38 +102,22 @@ class TaskCreate(Tool[CreateArguments]):
 
     async def run(self, arguments: CreateArguments, context: ToolContext) -> ToolOutput:
         now = self._clock()
-        zone = now.tzinfo or UTC
         try:
-            rule = parse_rule(arguments.rule)
-            due = parse_local(arguments.due, zone) if arguments.due else None
-        except ValueError as error:
-            return ToolOutput(summary=str(error))
-        first = next_run(rule, now, zone)
-        if first is None:
-            return ToolOutput(
-                summary="Esse horário já passou. Confirme outro com o dono."
+            task = await create_task(
+                self._store, now, arguments, context.session_id, context.run_id
             )
-        title = " ".join(arguments.title.split())
-        draft = Task(
-            0,
-            arguments.kind,
-            title,
-            str(rule),
-            "active",
-            arguments.priority,
-            first,
-            due,
-            arguments.expected_result,
-        )
-        try:
-            task = await self._store.create(draft, context.session_id, context.run_id)
         except TaskFull:
             return ToolOutput(
                 summary="Há tarefas abertas demais. Peça ao dono quais cancelar."
             )
+        except ValueError as error:
+            return ToolOutput(summary=str(error))
+        zone = now.tzinfo or UTC
+        first = cast(datetime, task.next_run_at)
         return ToolOutput(
-            summary=f"Tarefa #{task.id} criada: {title}; {describe(rule)}; "
-            f"próxima em {_when(first, zone)}. O lembrete chega pelo WhatsApp.",
+            summary=f"Tarefa #{task.id} criada: {task.title}; "
+            f"{describe(parse_rule(task.rule))}; próxima em {_when(first, zone)}. "
+            "O lembrete chega pelo WhatsApp.",
             data={"task_id": task.id, "next_run_at": first.isoformat()},
         )
 
@@ -172,41 +158,17 @@ class TaskUpdate(Tool[UpdateArguments]):
         self._clock = clock
 
     async def run(self, arguments: UpdateArguments, context: ToolContext) -> ToolOutput:
-        changes = arguments.model_dump(exclude={"task_id"}, exclude_none=True)
-        if not changes:
+        if not arguments.model_dump(exclude={"task_id"}, exclude_none=True):
             return ToolOutput(summary="Nada para mudar nessa tarefa.")
-        task = await self._store.get(arguments.task_id)
-        if task is None or task.status not in OPEN_STATUSES:
-            return _missing(arguments.task_id)
         now = self._clock()
-        zone = now.tzinfo or UTC
         try:
-            rule = parse_rule(arguments.rule or task.rule)
-            due = parse_local(arguments.due, zone) if arguments.due else task.due_at
-        except ValueError as error:
+            updated = await update_task(self._store, now, arguments)
+        except (TaskMissing, ValueError) as error:
             return ToolOutput(summary=str(error))
-        updated = replace(
-            task,
-            title=" ".join(arguments.title.split()) if arguments.title else task.title,
-            rule=str(rule),
-            priority=arguments.priority or task.priority,
-            due_at=due,
-            expected_result=arguments.expected_result or task.expected_result,
-            status=arguments.status or task.status,
-        )
-        resumed = task.status == "paused" and updated.status == "active"
-        if updated.status == "active" and (arguments.rule or resumed):
-            moment = next_run(rule, now, zone)
-            if moment is None:
-                return ToolOutput(
-                    summary="Esse horário já passou. Confirme outra regra com o dono."
-                )
-            updated = replace(updated, next_run_at=moment)
-        if not await self._store.save(updated):
-            return _missing(arguments.task_id)
         return ToolOutput(
-            summary=f"Tarefa #{task.id} atualizada. {_line(updated, zone)}",
-            data={"task_id": task.id},
+            summary=f"Tarefa #{updated.id} atualizada. "
+            f"{_line(updated, now.tzinfo or UTC)}",
+            data={"task_id": updated.id},
         )
 
 
@@ -220,13 +182,87 @@ class TaskCancel(Tool[CancelArguments]):
         self._store = store
 
     async def run(self, arguments: CancelArguments, context: ToolContext) -> ToolOutput:
-        task = await self._store.get(arguments.task_id)
-        if task is None or task.status not in OPEN_STATUSES:
-            return _missing(arguments.task_id)
-        cancelled = replace(task, status="cancelled", next_run_at=None)
-        if not await self._store.save(cancelled):
-            return _missing(arguments.task_id)
+        try:
+            task = await cancel_task(self._store, arguments.task_id)
+        except TaskMissing as error:
+            return ToolOutput(summary=str(error))
         return ToolOutput(summary=f"Tarefa #{task.id} cancelada: {task.title}.")
+
+
+class TaskMissing(LookupError):
+    def __init__(self, task_id: int) -> None:
+        super().__init__(f"Não há tarefa aberta com o número {task_id}.")
+
+
+# Usadas pelas ferramentas e pelo painel: a mesma validação nos dois caminhos.
+async def create_task(
+    store: TaskStore,
+    now: datetime,
+    arguments: CreateArguments,
+    session_id: UUID | None = None,
+    run_id: UUID | None = None,
+) -> Task:
+    """ValueError com texto para o dono se a regra ou o prazo não servem."""
+    zone = now.tzinfo or UTC
+    rule = parse_rule(arguments.rule)
+    due = parse_local(arguments.due, zone) if arguments.due else None
+    first = next_run(rule, now, zone)
+    if first is None:
+        raise ValueError(PAST)
+    title = " ".join(arguments.title.split())
+    if len(title) < 2:
+        raise ValueError("Escreva o que lembrar ou fazer.")
+    draft = Task(
+        0,
+        arguments.kind,
+        title,
+        str(rule),
+        "active",
+        arguments.priority,
+        first,
+        due,
+        arguments.expected_result,
+    )
+    return await store.create(draft, session_id, run_id)
+
+
+async def update_task(
+    store: TaskStore, now: datetime, arguments: UpdateArguments
+) -> Task:
+    task = await store.get(arguments.task_id)
+    if task is None or task.status not in OPEN_STATUSES:
+        raise TaskMissing(arguments.task_id)
+    zone = now.tzinfo or UTC
+    rule = parse_rule(arguments.rule or task.rule)
+    due = parse_local(arguments.due, zone) if arguments.due else task.due_at
+    updated = replace(
+        task,
+        title=" ".join(arguments.title.split()) if arguments.title else task.title,
+        rule=str(rule),
+        priority=arguments.priority or task.priority,
+        due_at=due,
+        expected_result=arguments.expected_result or task.expected_result,
+        status=arguments.status or task.status,
+    )
+    resumed = task.status == "paused" and updated.status == "active"
+    if updated.status == "active" and (arguments.rule or resumed):
+        moment = next_run(rule, now, zone)
+        if moment is None:
+            raise ValueError(PAST)
+        updated = replace(updated, next_run_at=moment)
+    if not await store.save(updated):
+        raise TaskMissing(arguments.task_id)
+    return updated
+
+
+async def cancel_task(store: TaskStore, task_id: int) -> Task:
+    task = await store.get(task_id)
+    if task is None or task.status not in OPEN_STATUSES:
+        raise TaskMissing(task_id)
+    cancelled = replace(task, status="cancelled", next_run_at=None)
+    if not await store.save(cancelled):
+        raise TaskMissing(task_id)
+    return cancelled
 
 
 def _line(task: Task, zone: tzinfo) -> str:
@@ -245,7 +281,3 @@ def _line(task: Task, zone: tzinfo) -> str:
 
 def _when(moment: datetime, zone: tzinfo) -> str:
     return f"{moment.astimezone(zone):%d/%m %H:%M}"
-
-
-def _missing(task_id: int) -> ToolOutput:
-    return ToolOutput(summary=f"Não há tarefa aberta com o número {task_id}.")
