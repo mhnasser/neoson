@@ -148,8 +148,12 @@ class SqliteGameStore:
                 "SELECT 1 FROM game_closes WHERE week = ?", (week,)
             ).fetchone():
                 return None
+            # saldo até o fim da semana fechada, mesmo se o fechamento rodar atrasado
             interest = interest_for(
-                connection.execute(_BALANCE).fetchone()[0], interest_pct
+                connection.execute(f"{_BALANCE} WHERE week <= ?", (week,)).fetchone()[
+                    0
+                ],
+                interest_pct,
             )
             if interest > 0:
                 connection.execute(
@@ -385,7 +389,8 @@ class SqliteGameStore:
                 (new_id, entry_id),
             )
             balance = connection.execute(_BALANCE).fetchone()[0]
-        return Spent(new_id, -row["amount"], balance)
+            label = _entry_line(connection, row).label
+        return Spent(new_id, -row["amount"], balance, label)
 
     def _day_states(self, today: date) -> list[MissionDay]:
         day = today.isoformat()
@@ -465,6 +470,19 @@ def report_view(
     interest_pct: int,
 ) -> Report:
     """Relatório único: a conversa e o painel mostram os mesmos totais."""
+    connection.execute("BEGIN")  # leitura única: saldo e extrato do mesmo instante
+    try:
+        return _report(connection, query, today, interest_pct)
+    finally:
+        connection.execute("ROLLBACK")  # só leitura: nada a gravar
+
+
+def _report(
+    connection: sqlite3.Connection,
+    query: ReportQuery,
+    today: date,
+    interest_pct: int,
+) -> Report:
     start, end = query.start.isoformat(), query.end.isoformat()
     if query.start > query.end or (query.end - query.start).days > 400:
         raise GameError("Período inválido: use até 400 dias, com início antes do fim.")

@@ -26,8 +26,8 @@ pode creditar duas vezes, e nenhum registro some sem rastro.
   fechamento e uma única vez por semana, mesmo se o gateway estiver desligado na hora.
 - **Ferramentas do jogo** (`game_log`, `game_spend`, `game_correct`, `game_report`, `game_setup`)
   são escrita interna, risco `read`, como memória e tarefas (ADR-003, ADR-023). Ficam fora da voz,
-  até existir reconhecimento do dono (ADR-024), e fora do canal `task` e de respostas que leram
-  conteúdo externo.
+  até existir reconhecimento do dono (ADR-024), não gravam no canal `task` (o `game_report`, só
+  leitura, é permitido) e não gravam em respostas que leram conteúdo externo.
 - **Lembretes determinísticos**, sem modelo: aprendem o horário típico só com registros
   espontâneos, não com respostas a um lembrete.
 - **Página do jogo só de leitura**, servida pelo servidor do painel do sistema, no Wi-Fi. É uma

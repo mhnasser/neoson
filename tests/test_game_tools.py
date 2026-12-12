@@ -80,7 +80,9 @@ def minutes(db: Path) -> list[int | None]:
 
 def test_log_credits_and_reports_week_progress(tools: Tools) -> None:
     out = run(tools.log.run(LogArguments(mission="caminhar"), CONTEXT))
-    assert out.summary == "+30 moedas: Caminhar (1/4 na semana). Saldo: 30."
+    assert out.summary == (
+        "+30 moedas: Caminhar (1/4 na semana), lançamento #1. Saldo: 30."
+    )
 
 
 def test_log_resolves_loose_names_and_lists_missions_when_unknown(
@@ -110,7 +112,8 @@ def test_log_after_the_weekly_target_pays_nothing(tools: Tools) -> None:
     run(tools.log.run(LogArguments(mission="Caminhar", day="ontem"), CONTEXT))
     out = run(tools.log.run(LogArguments(mission="Caminhar"), CONTEXT))
     assert out.summary == (
-        "Caminhar registrado; a meta da semana já bateu, sem moedas. Saldo: 30."
+        "Caminhar registrado (lançamento #2); a meta da semana já bateu, sem moedas. "
+        "Saldo: 30."
     )
 
 
@@ -145,15 +148,38 @@ def test_stated_time_teaches_and_reply_to_reminder_does_not(
 def test_spend_item_into_debt_mentions_interest(tools: Tools) -> None:
     out = run(tools.spend.run(SpendArguments(item="pastel", quantity=2), CONTEXT))
     assert out.summary == (
-        "2× Pastel: -160 moedas. Saldo: -160. "
+        "2× Pastel: -160 moedas, lançamento #1. Saldo: -160. "
         "Dívida: 160 moedas, com juros de 10% no domingo."
     )
 
 
 def test_spend_unknown_item_asks_for_a_price(tools: Tools) -> None:
     out = run(tools.spend.run(SpendArguments(item="pizza"), CONTEXT))
-    assert "não está no catálogo (Pastel)" in out.summary
+    assert "não está no catálogo (Pastel 80)" in out.summary
     assert "game_setup" in out.summary
+
+
+def test_ambiguous_item_and_mission_ask_the_owner(tools: Tools) -> None:
+    run(
+        tools.setup.run(
+            SetupArguments(kind="item", name="Pastel de queijo", price=90), CONTEXT
+        )
+    )
+    out = run(tools.spend.run(SpendArguments(item="past"), CONTEXT))
+    assert out.summary == (
+        "'past' pode ser mais de um item (Pastel 80, Pastel de queijo 90). "
+        "Pergunte ao dono qual."
+    )
+    out = run(tools.log.run(LogArguments(mission="e"), CONTEXT))
+    assert out.summary == (
+        "'e' pode ser mais de uma missão (Beber água, Meditar). Pergunte ao dono qual."
+    )
+
+
+def test_setup_rejects_zero_and_blank() -> None:
+    for bad in ({"coins": 0}, {"price": 0}, {"name": "   "}):
+        with pytest.raises(ValidationError):
+            SetupArguments(**{"kind": "item", "name": "X", **bad})
 
 
 def test_withdraw_needs_balance_and_then_works(tools: Tools) -> None:
@@ -168,7 +194,7 @@ def test_withdraw_needs_balance_and_then_works(tools: Tools) -> None:
     )
     run(tools.log.run(LogArguments(mission="Caminhar"), CONTEXT))
     out = run(tools.spend.run(SpendArguments(reais=20), CONTEXT))
-    assert out.summary == "Saque de R$ 20: -260 moedas. Saldo: 40."
+    assert out.summary == "Saque de R$ 20: -260 moedas, lançamento #2. Saldo: 40."
 
 
 def test_spend_requires_exactly_one_of_item_or_reais() -> None:
@@ -181,7 +207,7 @@ def test_spend_requires_exactly_one_of_item_or_reais() -> None:
 def test_correct_reverses_once(tools: Tools) -> None:
     run(tools.log.run(LogArguments(mission="Caminhar"), CONTEXT))
     out = run(tools.correct.run(CorrectArguments(entry_id=1), CONTEXT))
-    assert out.summary == "Estorno do lançamento #1: -30 moedas. Saldo: 0."
+    assert out.summary == "Estorno do lançamento #1 (Caminhar): -30 moedas. Saldo: 0."
     out = run(tools.correct.run(CorrectArguments(entry_id=1), CONTEXT))
     assert out.summary == "O lançamento 1 já foi estornado."
 
@@ -204,6 +230,25 @@ def test_report_text_carries_the_same_totals_as_the_report(tools: Tools) -> None
     for week in report.week:
         assert f"{week.mission}: {week.done}/{week.target}, +{week.earned}" in lines
     assert any(line.startswith("#2 2026-12-12 2× Pastel: -160") for line in lines)
+
+
+def test_report_text_lists_growth_per_week(tools: Tools) -> None:
+    for d in ("2026-11-30", "2026-12-01", "2026-12-08"):
+        walk = next(m for m in run(tools.store.missions()) if m.name == "Caminhar")
+        run(
+            tools.store.log_mission(
+                walk.id, date.fromisoformat(d), None, None, None, NOW
+            )
+        )
+    out = run(
+        tools.report.run(
+            ReportArguments(start="2026-11-30", mission="Caminhar", group="month"),
+            CONTEXT,
+        )
+    )
+    lines = out.summary.splitlines()
+    assert "2026-W49 Caminhar: 2/4" in lines
+    assert "2026-W50 Caminhar: 1/4" in lines
 
 
 def test_report_handles_bad_dates_and_unknown_missions(tools: Tools) -> None:

@@ -180,6 +180,9 @@ Ferramentas disponíveis:
   e devolve trechos com data e autor, para o modelo citar a fonte. Com o grafo de conhecimento
   ligado, acrescenta fatos revisados com fonte e data; veja o
   [runbook do grafo](docs/runbooks/knowledge-graph.md).
+- `game_log`, `game_spend`, `game_correct`, `game_report` e `game_setup`: jogo pessoal de missões
+  com moedas, consumo, saque e relatório, só pelo chat (fora da voz e do canal `task`); veja o
+  [ADR-025](docs/decisions/ADR-025-Jogo-Pessoal.md).
 - `memory_save` e `memory_forget`: memória curada. Guardam fatos e preferências que o usuário pediu
   para lembrar, com a origem (sessão e data). Os fatos ativos entram no prompt de sistema, marcados
   como dados, e aparecem no vault em `Memoria/Usuario/` e `Memoria/NeoSon/` para revisão. Para

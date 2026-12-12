@@ -50,7 +50,10 @@ class LogArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     mission: str = Field(
-        min_length=1, max_length=60, description="Nome da missão, como no jogo."
+        min_length=1,
+        max_length=60,
+        pattern=r"\S",
+        description="Nome da missão, como no jogo.",
     )
     day: DayWord = Field(default="hoje", description=DAY_HELP)
     at: str | None = Field(
@@ -68,7 +71,11 @@ class SpendArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     item: str | None = Field(
-        default=None, min_length=1, max_length=60, description="Item do catálogo."
+        default=None,
+        min_length=1,
+        max_length=60,
+        pattern=r"\S",
+        description="Item do catálogo.",
     )
     quantity: int = Field(default=1, ge=1, le=20)
     reais: int | None = Field(
@@ -98,7 +105,9 @@ class ReportArguments(BaseModel):
     end: str | None = Field(
         default=None, max_length=10, description="AAAA-MM-DD; padrão: hoje."
     )
-    mission: str | None = Field(default=None, min_length=1, max_length=60)
+    mission: str | None = Field(
+        default=None, min_length=1, max_length=60, pattern=r"\S"
+    )
     group: Group = Field(default="week", description="'day', 'week' ou 'month'.")
     entries: bool = Field(
         default=False, description=f"Lista até {REPORT_ENTRIES} lançamentos."
@@ -109,8 +118,8 @@ class SetupArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["mission", "item"]
-    name: str = Field(min_length=1, max_length=60)
-    coins: int | None = Field(default=None, ge=0, le=100000)
+    name: str = Field(min_length=1, max_length=60, pattern=r"\S")
+    coins: int | None = Field(default=None, ge=1, le=100000)
     weekly_target: int | None = Field(default=None, ge=1, le=7)
     mission_kind: MissionKind | None = Field(
         default=None, description="'main' (padrão) ou 'side'."
@@ -118,7 +127,7 @@ class SetupArguments(BaseModel):
     reminder: ReminderMode | None = Field(
         default=None, description="'learn' (padrão) ou 'evening'."
     )
-    price: int | None = Field(default=None, ge=0, le=100000)
+    price: int | None = Field(default=None, ge=1, le=100000)
     active: bool | None = None
 
 
@@ -164,14 +173,14 @@ class GameLog(Tool[LogArguments]):
             )
         elif logged.amount == 0:
             text = (
-                f"{mission.name} registrado; a meta da semana já bateu, sem moedas. "
-                f"Saldo: {logged.balance}."
+                f"{mission.name} registrado (lançamento #{logged.entry_id}); "
+                f"a meta da semana já bateu, sem moedas. Saldo: {logged.balance}."
             )
         else:
             text = (
                 f"+{logged.amount} moedas: {mission.name} "
-                f"({logged.week_done}/{mission.weekly_target} na semana). "
-                f"Saldo: {logged.balance}."
+                f"({logged.week_done}/{mission.weekly_target} na semana), "
+                f"lançamento #{logged.entry_id}. Saldo: {logged.balance}."
             )
         return ToolOutput(summary=text, data={"entry_id": logged.entry_id})
 
@@ -211,15 +220,21 @@ class GameSpend(Tool[SpendArguments]):
                     now,
                 )
                 text = (
-                    f"Saque de R$ {arguments.reais}: {spent.amount} moedas. "
-                    f"Saldo: {spent.balance}."
+                    f"Saque de R$ {arguments.reais}: {spent.amount} moedas, "
+                    f"lançamento #{spent.entry_id}. Saldo: {spent.balance}."
                 )
             else:
                 query = arguments.item or ""
                 items = await self._store.items()
                 item = _match(items, query)
                 if item is None:
-                    names = ", ".join(i.name for i in items if i.active)
+                    partial = _partial(items, query)
+                    if len(partial) > 1:
+                        return ToolOutput(
+                            summary=f"'{query}' pode ser mais de um item "
+                            f"({_priced(partial)}). Pergunte ao dono qual."
+                        )
+                    names = _priced([i for i in items if i.active])
                     return ToolOutput(
                         summary=f"'{query}' não está no catálogo ({names}). Sugira um "
                         "preço comparando com esses itens, confirme com o dono e "
@@ -234,8 +249,8 @@ class GameSpend(Tool[SpendArguments]):
                     now,
                 )
                 text = (
-                    f"{arguments.quantity}× {item.name}: {spent.amount} moedas. "
-                    f"Saldo: {spent.balance}."
+                    f"{arguments.quantity}× {item.name}: {spent.amount} moedas, "
+                    f"lançamento #{spent.entry_id}. Saldo: {spent.balance}."
                 )
         except GameError as error:
             return ToolOutput(summary=str(error))
@@ -250,8 +265,10 @@ class GameSpend(Tool[SpendArguments]):
 class GameCorrect(Tool[CorrectArguments]):
     name = "game_correct"
     description = (
-        "Estorna um lançamento errado do jogo pelo número do extrato, quando o dono "
-        "pedir. O extrato nunca é apagado: o estorno é um novo lançamento."
+        "Estorna um lançamento errado do jogo, quando o dono pedir. Use o número que "
+        "game_log ou game_spend devolveram, ou o de game_report com entries=true; "
+        "confirme com o dono qual lançamento é antes de estornar. O extrato nunca é "
+        "apagado: o estorno é um novo lançamento." + OWNER_ONLY
     )
     risk = RiskLevel.READ
     arguments = CorrectArguments
@@ -268,7 +285,7 @@ class GameCorrect(Tool[CorrectArguments]):
         except GameError as error:
             return ToolOutput(summary=str(error))
         return ToolOutput(
-            summary=f"Estorno do lançamento #{arguments.entry_id}: "
+            summary=f"Estorno do lançamento #{arguments.entry_id} ({spent.label}): "
             f"{spent.amount:+d} moedas. Saldo: {spent.balance}.",
             data={"entry_id": spent.entry_id},
         )
@@ -324,6 +341,7 @@ class GameReport(Tool[ReportArguments]):
             f"líquido {b.net}"
             for b in report.history
         ]
+        lines += [f"{g.week} {g.mission}: {g.done}/{g.target}" for g in report.growth]
         if arguments.entries:
             lines += [
                 f"#{e.id} {e.day} {e.label}: {e.amount:+d}"
@@ -402,6 +420,10 @@ class GameSetup(Tool[SetupArguments]):
         )
 
 
+def _priced(items: Sequence[Item]) -> str:
+    return ", ".join(f"{i.name} {i.price}" for i in items)
+
+
 def _keep[T](new: T | None, old: T) -> T:
     return old if new is None else new
 
@@ -409,12 +431,16 @@ def _keep[T](new: T | None, old: T) -> T:
 def _match[N: _Named](records: Sequence[N], text: str) -> N | None:
     """Nome igual, ou o único cujo nome contém o texto ('agua' para 'Beber água')."""
     key = name_key(text)
-    active = [r for r in records if r.active]
-    for record in active:
+    for record in (r for r in records if r.active):
         if name_key(record.name) == key:
             return record
-    partial = [r for r in active if key and key in name_key(r.name)]
+    partial = _partial(records, text)
     return partial[0] if len(partial) == 1 else None
+
+
+def _partial[N: _Named](records: Sequence[N], text: str) -> list[N]:
+    key = name_key(text)
+    return [r for r in records if r.active and key and key in name_key(r.name)]
 
 
 async def _find_mission(store: GameStore, text: str) -> Mission:
@@ -422,6 +448,12 @@ async def _find_mission(store: GameStore, text: str) -> Mission:
     found = _match(missions, text)
     if found is None:
         names = ", ".join(m.name for m in missions if m.active)
+        partial = _partial(missions, text)
+        if len(partial) > 1:
+            raise GameError(
+                f"'{text}' pode ser mais de uma missão "
+                f"({', '.join(m.name for m in partial)}). Pergunte ao dono qual."
+            )
         raise GameError(f"Não achei a missão '{text}'. Missões: {names}.")
     return found
 

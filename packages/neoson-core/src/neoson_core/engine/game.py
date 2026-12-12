@@ -55,6 +55,7 @@ class Spent:
     entry_id: int
     amount: int
     balance: int
+    label: str = ""  # só no estorno: descreve o lançamento estornado
 
 
 @dataclass(frozen=True, slots=True)
