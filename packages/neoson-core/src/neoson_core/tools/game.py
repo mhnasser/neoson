@@ -2,7 +2,8 @@
 e `game_setup` (ADR-025).
 
 Escrita interna, na área autorizada do NeoSon: risco `read`, como tarefas e memória.
-Ficam fora da voz e do canal `task` (ver `NO_VOICE_TOOLS` e `INTERNAL_WRITE_TOOLS`).
+Ficam fora da voz e não gravam no canal `task` (ver `NO_VOICE_TOOLS` e
+`INTERNAL_WRITE_TOOLS`).
 """
 
 from collections.abc import Callable, Sequence
