@@ -7,6 +7,15 @@ from pydantic import BaseModel, Field
 
 MessageStatus = Literal["completed", "needs_approval", "failed"]
 MessageChannel = Literal["http", "whatsapp", "task"]
+MediaKind = Literal["sticker", "animated_sticker", "image", "video"]
+
+
+class MediaOutput(BaseModel):
+    id: str = Field(min_length=32, max_length=64, pattern=r"^[a-f0-9]+$")
+    kind: MediaKind
+    mime_type: str = Field(min_length=3, max_length=128)
+    file_name: str = Field(min_length=1, max_length=160)
+    size_bytes: int = Field(gt=0, le=20_000_000)
 
 
 class MessageRequest(BaseModel):
@@ -23,3 +32,4 @@ class MessageResponse(BaseModel):
     status: MessageStatus
     # Acrescentado depois da v1 inicial: opcional, para clientes antigos (ADR-005).
     session_id: UUID | None = None
+    media: list[MediaOutput] = Field(default_factory=list, max_length=32)

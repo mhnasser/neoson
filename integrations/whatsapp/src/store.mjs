@@ -13,7 +13,7 @@ export class Store {
         CREATE TABLE IF NOT EXISTS sessions (owner TEXT PRIMARY KEY, session TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS inbox (
           owner TEXT NOT NULL, id TEXT NOT NULL, chat TEXT NOT NULL, text TEXT NOT NULL,
-          state TEXT NOT NULL DEFAULT 'queued', reply TEXT, reply_id TEXT,
+          state TEXT NOT NULL DEFAULT 'queued', reply TEXT, reply_id TEXT, media_json TEXT,
           PRIMARY KEY (owner, id)
         );
         CREATE TABLE IF NOT EXISTS actions (
@@ -23,6 +23,9 @@ export class Store {
         CREATE TABLE IF NOT EXISTS awaiting (owner TEXT PRIMARY KEY, ids TEXT NOT NULL);
         UPDATE inbox SET state = 'uncertain' WHERE state = 'working';
       `);
+      try { this.db.exec('ALTER TABLE inbox ADD COLUMN media_json TEXT'); } catch (error) {
+        if (!String(error?.message ?? error).includes('duplicate column name')) throw error;
+      }
     } catch (error) {
       this.db?.close();
       this.lock.close();
@@ -33,8 +36,8 @@ export class Store {
   close() { this.db.close(); this.lock.close(); }
 
   enqueue(owner, message) {
-    return this.db.prepare('INSERT OR IGNORE INTO inbox (owner,id,chat,text) VALUES (?,?,?,?)')
-      .run(owner, message.id, message.chat, message.text).changes === 1;
+    return this.db.prepare('INSERT OR IGNORE INTO inbox (owner,id,chat,text,media_json) VALUES (?,?,?,?,?)')
+      .run(owner, message.id, message.chat, message.text, message.media ? JSON.stringify(message.media) : null).changes === 1;
   }
 
   // A proactive message is stored ready in one statement: a crash can never leave it queued,
@@ -45,8 +48,10 @@ export class Store {
   }
 
   next(owner) {
-    return this.db.prepare("SELECT * FROM inbox WHERE owner=? AND state IN ('queued','ready') ORDER BY rowid LIMIT 1")
+    const item = this.db.prepare("SELECT * FROM inbox WHERE owner=? AND state IN ('queued','ready') ORDER BY rowid LIMIT 1")
       .get(owner);
+    if (item?.media_json) item.media = JSON.parse(item.media_json);
+    return item;
   }
 
   mark(owner, id, state) {

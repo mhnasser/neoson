@@ -74,6 +74,12 @@ class ServerSettings(BaseSettings):
     skills_path: Path = Path("skill_library")
     # Originais dos documentos ingeridos (privados, fora do vault e do backup SQLite).
     documents_path: Path = Path("data/documents")
+    media_enabled: bool = False
+    media_path: Path = Path("data/media")
+    media_max_bytes: int = Field(default=20_000_000, ge=1024, le=100_000_000)
+    media_provider: Literal["disabled", "openai"] = "disabled"
+    media_model: str = "gpt-image-1"
+    media_timeout_seconds: float = Field(default=180, gt=1, le=600)
     compute_enabled: bool = False
     compute_api_token: SecretStr | None = None
     # Só no notebook: gateway da Pi que o worker remoto consulta (HTTPS ou loopback).
