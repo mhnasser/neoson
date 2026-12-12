@@ -96,6 +96,7 @@ def test_state_without_notebook() -> None:
     assert isinstance(pi, dict)
     # A Pi usa o limite de 75 °C: 80 °C já é aviso.
     assert pi["alerts"] == ["Temperatura alta: 80 °C"] and pi["cpu"] == [45.0, 70.0]
+    assert pi["hot_c"] == 75.0
     assert result["notebook"] is None
 
 
@@ -120,6 +121,7 @@ def test_notebook_post_then_stale_after_30s() -> None:
     assert isinstance(notebook, dict)
     # O notebook usa o limite de 85 °C: 80 °C não é aviso.
     assert notebook["alerts"] == [] and notebook["age_s"] == 0
+    assert notebook["hot_c"] == 85.0
     assert notebook["stale"] is False and notebook["threads"] == 412
     clock.now += 31
     assert state(board)["notebook"] == {"stale": True, "age_s": 31.0}
