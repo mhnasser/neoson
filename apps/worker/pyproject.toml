@@ -18,6 +18,7 @@ neoson-graph = "neoson_worker.graph_main:main"
 neoson-docs = "neoson_worker.docs_main:main"
 neoson-maintenance = "neoson_worker.maintenance_main:main"
 neoson-compute = "neoson_worker.compute_main:main"
+neoson-dashboard = "neoson_worker.dashboard:main"
 
 [build-system]
 requires = ["uv_build>=0.12.21,<0.13"]
