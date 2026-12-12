@@ -148,6 +148,14 @@ def test_page_never_injects_html_or_inline_code() -> None:
     assert "style:" not in script and ".style" not in script
 
 
+def test_clock_is_not_announced_on_every_refresh() -> None:
+    page = (files("neoson_worker") / "dashboard" / "index.html").read_text("utf-8")
+    clock = re.search(r'<p[^>]*id="relogio"[^>]*>', page)
+    assert clock is not None
+    # A hora muda a cada 5 s: região viva faria o leitor de tela falar sem parar.
+    assert "role=" not in clock.group(0) and "aria-live" not in clock.group(0)
+
+
 def test_send_once_posts_stats_with_key() -> None:
     seen: list[httpx2.Request] = []
 
