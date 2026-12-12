@@ -100,6 +100,8 @@ No peito do Robot, o `neoson-chest` mostra uso e temperatura da CPU e uso da RAM
 por I2C; veja o [runbook do display do peito](docs/runbooks/display-do-peito.md). Na tela de 7",
 o `neoson-face` mostra o rosto animado do robô em tela cheia; veja o
 [runbook do rosto](docs/runbooks/rosto-do-robo.md).
+Na rede de casa, um [painel do sistema](docs/runbooks/painel-do-sistema.md) sem senha mostra
+CPU, memória, disco, temperatura e serviços da Pi e do notebook, só para leitura.
 Para responder a pedidos de observação do entorno, o gateway pode analisar uma foto
 da câmera da Pi sob demanda; a função vem desligada. Veja o
 [runbook de visão pela câmera](docs/runbooks/camera-look.md).
