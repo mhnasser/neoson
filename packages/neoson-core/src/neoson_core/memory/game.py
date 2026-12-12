@@ -161,7 +161,9 @@ class SqliteGameStore:
                     " VALUES ('interest', ?, ?, ?, ?)",
                     (sunday.isoformat(), week, -interest, iso(now)),
                 )
-            balance = connection.execute(_BALANCE).fetchone()[0]
+            balance = connection.execute(
+                f"{_BALANCE} WHERE week <= ?", (week,)
+            ).fetchone()[0]
             connection.execute(
                 "INSERT INTO game_closes (week, closed_at, interest, balance)"
                 " VALUES (?, ?, ?, ?)",

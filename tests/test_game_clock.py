@@ -1,6 +1,6 @@
 import asyncio
 from contextlib import closing
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -91,7 +91,11 @@ def test_due_reminders_are_grouped_in_one_message(tmp_path: Path) -> None:
     calm = env.mission("Meditar", "side", 7, 20)
     env.learn(water)
     env.learn(calm)
-    env.now = env.due_at(water, calm)
+    first = env.due_at(water, calm)
+    env.now = first - timedelta(minutes=1)
+    env.tick()
+    assert env.sent("%Faltam%") == []  # ainda não venceu
+    env.now = first
     env.tick()
     assert env.sent("%Faltam%") == [
         ("whatsapp", "normal", "🎮 Faltam hoje: Beber água, Meditar. Fez?")
@@ -124,7 +128,7 @@ def test_sunday_close_sends_summary_and_charges_interest_once(
     env.tick()
     (_, urgency, text), *rest = env.sent("%Fechamento%")
     assert not rest and urgency == "normal"
-    assert "🎮 Fechamento da semana 2026-W50" in text
+    assert "🎮 Fechamento da semana de 07/12 a 13/12" in text
     assert "Caminhar: 2/4, +60" in text
     assert "Juros: 8" in text and "Saldo: -88" in text
     with closing(connect(env.db)) as connection:
@@ -146,7 +150,8 @@ def test_close_runs_late_once_after_downtime(tmp_path: Path) -> None:
     env.tick()
     (_, _, text), *rest = env.sent("%Fechamento%")
     assert not rest and text.startswith("(atrasado) ")
-    assert "Juros: 8" in text
+    assert "Juros: 8" in text and "Saldo: -88" in text
+    assert "semana de 07/12 a 13/12" in text
     env.tick()
     assert len(env.sent("%Fechamento%")) == 1
 
@@ -156,3 +161,28 @@ def test_quiet_week_without_entries_sends_nothing(tmp_path: Path) -> None:
     env.tick()
     assert env.sent("%Fechamento%") == []
     assert run(env.store.closed("2026-W50"))
+
+
+def test_full_daily_limit_drops_the_reminder_instead_of_postponing_it(
+    tmp_path: Path,
+) -> None:
+    env = Env(tmp_path)
+    notes = SqliteNotificationStore(env.db, ZONE, QUIET, 1)
+    env.clock = GameClock(env.store, notes, lambda: env.now, QUIET, time(21, 30), 10)
+    water = env.mission("Beber água", "main", 7, 10)
+    env.learn(water)
+    run(notes.create("whatsapp", "outra", "normal", at("2026-12-12 08:00")))
+    env.now = env.due_at(water)
+    env.tick()
+    assert env.sent("%Faltam%") == []
+
+
+def test_first_run_with_only_current_week_activity_sends_no_close(
+    tmp_path: Path,
+) -> None:
+    env = Env(tmp_path, "2026-12-12 15:00")
+    walk = env.mission("Caminhar", "main", 4, 30)
+    env.log(walk, "2026-12-12")
+    env.tick()
+    assert env.sent("%Fechamento%") == []
+    assert run(env.store.closed("2026-W49"))

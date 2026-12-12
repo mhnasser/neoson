@@ -6,7 +6,7 @@ Sem modelo: o texto é montado aqui e sai pelo WhatsApp como notificação `norm
 import asyncio
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from neoson_core.engine.game import (
     GROUP_WINDOW,
@@ -91,7 +91,10 @@ class GameClock:
 
 
 def _summary(closing: Closing) -> str:
-    lines = [f"🎮 Fechamento da semana {closing.week}"]
+    year, number = int(closing.week[:4]), int(closing.week[6:])
+    monday = date.fromisocalendar(year, number, 1)
+    sunday = date.fromisocalendar(year, number, 7)
+    lines = [f"🎮 Fechamento da semana de {monday:%d/%m} a {sunday:%d/%m}"]
     lines += [
         f"{line.mission}: {line.done}/{line.target}, +{line.earned}"
         for line in closing.lines

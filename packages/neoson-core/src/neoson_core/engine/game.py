@@ -244,6 +244,8 @@ def plan_reminder(
 
 def last_close(now: datetime, close_at: time) -> tuple[str, datetime]:
     """Semana ISO e momento do último fechamento (domingo em `close_at`) já vencido."""
+    # shortcut: só o domingo mais recente sem fechamento é fechado; semanas anteriores
+    # perdidas (gateway parado por mais de uma semana) ficam sem juros. Fechar em laço.
     zone = now.tzinfo or UTC
     local = now.astimezone(zone)
     sunday = local.date() - timedelta(days=(local.weekday() + 1) % 7)

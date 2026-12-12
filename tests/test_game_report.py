@@ -110,7 +110,7 @@ def test_late_close_charges_interest_on_the_closed_weeks_balance(
     run(store.consume(pastel.id, 1, date(2026, 12, 12), None, None, NOW))
     run(store.consume(pastel.id, 2, date(2026, 12, 15), None, None, NOW))  # W51
     late = run(store.close_week("2026-W50", 10, SUNDAY_2130 + timedelta(days=3)))
-    assert late is not None and late.interest == 8 and late.balance == -248
+    assert late is not None and late.interest == 8 and late.balance == -88
 
 
 @pytest.mark.parametrize(

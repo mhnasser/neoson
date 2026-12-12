@@ -60,7 +60,7 @@ QUIET = Quiet(time(22), time(7))
 WED = date(2026, 12, 9)
 WALK = Mission(1, "Caminhar", "main", 4, 30)
 WATER = Mission(2, "Beber água", "main", 7, 10)
-DIET_LIKE = Mission(3, "Dieta", "side", 7, 20, reminder="evening")
+EVENING = Mission(3, "Meditar", "side", 7, 20, reminder="evening")
 
 
 def state(mission: Mission, **change: object) -> MissionDay:
@@ -107,7 +107,7 @@ def test_no_reminder_when_done_skipped_reminded_or_week_met(
 
 
 def test_evening_mission_is_asked_one_hour_before_quiet() -> None:
-    assert plan_reminder(state(DIET_LIKE), WED, QUIET, ZONE) == datetime(
+    assert plan_reminder(state(EVENING), WED, QUIET, ZONE) == datetime(
         2026, 12, 9, 21, 0, tzinfo=ZONE
     )
 

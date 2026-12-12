@@ -44,7 +44,8 @@ modelo com contexto.
 - Lembretes marcados pelo dono saem no horário pedido. As demais notificações esperam o
   fim do horário de silêncio (`NEOSON_NOTIFY_QUIET_START`/`NEOSON_NOTIFY_QUIET_END`, padrão
   22:00–07:00) e, passado o limite diário (`NEOSON_NOTIFY_DAILY_LIMIT`, padrão 10), vão
-  para o dia seguinte.
+  para o dia seguinte. Exceção: os lembretes do jogo são descartados em vez de adiados.
+  O fechamento semanal do jogo (domingo, `NEOSON_GAME_CLOSE_AT`) segue a regra comum.
 - Gateway fora do ar: a busca falha, a ponte registra `notification_poll_failed` e tenta
   de novo no ciclo seguinte.
 - As últimas notificações, com o estado de cada uma, aparecem na aba Tarefas do
