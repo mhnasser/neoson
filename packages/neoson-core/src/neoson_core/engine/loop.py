@@ -237,6 +237,9 @@ class AgentLoop:
         run.on_activity = message.on_activity
         run.on_text = message.on_text
         run.channel = message.channel
+        # Tarefa de fundo roda sem ninguém olhando e herda o histórico de execuções que
+        # leram conteúdo externo: nunca grava memória, perfil ou tarefas.
+        run.external_seen = message.channel == "task"
         user = Message(role=Role.USER, content=message.text)
         try:
             text, model = await self._execute(run, message, history, user)

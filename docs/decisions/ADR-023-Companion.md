@@ -96,7 +96,10 @@ O teto mensal é configurável; o dono escolheu US$ 15.
 ### Autonomia
 
 O fundo pode fazer escrita interna sem pedir: memória, tarefas, perfil e notificações. Ele avisa
-quando for relevante. `sensitive_write` sempre pede aprovação. Níveis de autonomia por categoria,
+quando for relevante. Emenda (2026-12-12): uma execução de tarefa (canal `task`) roda sem ninguém
+olhando e continua a mesma sessão, cujo histórico pode trazer conteúdo externo de execuções
+anteriores; por isso ela nunca grava memória, perfil ou tarefas. As notificações continuam, criadas
+pelo relógio com o resultado da execução. `sensitive_write` sempre pede aprovação. Níveis de autonomia por categoria,
 no futuro, valem só para escrita interna.
 
 ### Identidade e observação

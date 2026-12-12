@@ -169,7 +169,8 @@ def _note(
     summary: str | None = None,
 ) -> None:
     # Sem o desfecho no histórico, o modelo propõe a mesma ação a cada mensagem; com o
-    # resumo do resultado, a próxima mensagem continua de onde a ação parou.
+    # resumo do resultado, a próxima mensagem continua de onde a ação parou. Só escrita
+    # sensível chega aqui, e o resumo dela é texto fixo da ferramenta, sem dado externo.
     call = action.call
     result = f" Resultado: {' '.join(summary.split())[:300]}" if summary else ""
     c.execute(
