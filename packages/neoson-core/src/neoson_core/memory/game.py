@@ -13,16 +13,26 @@ from uuid import UUID
 from neoson_core.engine.game import (
     LEARN_WINDOW,
     USUAL_WEEKS,
+    Bucket,
+    Closing,
+    EntryKind,
+    EntryLine,
     GameError,
+    GrowthLine,
     Item,
     Logged,
     Mission,
     MissionDay,
     MissionKind,
     ReminderMode,
+    Report,
+    ReportQuery,
     Spent,
+    WeekLine,
+    interest_for,
     name_key,
     week_of,
+    week_start,
 )
 from neoson_core.infrastructure.db import connect, migrate, transaction
 from neoson_core.infrastructure.outbox import iso
@@ -94,6 +104,19 @@ class SqliteGameStore:
     async def reverse(self, entry_id: int, now: datetime) -> Spent:
         return await asyncio.to_thread(self._reverse, entry_id, now)
 
+    async def report(
+        self, query: ReportQuery, today: date, interest_pct: int
+    ) -> Report:
+        return await asyncio.to_thread(self._report, query, today, interest_pct)
+
+    async def closed(self, week: str) -> bool:
+        return await asyncio.to_thread(self._closed, week)
+
+    async def close_week(
+        self, week: str, interest_pct: int, now: datetime
+    ) -> Closing | None:
+        return await asyncio.to_thread(self._close_week, week, interest_pct, now)
+
     async def day_states(self, today: date) -> Sequence[MissionDay]:
         return await asyncio.to_thread(self._day_states, today)
 
@@ -101,6 +124,51 @@ class SqliteGameStore:
         self, day: date, mission_ids: Sequence[int], now: datetime
     ) -> tuple[int, ...]:
         return await asyncio.to_thread(self._mark_reminded, day, mission_ids, now)
+
+    def _report(self, query: ReportQuery, today: date, interest_pct: int) -> Report:
+        with closing(connect(self._path)) as connection:
+            return report_view(connection, query, today, interest_pct)
+
+    def _closed(self, week: str) -> bool:
+        with closing(connect(self._path)) as connection:
+            row = connection.execute(
+                "SELECT 1 FROM game_closes WHERE week = ?", (week,)
+            ).fetchone()
+        return row is not None
+
+    def _close_week(
+        self, week: str, interest_pct: int, now: datetime
+    ) -> Closing | None:
+        try:
+            sunday = date.fromisocalendar(int(week[:4]), int(week[6:]), 7)
+        except ValueError:
+            raise GameError(f"Semana inválida: {week}.") from None
+        with closing(connect(self._path)) as connection, transaction(connection):
+            if connection.execute(
+                "SELECT 1 FROM game_closes WHERE week = ?", (week,)
+            ).fetchone():
+                return None
+            interest = interest_for(
+                connection.execute(_BALANCE).fetchone()[0], interest_pct
+            )
+            if interest > 0:
+                connection.execute(
+                    "INSERT INTO game_entries (kind, day, week, amount, created_at)"
+                    " VALUES ('interest', ?, ?, ?, ?)",
+                    (sunday.isoformat(), week, -interest, iso(now)),
+                )
+            balance = connection.execute(_BALANCE).fetchone()[0]
+            connection.execute(
+                "INSERT INTO game_closes (week, closed_at, interest, balance)"
+                " VALUES (?, ?, ?, ?)",
+                (week, iso(now), interest, balance),
+            )
+            rows = connection.execute(
+                "SELECT * FROM game_entries WHERE week = ?", (week,)
+            ).fetchall()
+            lines = _week_lines(connection, week)
+        total = _sums(rows)
+        return Closing(week, lines, total[0], total[1], total[2], balance, len(rows))
 
     def _missions(self) -> list[Mission]:
         with closing(connect(self._path)) as connection:
@@ -388,6 +456,123 @@ class SqliteGameStore:
                 if cursor.rowcount == 1:
                     fresh.append(mission_id)
         return tuple(fresh)
+
+
+def report_view(
+    connection: sqlite3.Connection,
+    query: ReportQuery,
+    today: date,
+    interest_pct: int,
+) -> Report:
+    """Relatório único: a conversa e o painel mostram os mesmos totais."""
+    start, end = query.start.isoformat(), query.end.isoformat()
+    if query.start > query.end or (query.end - query.start).days > 400:
+        raise GameError("Período inválido: use até 400 dias, com início antes do fim.")
+    args: list[str | int] = [start, end]
+    mission_sql = ""
+    if query.mission_id is not None:
+        mission_sql, args = " AND mission_id = ?", [*args, query.mission_id]
+    period = f"SELECT * FROM game_entries WHERE day BETWEEN ? AND ?{mission_sql}"
+    groups: dict[date, list[sqlite3.Row]] = {}
+    for row in connection.execute(period, args).fetchall():
+        when = date.fromisoformat(row["day"])
+        key = {
+            "day": when,
+            "week": week_start(when),
+            "month": when.replace(day=1),
+        }[query.group]
+        groups.setdefault(key, []).append(row)
+    history = tuple(
+        Bucket(key, *_sums(rows)[:3], sum(r["amount"] for r in rows))
+        for key, rows in sorted(groups.items())
+    )
+    # shortcut: meta atual, não a da época; guardar a meta no lançamento se o dono
+    # mudar metas com frequência.
+    growth = tuple(
+        GrowthLine(r["week"], r["name"], r["done"], r["weekly_target"])
+        for r in connection.execute(
+            "SELECT e.week, m.name, m.weekly_target, COUNT(*) AS done"
+            " FROM game_entries e JOIN game_missions m ON m.id = e.mission_id"
+            " WHERE e.kind = 'mission' AND e.reversed_by IS NULL AND m.active = 1"
+            f" AND e.day BETWEEN ? AND ?{mission_sql.replace('mission_id', 'm.id')}"
+            " GROUP BY e.week, m.id ORDER BY e.week, m.id",
+            args,
+        )
+    )
+    kind_sql, kind_args = (
+        ("", []) if query.kind is None else (" AND kind = ?", [query.kind])
+    )
+    entries = tuple(
+        _entry_line(connection, row)
+        for row in connection.execute(
+            f"{period}{kind_sql} ORDER BY id DESC LIMIT ?",
+            [*args, *kind_args, query.entries_limit],
+        )
+    )
+    balance = connection.execute(_BALANCE).fetchone()[0]
+    return Report(
+        balance=balance,
+        debt=max(-balance, 0),
+        next_interest=interest_for(balance, interest_pct),
+        week=_week_lines(connection, week_of(today)),
+        history=history,
+        growth=growth,
+        entries=entries,
+    )
+
+
+def _sums(rows: Sequence[sqlite3.Row]) -> tuple[int, int, int]:
+    """Ganho, gasto e juros por coluna, para estornos se anularem sozinhos."""
+    earned = sum(r["amount"] for r in rows if r["mission_id"] is not None)
+    spent = -sum(
+        r["amount"] for r in rows if r["item_id"] is not None or r["reais"] is not None
+    )
+    interest = -sum(r["amount"] for r in rows if r["kind"] == "interest")
+    return earned, spent, interest
+
+
+def _week_lines(connection: sqlite3.Connection, week: str) -> tuple[WeekLine, ...]:
+    lines = []
+    for row in connection.execute(
+        "SELECT * FROM game_missions WHERE active = 1 ORDER BY id"
+    ).fetchall():
+        done, earned = connection.execute(
+            "SELECT COALESCE(SUM(kind = 'mission' AND reversed_by IS NULL), 0),"
+            " COALESCE(SUM(amount), 0) FROM game_entries"
+            " WHERE mission_id = ? AND week = ?",
+            (row["id"], week),
+        ).fetchone()
+        lines.append(
+            WeekLine(row["name"], row["kind"], done, row["weekly_target"], earned)
+        )
+    return tuple(lines)
+
+
+def _entry_line(connection: sqlite3.Connection, row: sqlite3.Row) -> EntryLine:
+    if row["kind"] == "reversal":
+        label = f"Estorno de #{row['reverses']}"
+    elif row["kind"] == "interest":
+        label = "Juros"
+    elif row["reais"] is not None:
+        label = f"Saque R$ {row['reais']}"
+    elif row["item_id"] is not None:
+        name = connection.execute(
+            "SELECT name FROM game_items WHERE id = ?", (row["item_id"],)
+        ).fetchone()["name"]
+        label = f"{row['quantity']}× {name}"
+    else:
+        label = connection.execute(
+            "SELECT name FROM game_missions WHERE id = ?", (row["mission_id"],)
+        ).fetchone()["name"]
+    return EntryLine(
+        row["id"],
+        date.fromisoformat(row["day"]),
+        cast(EntryKind, row["kind"]),
+        label,
+        row["quantity"],
+        row["amount"],
+        row["reversed_by"] is not None,
+    )
 
 
 def _spend(
