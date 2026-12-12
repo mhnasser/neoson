@@ -156,6 +156,42 @@ class TaskStore(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
+class Claimed:
+    """Tarefa vencida reservada para o relógio; `scheduled` é a execução que venceu."""
+
+    task: Task
+    claim_id: str
+    scheduled: datetime
+    attempts: int
+    session_id: UUID | None
+
+
+class TaskQueue(Protocol):
+    async def claim_due(
+        self, now: datetime, lease_seconds: float, include_agent: bool
+    ) -> Claimed | None:
+        """A ativa vencida mais antiga, sem lease válido; `None` se não houver."""
+        ...
+
+    async def finish(
+        self,
+        claimed: Claimed,
+        next_run_at: datetime | None,
+        error: str | None = None,
+        *,
+        pause: bool = False,
+        session_id: UUID | None = None,
+    ) -> bool:
+        """Conclui a execução; sem próxima, a tarefa vira `done`. Pausa e cancelamento
+        feitos durante a execução são mantidos. `False` se o claim já não vale."""
+        ...
+
+    async def release(self, claimed: Claimed) -> None:
+        """Devolve a tarefa sem contar a tentativa (ex.: orçamento esgotado)."""
+        ...
+
+
 def _clock(text: str) -> time:
     match = _CLOCK.fullmatch(text)
     if match is None:

@@ -162,15 +162,23 @@ OUTCOMES = {
 }
 
 
-def _note(c: sqlite3.Connection, action: PendingAction, state: str) -> None:
-    # Sem o desfecho no histórico, o modelo propõe a mesma ação a cada mensagem.
+def _note(
+    c: sqlite3.Connection,
+    action: PendingAction,
+    state: str,
+    summary: str | None = None,
+) -> None:
+    # Sem o desfecho no histórico, o modelo propõe a mesma ação a cada mensagem; com o
+    # resumo do resultado, a próxima mensagem continua de onde a ação parou.
     call = action.call
+    result = f" Resultado: {' '.join(summary.split())[:300]}" if summary else ""
     c.execute(
         "INSERT INTO messages (session_id, role, content, created_at)"
         " VALUES (?, 'assistant', ?, ?)",
         (
             str(action.session_id),
-            f"Ação {call.name} {canonical(dict(call.arguments))}: {OUTCOMES[state]}.",
+            f"Ação {call.name} {canonical(dict(call.arguments))}: {OUTCOMES[state]}."
+            + result,
             now_iso(),
         ),
     )
@@ -244,7 +252,9 @@ class SqliteActionStore:
                 _event(c, action, "executing")
             return changed == 1
 
-    def finish(self, action: PendingAction, state: str) -> None:
+    def finish(
+        self, action: PendingAction, state: str, summary: str | None = None
+    ) -> None:
         if state not in ("invalid", "unknown", "completed"):
             raise ValueError("Estado de ação inválido.")
         expected = "approved" if state == "invalid" else "executing"
@@ -257,4 +267,4 @@ class SqliteActionStore:
                 (state, now_iso(), str(action.id)),
             )
             _event(c, action, state)
-            _note(c, action, state)
+            _note(c, action, state, summary if state == "completed" else None)

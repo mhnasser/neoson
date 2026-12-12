@@ -5,13 +5,14 @@ import sqlite3
 from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from neoson_core.engine.tasks import (
     MAX_OPEN_TASKS,
+    Claimed,
     Priority,
     Task,
     TaskFull,
@@ -43,6 +44,105 @@ class SqliteTaskStore:
 
     async def save(self, task: Task) -> bool:
         return await asyncio.to_thread(self._save, task)
+
+    async def claim_due(
+        self, now: datetime, lease_seconds: float, include_agent: bool
+    ) -> Claimed | None:
+        return await asyncio.to_thread(
+            self._claim_due, now, lease_seconds, include_agent
+        )
+
+    async def finish(
+        self,
+        claimed: Claimed,
+        next_run_at: datetime | None,
+        error: str | None = None,
+        *,
+        pause: bool = False,
+        session_id: UUID | None = None,
+    ) -> bool:
+        return await asyncio.to_thread(
+            self._finish, claimed, next_run_at, error, pause, session_id
+        )
+
+    async def release(self, claimed: Claimed) -> None:
+        await asyncio.to_thread(self._release, claimed)
+
+    def _claim_due(
+        self, now: datetime, lease_seconds: float, include_agent: bool
+    ) -> Claimed | None:
+        stamp = iso(now)
+        kinds = "('reminder', 'agent')" if include_agent else "('reminder')"
+        with closing(connect(self._path)) as connection, transaction(connection):
+            row = connection.execute(
+                "SELECT * FROM tasks WHERE status = 'active' AND next_run_at <= ?"
+                f" AND kind IN {kinds} AND (lease_until IS NULL OR lease_until <= ?)"
+                " ORDER BY next_run_at, id LIMIT 1",
+                (stamp, stamp),
+            ).fetchone()
+            if row is None:
+                return None
+            claim_id = str(uuid4())
+            connection.execute(
+                "UPDATE tasks SET claim_id = ?, lease_until = ?,"
+                " attempts = attempts + 1 WHERE id = ?",
+                (claim_id, iso(now + timedelta(seconds=lease_seconds)), row["id"]),
+            )
+        task = _task(row)
+        return Claimed(
+            task=task,
+            claim_id=claim_id,
+            scheduled=cast(datetime, task.next_run_at),
+            attempts=row["attempts"] + 1,
+            session_id=None if row["session_id"] is None else UUID(row["session_id"]),
+        )
+
+    def _finish(
+        self,
+        claimed: Claimed,
+        next_run_at: datetime | None,
+        error: str | None,
+        pause: bool,
+        session_id: UUID | None,
+    ) -> bool:
+        if next_run_at is None and not pause:
+            status_sql = "CASE WHEN status = 'active' THEN 'done' ELSE status END"
+        elif pause:
+            status_sql = "CASE WHEN status = 'active' THEN 'paused' ELSE status END"
+        else:
+            status_sql = "status"
+        with closing(connect(self._path)) as connection, transaction(connection):
+            cursor = connection.execute(
+                f"UPDATE tasks SET status = {status_sql}, next_run_at = ?,"
+                " claim_id = NULL, lease_until = NULL, last_error = ?,"
+                " attempts = CASE WHEN ? IS NULL THEN 0 ELSE attempts END,"
+                " session_id = COALESCE(?, session_id), updated_at = ?"
+                " WHERE id = ? AND claim_id = ?",
+                (
+                    # `done` e `cancelled` não guardam próxima execução.
+                    _iso(next_run_at),
+                    error,
+                    error,
+                    None if session_id is None else str(session_id),
+                    iso(datetime.now(UTC)),
+                    claimed.task.id,
+                    claimed.claim_id,
+                ),
+            )
+            connection.execute(
+                "UPDATE tasks SET next_run_at = NULL"
+                " WHERE id = ? AND status IN ('done', 'cancelled')",
+                (claimed.task.id,),
+            )
+            return cursor.rowcount == 1
+
+    def _release(self, claimed: Claimed) -> None:
+        with closing(connect(self._path)) as connection, transaction(connection):
+            connection.execute(
+                "UPDATE tasks SET claim_id = NULL, lease_until = NULL,"
+                " attempts = MAX(attempts - 1, 0) WHERE id = ? AND claim_id = ?",
+                (claimed.task.id, claimed.claim_id),
+            )
 
     def _create(self, task: Task, session_id: UUID | None, run_id: UUID | None) -> Task:
         now = iso(datetime.now(UTC))

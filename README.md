@@ -190,9 +190,11 @@ Ferramentas disponíveis:
 - `task_create`, `task_list`, `task_update` e `task_cancel`: tarefas e lembretes que sobrevivem a
   conversas e reinícios, guardados na tabela `tasks`. A regra fica no horário local do dono:
   `once 2026-12-12 15:00`, `daily 09:00`, `weekdays 09:00`, `weekly mon,thu 09:00` ou `every 30m`
-  (de 5 a 1440 minutos). Dá para pausar, retomar e cancelar pelo número. Por enquanto as tarefas
-  só ficam registradas: avisar e executar no horário depende do relógio do gateway, ainda não
-  implementado, e o NeoSon diz isso ao criar uma tarefa.
+  (de 5 a 1440 minutos). Dá para pausar, retomar e cancelar pelo número. O relógio do gateway
+  verifica as tarefas a cada 30 s: um lembrete vira mensagem no WhatsApp no horário, mesmo depois
+  de um reinício; uma tarefa de trabalho (`agent`) roda no fundo, sem poder aprovar ações, e o
+  resultado chega pelo WhatsApp. O trabalho de fundo tem teto mensal (`NEOSON_BACKGROUND_MONTHLY_USD`,
+  US$ 15): cada execução reserva o pior caso antes de rodar e, sem espaço, para e avisa uma vez.
 
 Para desenvolver sem
 chave da OpenAI, use `NEOSON_LLM_PROVIDER=echo`: o motor devolve o próprio texto recebido. Os

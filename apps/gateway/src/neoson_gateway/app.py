@@ -22,6 +22,7 @@ from neoson_core.engine import Engine, RunStatus, SessionNotFound, UserMessage
 from neoson_core.engine.actions import ActionConflict, ActionNotFound, ActionService
 from neoson_core.engine.compute import ComputeQueue
 from neoson_core.engine.notifications import NotificationStore
+from neoson_core.engine.task_clock import TaskClock
 from neoson_core.engine.voice import VoicePipeline
 from neoson_core.memory.queries import readiness
 from neoson_gateway import __version__
@@ -129,6 +130,8 @@ def create_app(
     compute_api_token: str | None = None,
     voice_notes: VoicePipeline | None = None,
     notifications: NotificationStore | None = None,
+    clock: TaskClock | None = None,
+    clock_interval_seconds: float = 30.0,
 ) -> FastAPI:
     if not api_token:
         raise ValueError("O gateway exige um token de API.")
@@ -143,9 +146,15 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Em segundo plano: a subida não espera o modelo de voz carregar.
         warming = None if voice is None else asyncio.create_task(warm_speech(voice))
+        ticking = (
+            None
+            if clock is None
+            else asyncio.create_task(clock.run(clock_interval_seconds))
+        )
         yield
-        if warming is not None:
-            warming.cancel()
+        for task in (warming, ticking):
+            if task is not None:
+                task.cancel()
 
     app = FastAPI(title="NeoSon Gateway", version=__version__, lifespan=lifespan)
     app.include_router(health)

@@ -171,6 +171,8 @@ def test_outcome_enters_session_history(
     )
     notes = [m.content for m in history if m.content.startswith("Ação fake_write")]
     assert len(notes) == 1 and outcome in notes[0] and PRIVATE in notes[0]
+    # Concluída, a nota traz o resumo do resultado; recusada, não há resultado.
+    assert ("Resultado: Efeito fake concluído." in notes[0]) == approve
     assert history[-1].role is Role.ASSISTANT
 
 

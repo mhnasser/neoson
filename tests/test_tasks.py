@@ -76,7 +76,7 @@ def test_create_list_update_and_cancel(
     )
     assert "Tarefa #1 criada: Ligar para o dentista" in created
     assert "próxima em 12/12 15:00" in created
-    assert "Ainda não aviso" in created  # sem relógio, o modelo não promete o lembrete
+    assert "chega pelo WhatsApp" in created
     call(
         registry,
         "task_create",

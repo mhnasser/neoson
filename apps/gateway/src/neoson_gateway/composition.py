@@ -26,6 +26,7 @@ from neoson_core.engine.integrations import (
     IntegrationError,
 )
 from neoson_core.engine.notifications import Quiet
+from neoson_core.engine.task_clock import TaskClock
 from neoson_core.engine.voice import (
     FallbackTranscriber,
     Synthesizer,
@@ -37,6 +38,7 @@ from neoson_core.infrastructure.actions import SqliteActionStore
 from neoson_core.infrastructure.config import ConfigError, ServerSettings
 from neoson_core.infrastructure.config_changes import record_config_change
 from neoson_core.infrastructure.speech_usage import SqliteSpeechUsage
+from neoson_core.memory.background_budget import SqliteBackgroundBudget
 from neoson_core.memory.curated import SqliteCuratedMemory
 from neoson_core.memory.document_jobs import DocumentExtractor
 from neoson_core.memory.document_search import SqliteDocumentSearch
@@ -57,6 +59,7 @@ from neoson_core.routing.lab_plan import digest
 from neoson_core.routing.policy_registry import PolicyRegistry
 from neoson_core.routing.session_router import SessionRouter
 from neoson_core.skills.registry import SqliteSkillRegistry
+from neoson_core.telemetry.pricing import Price, price_for
 from neoson_core.tools.conversation import EndConversation, ScreenView
 from neoson_core.tools.memory_facts import MemoryForget, MemorySave
 from neoson_core.tools.memory_search import MemorySearch
@@ -124,7 +127,8 @@ OPTIONAL_TOOL_NAMES = (
 SKILL_TOOL_NAMES = TOOL_NAMES + OPTIONAL_TOOL_NAMES
 
 
-def build_engine(settings: ServerSettings) -> Engine:
+def build_engine(settings: ServerSettings, *, background: bool = False) -> Engine:
+    """`background`: engine das tarefas, com teto de tokens e breaker próprios."""
     if settings.llm_provider == "echo":
         return EchoEngine()
     if settings.openai_api_key is None:
@@ -156,6 +160,7 @@ def build_engine(settings: ServerSettings) -> Engine:
         budget=Budget(
             max_steps=settings.max_agent_steps,
             timeout_seconds=settings.run_timeout_seconds,
+            max_tokens=settings.background_max_tokens if background else None,
         ),
         tools=build_tools(settings, memory, clock),
         policy=PolicyEngine(settings.approval_mode),
@@ -256,6 +261,39 @@ def build_compute(settings: ServerSettings) -> ComputeQueue | None:
                 tesseract_command=tuple(settings.document_tesseract_command),
             ),
         )
+    )
+
+
+def build_clock(
+    settings: ServerSettings, notifications: SqliteNotificationStore
+) -> TaskClock | None:
+    if not settings.clock_enabled:
+        return None
+    zone = ZoneInfo(settings.timezone)
+    agents = settings.llm_provider == "openai"
+    prices = {
+        m: Price(p.input, p.output, p.cached_input)
+        for m, p in settings.llm_prices.items()
+    }
+    price = price_for(settings.llm_model, prices) if agents else None
+    worst = (
+        None
+        if price is None
+        else settings.background_max_tokens
+        * max(price.input, price.output, price.cached_input or 0)
+        / 1e6
+    )
+    return TaskClock(
+        SqliteTaskStore(settings.db_path),
+        notifications,
+        lambda: datetime.now(zone),
+        lease_seconds=settings.run_timeout_seconds + 30,
+        engine=build_engine(settings, background=True) if agents else None,
+        budget=SqliteBackgroundBudget(
+            settings.db_path, zone, settings.background_monthly_usd, worst
+        )
+        if agents
+        else None,
     )
 
 

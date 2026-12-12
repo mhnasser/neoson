@@ -90,7 +90,9 @@ class ActionStore(Protocol):
     def open_for(self, owner: str, limit: int = 20) -> tuple[ActionView, ...]: ...
     def decide(self, action_id: UUID, owner: str, approve: bool) -> ActionView: ...
     def claim(self, action: PendingAction) -> bool: ...
-    def finish(self, action: PendingAction, state: str) -> None: ...
+    def finish(
+        self, action: PendingAction, state: str, summary: str | None = None
+    ) -> None: ...
 
 
 def action_context(runtime: str, policy: PolicyEngine, tools: ToolCatalog) -> str:
@@ -187,11 +189,12 @@ class ActionService:
                 timeout=min(self.timeout_seconds, action.timeout_seconds),
             )
             state = "completed" if result.status is ToolResultStatus.OK else "unknown"
+            summary = result.summary
         except asyncio.CancelledError:
             self.store.finish(action, "unknown")
             raise
         except Exception:
-            state = "unknown"
+            state, summary = "unknown", None
         # Falha ao confirmar deixa executing, sem liberar outra tentativa.
-        self.store.finish(action, state)
+        self.store.finish(action, state, summary)
         return self.store.get(action_id, owner)

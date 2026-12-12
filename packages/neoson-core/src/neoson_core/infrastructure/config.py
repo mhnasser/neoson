@@ -116,6 +116,11 @@ class ServerSettings(BaseSettings):
     notify_quiet_start: time = time(22, 0)
     notify_quiet_end: time = time(7, 0)
     notify_daily_limit: PositiveInt = 10
+    # Relógio das tarefas no gateway e orçamento mensal do trabalho de fundo (USD).
+    clock_enabled: bool = True
+    clock_interval_seconds: PositiveFloat = 30.0
+    background_monthly_usd: PositiveFloat = 15.0
+    background_max_tokens: PositiveInt = 20000
 
     memory_graph_enabled: bool = False
     graph_backend: Literal["sqlite", "neo4j"] = "sqlite"

@@ -32,12 +32,6 @@ RULE_HELP = (
 )
 DUE_HELP = "Prazo opcional, 'AAAA-MM-DD HH:MM' no horário local."
 PRIORITY_HELP = "Prioridade: 'low', 'normal' ou 'high'."
-# shortcut: ainda não há relógio que execute as tarefas no horário; tirar este aviso
-# quando o gateway passar a avisar e executar as tarefas vencidas.
-NOT_RUNNING = (
-    " Ainda não aviso nem executo tarefas no horário: diga isso ao dono, sem "
-    "prometer o lembrete."
-)
 STATUS_NAMES = {"active": "ativa", "paused": "pausada"}
 
 
@@ -137,7 +131,7 @@ class TaskCreate(Tool[CreateArguments]):
             )
         return ToolOutput(
             summary=f"Tarefa #{task.id} criada: {title}; {describe(rule)}; "
-            f"próxima em {_when(first, zone)}." + NOT_RUNNING,
+            f"próxima em {_when(first, zone)}. O lembrete chega pelo WhatsApp.",
             data={"task_id": task.id, "next_run_at": first.isoformat()},
         )
 
