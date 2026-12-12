@@ -44,6 +44,7 @@ from neoson_core.memory.graph_backend import graph_store
 from neoson_core.memory.profile import SqliteOwnerProfile
 from neoson_core.memory.search import SqliteHistorySearch
 from neoson_core.memory.session_store import SqliteConversationStore
+from neoson_core.memory.tasks import SqliteTaskStore
 from neoson_core.providers.fake_speech import FakeSpeech
 from neoson_core.providers.openai_provider import OpenAIProvider
 from neoson_core.providers.openai_speech import OpenAISpeech
@@ -75,6 +76,7 @@ from neoson_core.tools.personal_write import (
     EmailDraft,
 )
 from neoson_core.tools.registry import Tool, ToolRegistry
+from neoson_core.tools.tasks import TaskCancel, TaskCreate, TaskList, TaskUpdate
 from neoson_core.tools.weather import WeatherForecast
 
 if TYPE_CHECKING:
@@ -105,6 +107,10 @@ TOOL_NAMES = (
     MemoryForget.name,
     ProfileSave.name,
     ProfileForget.name,
+    TaskCreate.name,
+    TaskList.name,
+    TaskUpdate.name,
+    TaskCancel.name,
 )
 # Registradas só quando ligadas; skills podem declará-las mesmo assim.
 OPTIONAL_TOOL_NAMES = (
@@ -437,6 +443,7 @@ def build_tools(
         "microsoft": "conta Microsoft do consentimento local de escrita",
         "outlook_mcp": "conta Microsoft vinculada no servidor Outlook MCP",
     }[settings.personal_write_provider]
+    tasks = SqliteTaskStore(settings.db_path)
     tools: list[Tool[Any]] = [
         EndConversation(),
         CalendarList(calendar),
@@ -456,6 +463,10 @@ def build_tools(
         MemoryForget(memory),
         ProfileSave(SqliteOwnerProfile(settings.db_path)),
         ProfileForget(SqliteOwnerProfile(settings.db_path)),
+        TaskCreate(tasks, clock),
+        TaskList(tasks, clock),
+        TaskUpdate(tasks, clock),
+        TaskCancel(tasks),
     ]
     if settings.camera_look_enabled:
         if settings.openai_api_key is None or not (
