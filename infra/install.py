@@ -25,6 +25,10 @@ SERVICES = {
     "robot-touch": ("neoson-robot", "neoson_robot.touch_voice"),
     # Notebook: busca trabalhos no gateway da Pi; não abre porta.
     "compute": ("neoson-worker", "neoson_worker.compute_main"),
+    # Pi: painel do sistema sem senha na rede de casa (porta 8090).
+    "dashboard": ("neoson-worker", "neoson_worker.dashboard", "serve"),
+    # Notebook: envia os números ao painel da Pi; não abre porta.
+    "dashboard-send": ("neoson-worker", "neoson_worker.dashboard", "send"),
     # Pi: backup local verificado (opcional; a implantação atual usa `backup-pull`).
     "backup": ("neoson-worker", "neoson_worker.backup_main", "create", "--keep", "7"),
     # Notebook: recebe o backup gerado na hora pela Pi e guarda só o mais novo. O alias
