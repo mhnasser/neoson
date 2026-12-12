@@ -43,6 +43,7 @@ from neoson_core.memory.curated import SqliteCuratedMemory
 from neoson_core.memory.document_jobs import DocumentExtractor
 from neoson_core.memory.document_search import SqliteDocumentSearch
 from neoson_core.memory.documents import DocumentLimits, DocumentStore
+from neoson_core.memory.game import SqliteGameStore
 from neoson_core.memory.graph_backend import graph_store
 from neoson_core.memory.notifications import SqliteNotificationStore
 from neoson_core.memory.profile import SqliteOwnerProfile
@@ -61,6 +62,13 @@ from neoson_core.routing.session_router import SessionRouter
 from neoson_core.skills.registry import SqliteSkillRegistry
 from neoson_core.telemetry.pricing import Price, price_for
 from neoson_core.tools.conversation import EndConversation, ScreenView
+from neoson_core.tools.game import (
+    GameCorrect,
+    GameLog,
+    GameReport,
+    GameSetup,
+    GameSpend,
+)
 from neoson_core.tools.memory_facts import MemoryForget, MemorySave
 from neoson_core.tools.memory_search import MemorySearch
 from neoson_core.tools.microsoft_oauth import MicrosoftOAuth
@@ -116,6 +124,11 @@ TOOL_NAMES = (
     TaskList.name,
     TaskUpdate.name,
     TaskCancel.name,
+    GameLog.name,
+    GameSpend.name,
+    GameCorrect.name,
+    GameReport.name,
+    GameSetup.name,
 )
 # Registradas só quando ligadas; skills podem declará-las mesmo assim.
 OPTIONAL_TOOL_NAMES = (
@@ -493,6 +506,7 @@ def build_tools(
         "outlook_mcp": "conta Microsoft vinculada no servidor Outlook MCP",
     }[settings.personal_write_provider]
     tasks = SqliteTaskStore(settings.db_path)
+    game = SqliteGameStore(settings.db_path)
     tools: list[Tool[Any]] = [
         EndConversation(),
         CalendarList(calendar),
@@ -516,6 +530,13 @@ def build_tools(
         TaskList(tasks, clock),
         TaskUpdate(tasks, clock),
         TaskCancel(tasks),
+        GameLog(game, clock),
+        GameSpend(
+            game, clock, settings.game_coins_per_real, settings.game_interest_pct
+        ),
+        GameCorrect(game, clock),
+        GameReport(game, clock, settings.game_interest_pct),
+        GameSetup(game, clock),
     ]
     if settings.camera_look_enabled:
         if settings.openai_api_key is None or not (

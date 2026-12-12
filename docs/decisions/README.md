@@ -32,3 +32,4 @@ Exemplo: `ADR-001-monolito-modular.md`.
 | [ADR-022](ADR-022-Pi-Core-Compute-Node.md) | Pi como núcleo e notebook de processamento | accepted |
 | [ADR-023](ADR-023-Companion.md) | Companheiro proativo: relógio, tarefas, notificações e níveis de acesso | accepted |
 | [ADR-024](ADR-024-Reconhecimento-de-Pessoas.md) | Reconhecimento do dono, da família e privilégios | accepted |
+| [ADR-025](ADR-025-Jogo-Pessoal.md) | Jogo pessoal: missões, moedas e extrato | accepted |

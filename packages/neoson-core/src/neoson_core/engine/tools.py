@@ -15,6 +15,12 @@ END_CONVERSATION = "end_conversation"
 SCREEN_VIEW = "screen_view"
 # Controlam o corpo do robô: só fazem sentido (e só são oferecidas) na voz.
 VOICE_ONLY_TOOLS = frozenset({END_CONVERSATION, SCREEN_VIEW})
+GAME_TOOLS = frozenset(
+    {"game_log", "game_spend", "game_correct", "game_report", "game_setup"}
+)
+# shortcut: sem reconhecer o dono pela voz, o jogo fica fora dela; liberar quando
+# houver reconhecimento.
+NO_VOICE_TOOLS = GAME_TOOLS
 
 
 class RiskLevel(StrEnum):

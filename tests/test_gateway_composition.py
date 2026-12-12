@@ -1,15 +1,23 @@
 import asyncio
 import os
+from datetime import datetime
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
 from neoson_core.engine import AgentLoop, EchoEngine, Role, RunStatus, UserMessage
+from neoson_core.engine.tools import GAME_TOOLS
 from neoson_core.infrastructure.config import ConfigError, load_settings
 from neoson_core.providers.fake import ScriptedProvider, call_tool, reply
 from neoson_core.skills.loader import load_skill
 from neoson_core.skills.registry import SqliteSkillRegistry
-from neoson_gateway.composition import api_token, build_engine, record_config
+from neoson_gateway.composition import (
+    api_token,
+    build_engine,
+    build_tools,
+    record_config,
+)
 from neoson_gateway.routing_runtime import runtime_hash
 
 
@@ -220,3 +228,11 @@ def test_startup_records_which_config_parts_changed(
     assert record_config(load_settings(env_file=None)) == ["steps"]
     monkeypatch.setenv("NEOSON_LLM_PROVIDER", "echo")
     assert record_config(load_settings(env_file=None)) is None
+
+
+def test_game_tools_are_registered(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NEOSON_LLM_PROVIDER", "echo")
+    tools = build_tools(load_settings(env_file=None), cast(Any, None), datetime.now)
+
+    names = {spec.name for spec in tools.specs()}
+    assert GAME_TOOLS <= names

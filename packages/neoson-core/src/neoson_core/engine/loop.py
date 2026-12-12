@@ -58,6 +58,7 @@ from neoson_core.engine.skill_context import (
 from neoson_core.engine.skills import SkillIntegrityError, SkillRef, SkillRegistry
 from neoson_core.engine.tools import (
     END_CONVERSATION,
+    NO_VOICE_TOOLS,
     SCREEN_VIEW,
     VOICE_ONLY_TOOLS,
     PolicyEngine,
@@ -137,11 +138,15 @@ INTERNAL_WRITE_TOOLS = frozenset(
         "task_create",
         "task_update",
         "task_cancel",
+        "game_log",
+        "game_spend",
+        "game_correct",
+        "game_setup",
     }
 )
 MEMORY_LOCKED = (
-    "Não gravo na memória, no perfil nem nas tarefas depois de ler conteúdo externo "
-    "nesta mesma resposta. Peça ao dono para dizer de novo o que quer guardar."
+    "Não gravo na memória, no perfil, nas tarefas nem no jogo depois de ler conteúdo "
+    "externo nesta mesma resposta. Peça ao dono para dizer de novo o que quer guardar."
 )
 RUN_CANCELLED = "A execução foi cancelada antes de terminar."
 WEEKDAYS = (
@@ -392,8 +397,14 @@ class AgentLoop:
                         tuple(
                             spec
                             for spec in (self._tools.specs() if self._tools else ())
-                            if spec.name not in VOICE_ONLY_TOOLS
-                            or run.channel == "voice"
+                            if (
+                                spec.name not in VOICE_ONLY_TOOLS
+                                or run.channel == "voice"
+                            )
+                            and (
+                                spec.name not in NO_VOICE_TOOLS
+                                or run.channel != "voice"
+                            )
                         )
                         + ((DELEGATE_SPEC,) if run.delegation is not None else ())
                     ),
@@ -490,7 +501,9 @@ class AgentLoop:
         """Valida e consulta a política de todos os pedidos antes de executar algum."""
         decisions: list[tuple[ToolCall, Verdict | None, str | None]] = []
         for call in calls:
-            if call.name in VOICE_ONLY_TOOLS and run.channel != "voice":
+            if (call.name in VOICE_ONLY_TOOLS and run.channel != "voice") or (
+                call.name in NO_VOICE_TOOLS and run.channel == "voice"
+            ):
                 decisions.append((call, None, TOOL_UNAVAILABLE))
                 continue
             if call.name in INTERNAL_WRITE_TOOLS and run.external_seen:

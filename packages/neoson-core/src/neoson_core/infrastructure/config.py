@@ -116,6 +116,10 @@ class ServerSettings(BaseSettings):
     notify_quiet_start: time = time(22, 0)
     notify_quiet_end: time = time(7, 0)
     notify_daily_limit: PositiveInt = 10
+    # Jogo pessoal: juros semanais sobre a dívida, moedas por real sacado e fechamento.
+    game_interest_pct: int = Field(10, ge=0, le=100)
+    game_coins_per_real: PositiveInt = 13
+    game_close_at: time = time(21, 30)
     # Relógio das tarefas no gateway e orçamento mensal do trabalho de fundo (USD).
     clock_enabled: bool = True
     clock_interval_seconds: PositiveFloat = 30.0
