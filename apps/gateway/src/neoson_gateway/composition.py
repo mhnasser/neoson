@@ -313,7 +313,9 @@ def build_clock(
 
 def build_game_clock(
     settings: ServerSettings, notifications: NotificationStore
-) -> GameClock:
+) -> GameClock | None:
+    if not settings.clock_enabled:
+        return None
     zone = ZoneInfo(settings.timezone)
     return GameClock(
         SqliteGameStore(settings.db_path),
