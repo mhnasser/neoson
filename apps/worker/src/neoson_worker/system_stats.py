@@ -1,11 +1,8 @@
 """Leituras de hardware para o painel do sistema: /proc, /sys, statvfs e systemctl."""
 
-import os
 import re
 import shutil
 import subprocess
-import sys
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,7 +13,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 SERVICE = re.compile(r"neoson-[a-z0-9-]{1,40}")
 # Zonas da CPU (Intel, Pi): no notebook o chip do Wi-Fi costuma ser o mais quente.
 CPU_ZONES = {"x86_pkg_temp", "cpu-thermal", "TCPU"}
-SECTOR_BYTES = 512
 Bytes = Annotated[int, Field(ge=0, le=2**50)]
 Count = Annotated[int, Field(ge=0, le=10**7)]
 
@@ -33,7 +29,10 @@ class Stats(BaseModel):
     memory_total: Bytes
     disk_used: Bytes
     disk_total: Bytes
-    disk_io_bps: float = Field(ge=0, le=1e11)
+    cpu_mhz: Annotated[float, Field(ge=0, le=1e5)] | None
+    cpu_max_mhz: Annotated[float, Field(ge=0, le=1e5)] | None
+    battery_percent: Annotated[float, Field(ge=0, le=100)] | None
+    on_battery: bool | None
     temperature_c: Annotated[float, Field(ge=-50, le=150)] | None
     uptime_s: float = Field(ge=0, le=1e10)
     load1: float = Field(ge=0, le=1e4)
@@ -76,15 +75,6 @@ def cpu_percent(previous: CpuTimes, current: CpuTimes) -> float:
     if elapsed <= 0:
         return 0.0
     return min(100.0, max(0.0, 100.0 * (current.busy - previous.busy) / elapsed))
-
-
-def disk_sectors(text: str, device: tuple[int, int]) -> int:
-    """Setores lidos + escritos do dispositivo; 0 se ele não aparecer."""
-    for line in text.splitlines():
-        fields = line.split()
-        if len(fields) >= 10 and (int(fields[0]), int(fields[1])) == device:
-            return int(fields[5]) + int(fields[9])
-    return 0
 
 
 def parse_services(show_output: str) -> list[str]:
@@ -132,11 +122,11 @@ def run_command(command: list[str]) -> str | None:
         return None
 
 
-def root_device(path: Path) -> tuple[int, int]:
-    if sys.platform == "win32":
-        return (0, 0)  # Só o Linux tem /proc/diskstats.
-    device = os.stat(path).st_dev
-    return os.major(device), os.minor(device)
+def text_of(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="ascii").strip()
+    except (OSError, ValueError):
+        return None
 
 
 class StatsReader:
@@ -146,26 +136,19 @@ class StatsReader:
         self,
         root: Path = Path("/"),
         disk: Path = Path("/"),
-        root_dev: tuple[int, int] | None = None,
         run: Callable[[list[str]], str | None] = run_command,
-        clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        self._root, self._disk, self._run, self._clock = root, disk, run, clock
-        self._device = root_dev if root_dev is not None else root_device(disk)
-        self._time = clock()
+        self._root, self._disk, self._run = root, disk, run
         self._cores = parse_core_times(self._read("proc/stat"))
-        self._sectors = disk_sectors(self._read("proc/diskstats"), self._device)
 
     def sample(self) -> Stats:
-        """CPU e E/S do disco medidas desde a amostra anterior."""
-        now = self._clock()
+        """CPU medida desde a amostra anterior; o resto, como está agora."""
         cores = parse_core_times(self._read("proc/stat"))
-        sectors = disk_sectors(self._read("proc/diskstats"), self._device)
-        elapsed = now - self._time
-        moved = max(0, sectors - self._sectors) * SECTOR_BYTES
         cpu = [cpu_percent(a, b) for a, b in zip(self._cores, cores, strict=False)]
-        self._time, self._cores, self._sectors = now, cores, sectors
+        self._cores = cores
         memory = self._meminfo()
+        cpu_mhz, cpu_max_mhz = self._frequency()
+        battery_percent, on_battery = self._battery()
         disk = shutil.disk_usage(self._disk)
         load = self._read("proc/loadavg").split()
         return Stats(
@@ -174,7 +157,10 @@ class StatsReader:
             memory_total=memory["MemTotal"],
             disk_used=disk.used,
             disk_total=disk.total,
-            disk_io_bps=moved / elapsed if elapsed > 0 else 0.0,
+            cpu_mhz=cpu_mhz,
+            cpu_max_mhz=cpu_max_mhz,
+            battery_percent=battery_percent,
+            on_battery=on_battery,
             temperature_c=self._temperature(),
             uptime_s=float(self._read("proc/uptime").split()[0]),
             load1=float(load[0]),
@@ -208,6 +194,32 @@ class StatsReader:
                 (cpu if kind in CPU_ZONES else others).append(value)
         found = cpu or others
         return max(found) if found else None
+
+    def _frequency(self) -> tuple[float | None, float | None]:
+        """Média atual dos núcleos e a maior máxima, em MHz (o /sys dá kHz)."""
+        current, highest = [], []
+        for policy in (self._root / "sys/devices/system/cpu").glob("cpu[0-9]*/cpufreq"):
+            now = text_of(policy / "scaling_cur_freq") or ""
+            top = text_of(policy / "cpuinfo_max_freq") or ""
+            if now.isdigit() and top.isdigit():
+                current.append(int(now) / 1000)
+                highest.append(int(top) / 1000)
+        if not current:
+            return None, None
+        return sum(current) / len(current), max(highest)
+
+    def _battery(self) -> tuple[float | None, bool | None]:
+        """Bateria da máquina; `scope=Device` é de mouse ou fone e fica de fora."""
+        for supply in sorted((self._root / "sys/class/power_supply").glob("*")):
+            capacity = text_of(supply / "capacity") or ""
+            if (
+                text_of(supply / "type") == "Battery"
+                and text_of(supply / "scope") != "Device"
+                and capacity.isdigit()
+            ):
+                discharging = text_of(supply / "status") == "Discharging"
+                return min(100.0, float(capacity)), discharging
+        return None, None
 
     def _services(self) -> list[str]:
         output = self._run(

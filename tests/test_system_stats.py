@@ -22,22 +22,6 @@ STAT_LATER = (
     "cpu0 150 0 0 150 0 0 0 0 0 0\n"
     "cpu1 100 0 0 200 0 0 0 0 0 0\n"
 )
-DISK = (
-    "   8       0 sda 5 0 99 0 5 0 99 0 0 0 0\n"
-    " 179       2 mmcblk0p2 10 0 1000 0 10 0 1000 0 0 0 0\n"
-)
-DISK_LATER = (
-    "   8       0 sda 5 0 999 0 5 0 999 0 0 0 0\n"
-    " 179       2 mmcblk0p2 10 0 2024 0 10 0 2024 0 0 0 0\n"
-)
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = 100.0
-
-    def __call__(self) -> float:
-        return self.now
 
 
 def fake_root(tmp_path: Path, zones: dict[str, str] | None = None) -> Path:
@@ -47,7 +31,6 @@ def fake_root(tmp_path: Path, zones: dict[str, str] | None = None) -> Path:
     (proc / "meminfo").write_text("MemTotal: 8000 kB\nMemAvailable: 6000 kB\n")
     (proc / "uptime").write_text("106320.55 400000.00\n")
     (proc / "loadavg").write_text("0.90 0.5 0.4 3/412 999\n")
-    (proc / "diskstats").write_text(DISK)
     (proc / "123").mkdir()
     (proc / "456").mkdir()
     (proc / "self").mkdir()
@@ -60,17 +43,13 @@ def fake_root(tmp_path: Path, zones: dict[str, str] | None = None) -> Path:
     return tmp_path
 
 
-def reader(
-    root: Path, clock: Clock | None = None, outputs: dict[str, str | None] | None = None
-) -> StatsReader:
+def reader(root: Path, outputs: dict[str, str | None] | None = None) -> StatsReader:
     answers = outputs or {}
 
     def run(command: list[str]) -> str | None:
         return answers.get(command[0])
 
-    return StatsReader(
-        root=root, disk=root, root_dev=(179, 2), run=run, clock=clock or Clock()
-    )
+    return StatsReader(root=root, disk=root, run=run)
 
 
 def test_cpu_per_core_from_two_samples(tmp_path: Path) -> None:
@@ -87,12 +66,55 @@ def test_memory_and_disk_in_bytes(tmp_path: Path) -> None:
     assert 0 < sample.disk_used <= sample.disk_total
 
 
-def test_disk_io_rate_from_root_device(tmp_path: Path) -> None:
-    root, clock = fake_root(tmp_path), Clock()
-    stats = reader(root, clock)
-    (root / "proc/diskstats").write_text(DISK_LATER)
-    clock.now += 2
-    assert stats.sample().disk_io_bps == 524288.0
+def write_files(folder: Path, values: dict[str, str]) -> None:
+    folder.mkdir(parents=True)
+    for name, value in values.items():
+        (folder / name).write_text(value + "\n")
+
+
+def test_cpu_frequency_is_core_average_and_highest_max(tmp_path: Path) -> None:
+    root = fake_root(tmp_path)
+    for core, current in (("cpu0", "1500000"), ("cpu1", "2100000")):
+        write_files(
+            root / f"sys/devices/system/cpu/{core}/cpufreq",
+            {"scaling_cur_freq": current, "cpuinfo_max_freq": "2400000"},
+        )
+    sample = reader(root).sample()
+    assert (sample.cpu_mhz, sample.cpu_max_mhz) == (1800.0, 2400.0)
+
+
+def test_no_cpufreq_means_no_frequency(tmp_path: Path) -> None:
+    sample = reader(fake_root(tmp_path)).sample()
+    assert (sample.cpu_mhz, sample.cpu_max_mhz) == (None, None)
+
+
+def test_battery_on_mains_ignores_device_batteries(tmp_path: Path) -> None:
+    root = fake_root(tmp_path)
+    supplies = root / "sys/class/power_supply"
+    write_files(supplies / "ADP0", {"type": "Mains", "online": "1"})
+    mouse = {"type": "Battery", "scope": "Device", "capacity": "30", "status": "Full"}
+    write_files(supplies / "A_mouse_battery", mouse)
+    laptop = {"type": "Battery", "capacity": "100", "status": "Full"}
+    write_files(supplies / "BAT0", laptop)
+    sample = reader(root).sample()
+    assert (sample.battery_percent, sample.on_battery) == (100.0, False)
+
+
+def test_battery_discharging(tmp_path: Path) -> None:
+    root = fake_root(tmp_path)
+    write_files(
+        root / "sys/class/power_supply/BAT0",
+        {"type": "Battery", "capacity": "87", "status": "Discharging"},
+    )
+    sample = reader(root).sample()
+    assert (sample.battery_percent, sample.on_battery) == (87.0, True)
+
+
+def test_no_battery(tmp_path: Path) -> None:
+    root = fake_root(tmp_path)
+    write_files(root / "sys/class/power_supply/ADP0", {"type": "Mains", "online": "1"})
+    sample = reader(root).sample()
+    assert (sample.battery_percent, sample.on_battery) == (None, None)
 
 
 def test_processes_threads_load_uptime(tmp_path: Path) -> None:
@@ -176,7 +198,10 @@ def make(**changes: object) -> Stats:
         "memory_total": 2,
         "disk_used": 10,
         "disk_total": 100,
-        "disk_io_bps": 0.0,
+        "cpu_mhz": None,
+        "cpu_max_mhz": None,
+        "battery_percent": None,
+        "on_battery": None,
         "temperature_c": 50.0,
         "uptime_s": 60.0,
         "load1": 0.1,

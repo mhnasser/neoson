@@ -7,7 +7,6 @@ const MAQUINAS = [
 ];
 const INTERVALO_MS = 5000;
 const GIB = 1024 ** 3;
-const IO_MAXIMO = 100e6; // 100 MB/s enche a barra; serve só de referência visual.
 const DISCO_CHEIO = 90;
 const blocos = new Map();
 
@@ -129,10 +128,20 @@ function mostrar(maquina, dados) {
   texto(bloco, "temperatura", dados.temperature_c === null ? "--" : `${numero(dados.temperature_c)} °C`);
   temperatura.setAttribute("aria-label", `Temperatura: ${campo(bloco, "temperatura").textContent}`);
 
-  const io = campo(bloco, "io-barra");
-  io.value = Math.min(100, (100 * dados.disk_io_bps) / IO_MAXIMO);
-  texto(bloco, "io", `${numero(dados.disk_io_bps / 1e6, 1)} MB/s`);
-  io.setAttribute("aria-label", `Disco E/S: ${campo(bloco, "io").textContent}`);
+  // Com bateria (notebook) mostra a carga; sem bateria (Pi), a frequência da CPU.
+  const extra = campo(bloco, "extra-barra");
+  if (dados.battery_percent !== null) {
+    texto(bloco, "extra-rotulo", "Bateria");
+    extra.value = dados.battery_percent;
+    texto(bloco, "extra", `${numero(dados.battery_percent)}% · ${dados.on_battery ? "na bateria" : "na tomada"}`);
+  } else {
+    texto(bloco, "extra-rotulo", "Frequência da CPU");
+    extra.value = dados.cpu_max_mhz ? Math.min(100, (100 * dados.cpu_mhz) / dados.cpu_max_mhz) : 0;
+    texto(bloco, "extra", dados.cpu_mhz === null
+      ? "--"
+      : `${numero(dados.cpu_mhz / 1000, 1)} / ${numero(dados.cpu_max_mhz / 1000, 1)} GHz`);
+  }
+  extra.setAttribute("aria-label", `${campo(bloco, "extra-rotulo").textContent}: ${campo(bloco, "extra").textContent}`);
 
   texto(bloco, "uptime", duracao(dados.uptime_s));
   texto(bloco, "processos", numero(dados.processes));

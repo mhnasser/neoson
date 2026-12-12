@@ -11,7 +11,9 @@ Cada máquina tem o seu bloco, com:
 
 - CPU por núcleo;
 - medidores de memória e de disco;
-- temperatura da CPU e leitura mais escrita do disco;
+- temperatura da CPU;
+- bateria, numa máquina que tenha (carga e se está na tomada); sem bateria, a frequência
+  atual e a máxima da CPU. Por isso o notebook mostra a bateria e a Pi, a frequência;
 - tempo ligado, processos, threads e carga média;
 - um aviso único. `[OK]` quando está tudo certo; senão, a lista de problemas: serviço
   `neoson-*` parado, temperatura alta (75 °C na Pi, 85 °C no notebook), disco a partir de
@@ -32,8 +34,9 @@ aprovações, fica só em `127.0.0.1` e pede o token. Este mostra apenas número
 - **Notebook:** `neoson-dashboard send` lê os números a cada 5 s e faz um `POST
   /api/notebook` para a Pi com a chave no cabeçalho `X-Dashboard-Key`. O notebook não
   abre porta nenhuma.
-- **Leituras:** vêm de `/proc` (stat, meminfo, uptime, loadavg, diskstats), de
-  `statvfs("/")`, das zonas térmicas do `/sys` e de `systemctl --user show 'neoson-*.service'`.
+- **Leituras:** vêm de `/proc` (stat, meminfo, uptime, loadavg), de `statvfs("/")`, do `/sys`
+  (zonas térmicas, `cpufreq` e `power_supply`) e de `systemctl --user show 'neoson-*.service'`.
+  A bateria ignora as de `scope=Device` (mouse, fone).
   A temperatura usa a zona da CPU (`cpu-thermal` na Pi, `x86_pkg_temp` no notebook); sem
   ela, usa a zona mais quente.
 
