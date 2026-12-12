@@ -64,6 +64,16 @@ def runtime_parts(settings: ServerSettings) -> dict[str, object]:
         "history": settings.history_max_messages,
         "timezone": settings.timezone,
         "tools_version": "gateway-tools-v5",
+        **(
+            {
+                "media": {
+                    "version": "media-stickers-v1",
+                    "provider": settings.media_provider,
+                }
+            }
+            if settings.media_enabled
+            else {}
+        ),
         "personal_provider": settings.personal_provider,
         "microsoft_client": settings.microsoft_client_id,
         "microsoft_tenant": settings.microsoft_tenant,

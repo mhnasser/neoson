@@ -39,6 +39,7 @@ from neoson_core.infrastructure.actions import SqliteActionStore
 from neoson_core.infrastructure.config import ConfigError, ServerSettings
 from neoson_core.infrastructure.config_changes import record_config_change
 from neoson_core.infrastructure.speech_usage import SqliteSpeechUsage
+from neoson_core.media.assets import MediaAssetStore
 from neoson_core.memory.background_budget import SqliteBackgroundBudget
 from neoson_core.memory.curated import SqliteCuratedMemory
 from neoson_core.memory.document_jobs import DocumentExtractor
@@ -52,6 +53,8 @@ from neoson_core.memory.search import SqliteHistorySearch
 from neoson_core.memory.session_store import SqliteConversationStore
 from neoson_core.memory.tasks import SqliteTaskStore
 from neoson_core.providers.fake_speech import FakeSpeech
+from neoson_core.providers.image_generation import ImageProvider
+from neoson_core.providers.openai_images import OpenAIImageProvider
 from neoson_core.providers.openai_provider import OpenAIProvider
 from neoson_core.providers.openai_speech import OpenAISpeech
 from neoson_core.providers.piper_speech import PiperError, PiperSpeech
@@ -70,6 +73,7 @@ from neoson_core.tools.game import (
     GameSetup,
     GameSpend,
 )
+from neoson_core.tools.media import StickerBatch, StickerCreate
 from neoson_core.tools.memory_facts import MemoryForget, MemorySave
 from neoson_core.tools.memory_search import MemorySearch
 from neoson_core.tools.microsoft_oauth import MicrosoftOAuth
@@ -137,6 +141,8 @@ OPTIONAL_TOOL_NAMES = (
     WeatherForecast.name,
     CameraLook.name,
     ScreenView.name,
+    StickerCreate.name,
+    StickerBatch.name,
 )
 SKILL_TOOL_NAMES = TOOL_NAMES + OPTIONAL_TOOL_NAMES
 
@@ -524,6 +530,16 @@ def build_tools(
     }[settings.personal_write_provider]
     tasks = SqliteTaskStore(settings.db_path)
     game = SqliteGameStore(settings.db_path)
+    media = (
+        MediaAssetStore(
+            settings.db_path,
+            settings.media_path,
+            max_bytes=settings.media_max_bytes,
+        )
+        if settings.media_enabled
+        else None
+    )
+    image_provider = build_image_provider(settings) if media is not None else None
     tools: list[Tool[Any]] = [
         EndConversation(),
         CalendarList(calendar),
@@ -567,6 +583,10 @@ def build_tools(
             )
         )
         tools.append(ScreenView())
+    if media is not None:
+        tools.extend(
+            [StickerCreate(media, image_provider), StickerBatch(media, image_provider)]
+        )
     if settings.web_fetch_enabled:
         tools.append(
             WebFetch(
@@ -590,6 +610,20 @@ def build_tools(
             )
         )
     return ToolRegistry(tools)
+
+
+def build_image_provider(settings: ServerSettings) -> ImageProvider | None:
+    if settings.media_provider == "disabled":
+        return None
+    if settings.media_provider == "openai":
+        if settings.openai_api_key is None:
+            raise ConfigError("Mídia OpenAI exige OPENAI_API_KEY.")
+        return OpenAIImageProvider.from_api_key(
+            settings.openai_api_key.get_secret_value(),
+            settings.media_model,
+            settings.media_timeout_seconds,
+        )
+    raise ConfigError("Provedor de mídia desconhecido.")
 
 
 def microsoft_oauth(

@@ -77,9 +77,33 @@ export async function incoming(message, owner, resolveLid) {
   if (!phone.endsWith(PHONE) || phone !== owner + PHONE) return;
   const content = normalizeMessageContent(message.message);
   if (content?.audioMessage) return { id: key.id, chat, text: '', audio: message };
+  const media = mediaMessage(content);
+  if (media) return { id: key.id, chat, text: media.caption ?? '', media: { ...media, message } };
   const text = content?.conversation ?? content?.extendedTextMessage?.text;
   if (typeof text !== 'string' || !text.trim()) return;
   return { id: key.id, chat, text: text.trim() };
+}
+
+function mediaMessage(content) {
+  if (content?.imageMessage) {
+    const item = content.imageMessage;
+    return { kind: 'image', mimetype: item.mimetype || 'image/jpeg', fileName: 'received-image',
+      caption: item.caption || '' };
+  }
+  if (content?.videoMessage) {
+    const item = content.videoMessage;
+    return { kind: item.gifPlayback ? 'gif' : 'video', mimetype: item.mimetype || 'video/mp4',
+      fileName: item.gifPlayback ? 'received.gif' : 'received.mp4', caption: item.caption || '' };
+  }
+  if (content?.stickerMessage) {
+    const item = content.stickerMessage;
+    return { kind: 'sticker', mimetype: item.mimetype || 'image/webp', fileName: 'received.webp', caption: '' };
+  }
+  if (content?.documentMessage && /^(image|video)\//.test(content.documentMessage.mimetype || '')) {
+    const item = content.documentMessage;
+    return { kind: item.mimetype.startsWith('video/') ? 'video' : 'image', mimetype: item.mimetype,
+      fileName: item.fileName || 'received-media', caption: item.caption || '' };
+  }
 }
 
 export class Gateway {
@@ -105,6 +129,32 @@ export class Gateway {
     }
     return response.json();
   }
+
+  async upload(data, metadata) {
+    const response = await this.fetcher(this.settings.url + '/api/v1/media/assets', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${this.settings.token}`,
+        'Content-Type': metadata.mimetype,
+        'X-Neoson-Mime': metadata.mimetype,
+        'X-Neoson-Name': metadata.fileName,
+        'X-Neoson-Source': 'whatsapp',
+      },
+      body: data,
+      signal: AbortSignal.timeout(150_000), redirect: 'error',
+    });
+    if (!response.ok) throw Object.assign(new Error('media_upload_failed'), { status: response.status });
+    return response.json();
+  }
+
+  async downloadMedia(id) {
+    const response = await this.fetcher(this.settings.url + '/api/v1/media/assets/' + id, {
+      method: 'GET', headers: { Authorization: `Bearer ${this.settings.token}` },
+      signal: AbortSignal.timeout(150_000), redirect: 'error',
+    });
+    if (!response.ok) throw Object.assign(new Error('media_download_failed'), { status: response.status });
+    return { data: Buffer.from(await response.arrayBuffer()), kind: response.headers.get('x-neoson-media-kind') };
+  }
 }
 
 export class Bridge {
@@ -116,13 +166,21 @@ export class Bridge {
     this.online = false;
     this.running = undefined;
     this.polling = false;
+    this.lastMedia = [];
   }
 
   async accept(event, resolveLid) {
     if (event.type !== 'notify') return;
     for (const message of event.messages) {
       const item = await incoming(message, this.owner, resolveLid);
-      if (item && this.store.enqueue(this.owner, item) && item.audio) this.pending.set(item.id, item.audio);
+      if (!item) continue;
+      if (item.media?.message) {
+        try {
+          const data = await this.media.download(item.media.message);
+          item.media = await this.media.save(data, item.media);
+        } catch { this.notify('media_download_failed'); continue; }
+      }
+      if (this.store.enqueue(this.owner, item) && item.audio) this.pending.set(item.id, item.audio);
     }
     return this.drain();
   }
@@ -166,9 +224,19 @@ export class Bridge {
     let item;
     while (this.online && (item = this.store.next(this.owner))) {
       try {
+        let outputs = [];
         if (item.state === 'queued') {
           this.store.mark(this.owner, item.id, 'working');
-          const reply = item.text === '' ? await this.answerVoice(item.id) : await this.answer(item.text);
+          if (item.media) {
+            const uploaded = await this.gateway.upload(
+              await this.media.read(item.media.path), item.media,
+            );
+            item.media.asset_id = uploaded.id;
+          }
+          const reply = item.text === '' && !item.media
+            ? await this.answerVoice(item.id)
+            : await this.answer(item.text || 'Recebi um arquivo de mídia.', item.media ? [item.media] : []);
+          outputs = this.lastMedia.splice(0);
           this.store.ready(this.owner, item.id, reply, '3EB0' + randomBytes(16).toString('hex').toUpperCase());
           item = this.store.next(this.owner);
         }
@@ -177,9 +245,22 @@ export class Bridge {
         this.store.mark(this.owner, item.id, 'working');
         const spoken = this.voice.get(item.id);
         this.voice.delete(item.id);
-        await this.send(item.chat, spoken
-          ? { audio: spoken.audio, mimetype: 'audio/ogg; codecs=opus', ptt: true, seconds: spoken.seconds }
-          : { text: item.reply, linkPreview: null }, item.reply_id);
+        if (spoken) {
+          await this.send(item.chat, { audio: spoken.audio, mimetype: 'audio/ogg; codecs=opus', ptt: true, seconds: spoken.seconds }, item.reply_id);
+        } else if (item.reply) {
+          await this.send(item.chat, { text: item.reply, linkPreview: null }, item.reply_id);
+        }
+        for (const output of outputs) {
+          const downloaded = await this.gateway.downloadMedia(output.id);
+          const content = downloaded.kind === 'animated_sticker'
+            ? { sticker: downloaded.data }
+            : downloaded.kind === 'sticker'
+              ? { sticker: downloaded.data }
+              : downloaded.kind === 'video'
+                ? { video: downloaded.data, gifPlayback: true }
+                : { image: downloaded.data };
+          await this.send(item.chat, content, item.reply_id);
+        }
         this.store.mark(this.owner, item.id, 'sent');
       } catch {
         this.pending.delete(item.id); this.voice.delete(item.id);
@@ -189,7 +270,7 @@ export class Bridge {
     }
   }
 
-  async answer(text) {
+  async answer(text, media = []) {
     if (text.length > 8000) return 'Envie até 8.000 caracteres por mensagem.';
     const awaiting = this.store.awaiting(this.owner), verb = SHORT[plain(text)];
     if (awaiting && verb) {
@@ -205,8 +286,11 @@ export class Bridge {
       return this.decide(command[1].toLowerCase(), command[2].toLowerCase());
     }
     const session = this.store.session(this.owner);
+    const note = media.length
+      ? `${text}\n\n[Anexo do WhatsApp: ${media.map(item => `asset_id=${item.asset_id}`).join(', ')}]`
+      : text;
     return this.settle(await this.gateway.request('/messages', {
-      protocol_version: 1, channel: 'whatsapp', text, ...(session ? { session_id: session } : {}),
+      protocol_version: 1, channel: 'whatsapp', text: note, ...(session ? { session_id: session } : {}),
     }));
   }
 
@@ -262,6 +346,7 @@ export class Bridge {
       throw new Error('invalid_gateway_response');
     }
     this.store.session(this.owner, response.session_id);
+    this.lastMedia = Array.isArray(response.media) ? response.media : [];
     if (response.status !== 'needs_approval') {
       if (response.text.length > 60_000) return 'A resposta é grande demais. Peça uma resposta mais curta.';
       return (response.text || 'Não consegui concluir o pedido.').replace(/\*\*(.+?)\*\*/g, '*$1*');

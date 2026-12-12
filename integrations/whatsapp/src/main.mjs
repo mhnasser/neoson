@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import makeWASocket, { Browsers, DisconnectReason, downloadMediaMessage } from '@whiskeysockets/baileys';
 import pino from 'pino';
 import qr from 'qrcode-terminal';
@@ -51,6 +52,13 @@ async function main() {
     send: (chat, content, messageId) => socket.sendMessage(chat, content, { messageId }),
     media: {
       download: message => downloadMediaMessage(message, 'buffer', { options: { signal: AbortSignal.timeout(60_000) } }, { logger, reuploadRequest: socket.updateMediaMessage }),
+      save: async (data, metadata) => {
+        const file = join(settings.directory, 'media', metadata.fileName.replace(/[^A-Za-z0-9_.-]/g, '_') + '-' + Date.now());
+        await mkdir(join(settings.directory, 'media'), { recursive: true, mode: 0o700 });
+        await writeFile(file, data, { mode: 0o600 });
+        return { ...metadata, path: file, asset_id: file.split(/[\\/]/).pop() };
+      },
+      read: path => readFile(path),
       toWav, toVoice,
     },
   });

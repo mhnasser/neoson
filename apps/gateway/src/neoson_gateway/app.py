@@ -13,6 +13,7 @@ from starlette.exceptions import HTTPException
 
 from neoson_contracts.api.v1.errors import ErrorDetail, ErrorResponse
 from neoson_contracts.api.v1.messages import (
+    MediaOutput,
     MessageRequest,
     MessageResponse,
     MessageStatus,
@@ -26,10 +27,12 @@ from neoson_core.engine.notifications import NotificationStore
 from neoson_core.engine.task_clock import TaskClock
 from neoson_core.engine.tasks import TaskStore
 from neoson_core.engine.voice import VoicePipeline
+from neoson_core.media.assets import MediaAssetStore
 from neoson_core.memory.queries import readiness
 from neoson_gateway import __version__
 from neoson_gateway.actions import HTTP_OWNER, actions_router
 from neoson_gateway.compute import compute_router
+from neoson_gateway.media import media_router
 from neoson_gateway.notifications import notifications_router
 from neoson_gateway.panel import panel_router
 from neoson_gateway.queries import QueryConfig, queries_router
@@ -76,7 +79,9 @@ def require_token(
     return check
 
 
-def messages_router(engine: Engine, api_token: str) -> APIRouter:
+def messages_router(
+    engine: Engine, api_token: str, media_store: MediaAssetStore | None = None
+) -> APIRouter:
     router = APIRouter(
         prefix="/api/v1",
         tags=["messages"],
@@ -117,6 +122,20 @@ def messages_router(engine: Engine, api_token: str) -> APIRouter:
             text=result.text,
             status=_STATUS[result.status],
             session_id=result.session_id,
+            media=(
+                []
+                if media_store is None
+                else [
+                    MediaOutput(
+                        id=asset.id,
+                        kind=asset.kind,
+                        mime_type=asset.mime_type,
+                        file_name=asset.file_name,
+                        size_bytes=asset.size_bytes,
+                    )
+                    for asset in media_store.outputs_for_run(str(result.run_id))
+                ]
+            ),
         )
 
     return router
@@ -137,6 +156,7 @@ def create_app(
     clock_interval_seconds: float = 30.0,
     tasks: TaskStore | None = None,
     game_clock: GameClock | None = None,
+    media_store: MediaAssetStore | None = None,
 ) -> FastAPI:
     if not api_token:
         raise ValueError("O gateway exige um token de API.")
@@ -168,7 +188,9 @@ def create_app(
 
     app = FastAPI(title="NeoSon Gateway", version=__version__, lifespan=lifespan)
     app.include_router(health)
-    app.include_router(messages_router(engine, api_token))
+    app.include_router(messages_router(engine, api_token, media_store))
+    if media_store is not None:
+        app.include_router(media_router(media_store, require_token(api_token)))
     if compute is not None and compute_api_token is not None:
         app.include_router(compute_router(compute, require_token(compute_api_token)))
 

@@ -46,7 +46,9 @@ test('only the configured private owner can submit text, including authenticated
     const item = message(); Object.assign(item.key, patch);
     assert.equal(await incoming(item, owner), undefined);
   }
-  assert.equal(await incoming({ ...message(), message: { imageMessage: { caption: 'Olá' } } }, owner), undefined);
+  const image = await incoming({ ...message(), message: { imageMessage: { caption: 'Olá' } } }, owner);
+  assert.equal(image.media.kind, 'image');
+  assert.equal(image.text, 'Olá');
   assert.equal((await incoming({ ...message(), message: {
     ephemeralMessage: { message: { conversation: 'Texto temporário' } },
   } }, owner)).text, 'Texto temporário');
@@ -314,6 +316,40 @@ const preview = async path => {
 test('incoming accepts the owner audio with empty text', async () => {
   const item = await incoming(voiceMessage(), owner);
   assert.equal(item.text, ''); assert.equal(item.audio.key.id, 'V1');
+});
+
+test('receives an image, uploads it and sends the generated sticker output', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'neoson-whatsapp-media-'));
+  const store = new Store(directory);
+  const sent = [], uploads = [];
+  const gateway = {
+    request: async (path, body) => {
+      assert.equal(path, '/messages');
+      assert.match(body.text, /asset_id=media-asset/);
+      return { ...response, text: 'Pronto!', media: [{ id: 'b'.repeat(32), kind: 'sticker', mime_type: 'image/webp', file_name: 'sticker.webp', size_bytes: 4 }] };
+    },
+    upload: async (data, metadata) => { uploads.push([data, metadata]); return { id: 'media-asset-' + 'a'.repeat(22) }; },
+    downloadMedia: async () => ({ data: Buffer.from('webp'), kind: 'sticker' }),
+  };
+  const bridge = new Bridge({
+    owner, store, gateway, send: async (...args) => sent.push(args), notify: () => {},
+    media: {
+      download: async () => Buffer.from('png'),
+      save: async (data, metadata) => ({ ...metadata, path: 'local.png' }),
+      read: async () => Buffer.from('png'),
+    },
+  });
+  bridge.online = true;
+  t.after(() => { store.close(); rmSync(directory, { recursive: true }); });
+
+  await bridge.accept({ type: 'notify', messages: [{
+    key: { id: 'IMG1', remoteJid: phone, fromMe: false },
+    message: { imageMessage: { mimetype: 'image/png', caption: 'faça figurinha' } },
+  }] });
+
+  assert.equal(uploads.length, 1);
+  assert.equal(sent[0][1].text, 'Pronto!');
+  assert.deepEqual(sent[1][1], { sticker: Buffer.from('webp') });
 });
 
 test('a voice note is answered with a voice note', async t => {

@@ -2,6 +2,7 @@ import uvicorn
 
 from neoson_core.infrastructure.config import ConfigError, load_settings
 from neoson_core.infrastructure.logs import configure_logging
+from neoson_core.media.assets import MediaAssetStore
 from neoson_core.memory.tasks import SqliteTaskStore
 from neoson_gateway.app import create_app
 from neoson_gateway.composition import (
@@ -67,6 +68,15 @@ def main() -> None:
             )
             if settings.voice_replay_protection_enabled and voice is not None
             else None,
+            media_store=(
+                MediaAssetStore(
+                    settings.db_path,
+                    settings.media_path,
+                    max_bytes=settings.media_max_bytes,
+                )
+                if settings.media_enabled
+                else None
+            ),
         ),
         host=settings.gateway_host,
         port=settings.gateway_port,
