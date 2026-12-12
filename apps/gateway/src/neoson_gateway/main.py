@@ -8,6 +8,7 @@ from neoson_gateway.composition import (
     build_actions,
     build_compute,
     build_engine,
+    build_notifications,
     build_queries,
     build_voice,
     build_voice_notes,
@@ -50,6 +51,7 @@ def main() -> None:
             compute_api_token=settings.compute_api_token.get_secret_value()
             if settings.compute_api_token is not None
             else None,
+            notifications=build_notifications(settings),
             voice_replay=VoiceReplayGuard(
                 settings.db_path, settings.voice_request_window_seconds
             )

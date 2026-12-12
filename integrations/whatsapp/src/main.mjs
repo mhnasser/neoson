@@ -10,13 +10,14 @@ import { toVoice, toWav } from './audio.mjs';
 
 process.umask(0o077);
 const log = event => process.stderr.write(JSON.stringify({ component: 'whatsapp', event }) + '\n');
-let store, auth, socket, bridge;
+let store, auth, socket, bridge, poll;
 let stopping = false;
 
 async function stop(code = 0) {
   if (stopping) return;
   stopping = true;
   if (bridge) bridge.online = false;
+  clearInterval(poll);
   // Allow the bounded gateway request to finish recording its outcome before closing SQLite.
   try { await bridge?.running; await socket?.destroy(); }
   finally { auth?.close(); store?.close(); process.exitCode = code; }
@@ -77,6 +78,10 @@ async function main() {
       }
     }
   });
+  // Gateway restarts must not stop the bridge: a failed poll is logged and retried later.
+  poll = setInterval(() => {
+    if (!pairing && !stopping) void bridge.notifications().catch(() => log('notification_poll_failed'));
+  }, 30_000);
   process.once('SIGTERM', () => { void stop(); });
   process.once('SIGINT', () => { void stop(); });
   await socket.connect();

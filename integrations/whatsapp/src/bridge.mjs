@@ -115,6 +115,7 @@ export class Bridge {
     this.voice = new Map();
     this.online = false;
     this.running = undefined;
+    this.polling = false;
   }
 
   async accept(event, resolveLid) {
@@ -123,6 +124,34 @@ export class Bridge {
       const item = await incoming(message, this.owner, resolveLid);
       if (item && this.store.enqueue(this.owner, item) && item.audio) this.pending.set(item.id, item.audio);
     }
+    return this.drain();
+  }
+
+  // Proactive messages: claim the due ones, keep each in the inbox, then ack so the gateway
+  // records it in the conversation. A repeated claim reuses the same inbox id, never resending.
+  async notifications() {
+    if (!this.online || this.polling) return;
+    this.polling = true;
+    try {
+      const batch = await this.gateway.request('/notifications/claim', { protocol_version: 1, channel: 'whatsapp' });
+      if (!Array.isArray(batch?.items)) throw new Error('invalid_gateway_response');
+      for (const item of batch.items) {
+        if (!isUuid(item.id) || typeof item.text !== 'string' || !item.text.trim() || item.text.length > 60_000) {
+          throw new Error('invalid_notification');
+        }
+        const id = 'notification-' + item.id.toLowerCase();
+        if (this.store.deliver(this.owner, { id, chat: this.owner + PHONE, text: item.text },
+          '3EB0' + randomBytes(16).toString('hex').toUpperCase())) {
+          // A reply like "ok" to the reminder must not approve an earlier pending action.
+          this.store.awaiting(this.owner, null);
+        }
+        const session = this.store.session(this.owner);
+        const acked = await this.gateway.request(`/notifications/${item.id}/ack`,
+          { protocol_version: 1, ...(session ? { session_id: session } : {}) });
+        if (!isUuid(acked?.session_id)) throw new Error('invalid_gateway_response');
+        this.store.session(this.owner, acked.session_id);
+      }
+    } finally { this.polling = false; }
     return this.drain();
   }
 

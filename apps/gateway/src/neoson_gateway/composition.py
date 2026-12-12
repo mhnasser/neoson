@@ -25,6 +25,7 @@ from neoson_core.engine.integrations import (
     EmailReader,
     IntegrationError,
 )
+from neoson_core.engine.notifications import Quiet
 from neoson_core.engine.voice import (
     FallbackTranscriber,
     Synthesizer,
@@ -41,6 +42,7 @@ from neoson_core.memory.document_jobs import DocumentExtractor
 from neoson_core.memory.document_search import SqliteDocumentSearch
 from neoson_core.memory.documents import DocumentLimits, DocumentStore
 from neoson_core.memory.graph_backend import graph_store
+from neoson_core.memory.notifications import SqliteNotificationStore
 from neoson_core.memory.profile import SqliteOwnerProfile
 from neoson_core.memory.search import SqliteHistorySearch
 from neoson_core.memory.session_store import SqliteConversationStore
@@ -254,6 +256,15 @@ def build_compute(settings: ServerSettings) -> ComputeQueue | None:
                 tesseract_command=tuple(settings.document_tesseract_command),
             ),
         )
+    )
+
+
+def build_notifications(settings: ServerSettings) -> SqliteNotificationStore:
+    return SqliteNotificationStore(
+        settings.db_path,
+        ZoneInfo(settings.timezone),
+        Quiet(settings.notify_quiet_start, settings.notify_quiet_end),
+        settings.notify_daily_limit,
     )
 
 

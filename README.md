@@ -106,6 +106,7 @@ da câmera da Pi sob demanda; a função vem desligada. Veja o
 
 O WhatsApp tem uma [ponte local com Baileys](docs/runbooks/mensagens.md), em processo
 separado na Raspberry, com texto privado, remetente autorizado e aprovação de ações.
+Ela também entrega as mensagens que o NeoSon inicia (notificações), sem repetir envios.
 Exige configuração e pareamento da conta dedicada; a integração é não oficial.
 
 O gateway exige `NEOSON_API_TOKEN`, e o robô envia o mesmo token (`Authorization: Bearer`). Para

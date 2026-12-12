@@ -21,11 +21,13 @@ from neoson_contracts.api.v1.queries import ReadyResponse
 from neoson_core.engine import Engine, RunStatus, SessionNotFound, UserMessage
 from neoson_core.engine.actions import ActionConflict, ActionNotFound, ActionService
 from neoson_core.engine.compute import ComputeQueue
+from neoson_core.engine.notifications import NotificationStore
 from neoson_core.engine.voice import VoicePipeline
 from neoson_core.memory.queries import readiness
 from neoson_gateway import __version__
 from neoson_gateway.actions import HTTP_OWNER, actions_router
 from neoson_gateway.compute import compute_router
+from neoson_gateway.notifications import notifications_router
 from neoson_gateway.panel import panel_router
 from neoson_gateway.queries import QueryConfig, queries_router
 from neoson_gateway.voice import notes_router, voice_router, warm_speech
@@ -126,6 +128,7 @@ def create_app(
     compute: ComputeQueue | None = None,
     compute_api_token: str | None = None,
     voice_notes: VoicePipeline | None = None,
+    notifications: NotificationStore | None = None,
 ) -> FastAPI:
     if not api_token:
         raise ValueError("O gateway exige um token de API.")
@@ -177,6 +180,10 @@ def create_app(
         app.include_router(notes_router(voice_notes, require_token(api_token)))
     if actions is not None:
         app.include_router(actions_router(actions, require_token(api_token)))
+    if notifications is not None:
+        app.include_router(
+            notifications_router(notifications, require_token(api_token))
+        )
 
     @app.exception_handler(ActionNotFound)
     async def action_not_found(request: Request, error: ActionNotFound) -> JSONResponse:

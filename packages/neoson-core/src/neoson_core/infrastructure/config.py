@@ -4,6 +4,7 @@ Precedência: variáveis do processo > arquivo `neoson.env` > valores padrão. S
 apps do servidor chamam `load_settings()`; os módulos recebem os valores prontos.
 """
 
+from datetime import time
 from pathlib import Path
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -108,6 +109,10 @@ class ServerSettings(BaseSettings):
         "required_for_sensitive"
     )
     timezone: str = "America/Sao_Paulo"
+    # Notificações proativas comuns esperam o fim do silêncio; lembretes não.
+    notify_quiet_start: time = time(22, 0)
+    notify_quiet_end: time = time(7, 0)
+    notify_daily_limit: PositiveInt = 10
 
     memory_graph_enabled: bool = False
     graph_backend: Literal["sqlite", "neo4j"] = "sqlite"

@@ -37,6 +37,13 @@ export class Store {
       .run(owner, message.id, message.chat, message.text).changes === 1;
   }
 
+  // A proactive message is stored ready in one statement: a crash can never leave it queued,
+  // which would send its text to the model as if the owner had written it.
+  deliver(owner, message, replyId) {
+    return this.db.prepare("INSERT OR IGNORE INTO inbox (owner,id,chat,text,state,reply,reply_id) VALUES (?,?,?,?,'ready',?,?)")
+      .run(owner, message.id, message.chat, message.text, message.text, replyId).changes === 1;
+  }
+
   next(owner) {
     return this.db.prepare("SELECT * FROM inbox WHERE owner=? AND state IN ('queued','ready') ORDER BY rowid LIMIT 1")
       .get(owner);

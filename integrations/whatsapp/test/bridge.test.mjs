@@ -418,3 +418,59 @@ test('a voice reply without a positive duration is sent as text and never conver
     assert.equal(converted, 0); assert.equal(f.bridge.voice.size, 0);
   }
 });
+
+const notificationId = '44444444-4444-4444-8444-444444444444';
+function proactive(items = [{ id: notificationId, text: 'Lembrete: ligar para o dentista', urgency: 'high',
+  created_at: '2026-12-12T18:00:00Z' }]) {
+  const calls = [];
+  return { calls, request: async (path, body) => {
+    calls.push([path, body]);
+    if (path === '/notifications/claim') return { protocol_version: 1, items };
+    if (path === `/notifications/${notificationId}/ack`) return { protocol_version: 1, session_id: session };
+    throw new Error('unexpected request');
+  } };
+}
+
+test('a proactive message is sent once, acked with the session and never resent', async t => {
+  const gateway = proactive();
+  const f = fixture(t, gateway);
+  await f.bridge.notifications();
+  assert.deepEqual(f.sent.map(([chat, content]) => [chat, content.text]), [[phone, 'Lembrete: ligar para o dentista']]);
+  assert.deepEqual(gateway.calls.map(([path]) => path), ['/notifications/claim', `/notifications/${notificationId}/ack`]);
+  assert.deepEqual(gateway.calls[1][1], { protocol_version: 1 });
+  assert.equal(f.store.session(owner), session);
+  // The gateway may hand the same item again (for example, after a lost ack): nothing is resent.
+  await f.bridge.notifications();
+  assert.equal(f.sent.length, 1);
+  assert.deepEqual(gateway.calls[3][1], { protocol_version: 1, session_id: session });
+  f.store.close(); const reopened = new Store(f.directory);
+  assert.equal(reopened.deliver(owner, { id: `notification-${notificationId}`, chat: phone, text: 'x' }, 'R'), false);
+  f.store.db = reopened.db; f.store.lock = reopened.lock;
+});
+
+test('a proactive message waits offline, is never queued for the model, and clears the yes/no shortcut', async t => {
+  const gateway = proactive();
+  const f = fixture(t, gateway);
+  f.bridge.online = false;
+  await f.bridge.notifications();
+  assert.equal(gateway.calls.length, 0);
+  f.bridge.online = true;
+  f.store.awaiting(owner, [actionId]);
+  f.bridge.send = async () => { f.bridge.online = false; throw new Error('uncertain send'); };
+  await f.bridge.notifications();
+  assert.equal(f.store.awaiting(owner), undefined);
+  assert.equal(gateway.calls.filter(([path]) => path === '/messages').length, 0);
+  // An attempted send is uncertain and never retried automatically.
+  f.bridge.online = true; f.bridge.send = async (...args) => { f.sent.push(args); };
+  await f.bridge.notifications();
+  assert.equal(f.sent.length, 0);
+});
+
+test('an empty or malformed proactive message is rejected before anything is stored', async t => {
+  for (const item of [{ id: notificationId, text: '   ' }, { id: 'not-a-uuid', text: 'Olá' }]) {
+    const f = fixture(t, proactive([item]));
+    await assert.rejects(f.bridge.notifications(), /invalid_notification/);
+    assert.equal(f.store.next(owner), undefined);
+    assert.equal(f.sent.length, 0);
+  }
+});

@@ -29,6 +29,25 @@ novo pareamento ou restringir a conta. Use uma conta dedicada.
 Anexos futuros devem reutilizar o [ADR-021](../decisions/ADR-021-Multimodal-Ingestion.md),
 com confirmação, limites e sanitização. A voz do Robot independe deste canal.
 
+## Mensagens proativas
+
+O NeoSon também pode começar a conversa. A cada 30 s a ponte busca no gateway as
+notificações vencidas (`POST /api/v1/notifications/claim`), guarda cada uma pronta para
+envio e confirma com `POST /api/v1/notifications/{id}/ack`. O ack grava o texto como
+mensagem do NeoSon na conversa do WhatsApp, para que uma resposta como "feito!" chegue ao
+modelo com contexto.
+
+- Nada é enviado duas vezes: a mesma notificação devolvida de novo (ack perdido, reinício)
+  reaproveita o registro da ponte. Um envio interrompido fica incerto e não se repete.
+- Uma notificação cancela o atalho de `sim`/`não` de uma prévia anterior: um "ok" ao
+  lembrete nunca aprova uma ação. Responda à prévia com `/aprovar ID` ou peça de novo.
+- Lembretes marcados pelo dono saem no horário pedido. As demais notificações esperam o
+  fim do horário de silêncio (`NEOSON_NOTIFY_QUIET_START`/`NEOSON_NOTIFY_QUIET_END`, padrão
+  22:00–07:00) e, passado o limite diário (`NEOSON_NOTIFY_DAILY_LIMIT`, padrão 10), vão
+  para o dia seguinte.
+- Gateway fora do ar: a busca falha, a ponte registra `notification_poll_failed` e tenta
+  de novo no ciclo seguinte.
+
 ## Áudios
 
 O áudio do proprietário é convertido para WAV pela ponte, transcrito pelo gateway e
