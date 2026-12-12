@@ -114,7 +114,8 @@ TOOL_UNAVAILABLE = "Ferramenta indisponível no momento."
 TOOL_DENIED = "Ação não permitida pela política de segurança."
 # Conteúdo de fora (e-mails, páginas, documentos, conversas antigas) pode esconder
 # instruções. Depois de lê-lo, a execução não grava na memória nem no perfil, que entram
-# em todo prompt futuro: uma injeção ali ficaria permanente.
+# em todo prompt futuro, nem nas tarefas, que rodam depois sozinhas: uma injeção ali
+# ficaria permanente.
 # shortcut: vale só dentro da execução; conteúdo externo de turnos anteriores, ainda no
 # histórico, não bloqueia. Rever (sessão marcada como contaminada) se aparecer abuso.
 EXTERNAL_CONTENT_TOOLS = frozenset(
@@ -127,12 +128,20 @@ EXTERNAL_CONTENT_TOOLS = frozenset(
         "camera_look",
     }
 )
-MEMORY_WRITE_TOOLS = frozenset(
-    {"memory_save", "memory_forget", "profile_save", "profile_forget"}
+INTERNAL_WRITE_TOOLS = frozenset(
+    {
+        "memory_save",
+        "memory_forget",
+        "profile_save",
+        "profile_forget",
+        "task_create",
+        "task_update",
+        "task_cancel",
+    }
 )
 MEMORY_LOCKED = (
-    "Não gravo na memória nem no perfil depois de ler conteúdo externo nesta mesma "
-    "resposta. Peça ao dono para dizer de novo o que quer guardar."
+    "Não gravo na memória, no perfil nem nas tarefas depois de ler conteúdo externo "
+    "nesta mesma resposta. Peça ao dono para dizer de novo o que quer guardar."
 )
 RUN_CANCELLED = "A execução foi cancelada antes de terminar."
 WEEKDAYS = (
@@ -481,7 +490,7 @@ class AgentLoop:
             if call.name in VOICE_ONLY_TOOLS and run.channel != "voice":
                 decisions.append((call, None, TOOL_UNAVAILABLE))
                 continue
-            if call.name in MEMORY_WRITE_TOOLS and run.external_seen:
+            if call.name in INTERNAL_WRITE_TOOLS and run.external_seen:
                 decisions.append((call, None, MEMORY_LOCKED))
                 continue
             skill = run.skills.active
