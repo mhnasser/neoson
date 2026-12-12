@@ -64,6 +64,13 @@ Uma notificação tem texto, urgência, chave de deduplicação e momento de ent
 - **Janela de voz:** o claim de voz só vale numa janela curta depois do momento de entrega, e o
   robô só o faz quando o dono está presente. Se a janela passa, a notificação vai para o WhatsApp.
   O servidor não guarda estado de presença.
+  Emenda (2026-12-12): a ponte só espera a janela de voz enquanto o robô está buscando (uma busca
+  de voz nos últimos 30 s, guardada na memória do processo do gateway e perdida ao reiniciar).
+  Sem isso, todo lembrete pelo WhatsApp atrasaria a janela inteira, mesmo com o robô desligado.
+  Não é presença: quem decide a presença é o robô, que só busca com alguém perto. Um lembrete
+  buscado pela voz fica com ela por 2 min; sem confirmação nesse prazo, a ponte manda. Só
+  lembretes (urgência `high`) vão para a voz. Até a verificação do falante (ADR-024), "presente"
+  é qualquer pedido respondido ou toque na tela nos últimos 10 min.
 - **Horário de silêncio e limite diário:** viram o momento de entrega, calculado na criação.
 
 ### Níveis de acesso

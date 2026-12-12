@@ -31,11 +31,27 @@ class NotificationAck(BaseModel):
     model_config = ConfigDict(extra="forbid")
     protocol_version: Literal[1] = 1
     session_id: UUID | None = None
+    # Quem entregou: o robô manda `voice` e a sessão de voz dele.
+    channel: Literal["whatsapp", "voice"] = "whatsapp"
 
 
 class NotificationAcked(BaseModel):
     protocol_version: Literal[1] = 1
     session_id: UUID
+
+
+class VoiceNotification(BaseModel):
+    """Lembrete para o robô falar: WAV mono de 16 kHz, como as respostas de voz."""
+
+    id: UUID
+    text: str
+    audio_base64: str
+    audio_seconds: float
+
+
+class VoiceNotificationBatch(BaseModel):
+    protocol_version: Literal[1] = 1
+    items: list[VoiceNotification]
 
 
 class NotificationRecord(BaseModel):

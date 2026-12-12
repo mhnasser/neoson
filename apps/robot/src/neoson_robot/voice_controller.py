@@ -98,6 +98,21 @@ class VoiceController:
         self.state = state
         self.display.show(state, feedback)
 
+    def announce(self, audio: bytes, cancelled: Callable[[], bool]) -> None:
+        """Fala algo que o NeoSon começou (um lembrete), fora de um turno."""
+        self._show(RobotState.SPEAKING)
+        try:
+            self.playback.play(audio, cancelled)
+        finally:
+            self.playback.stop()
+            self._show(RobotState.IDLE)
+
+    def adopt(self, session_id: UUID) -> None:
+        """Conversa em que o lembrete foi gravado: o próximo pedido segue nela."""
+        self.session_id = session_id
+        if self.sessions is not None:
+            self.sessions.save(session_id)
+
     def interact(
         self, activated: bool, cancelled: Callable[[], bool] | None = None
     ) -> Outcome:

@@ -2,6 +2,10 @@
 
 Urgência `high` (lembrete marcado pelo dono, aviso crítico) sai no horário pedido. As
 demais respeitam o horário de silêncio e o limite diário do canal.
+
+Voz: com o dono perto, o robô busca lembretes vencidos há até `VOICE_WINDOW`; enquanto
+ele busca, a ponte espera esse tempo, e cada lembrete buscado pela voz fica com ela por
+`VOICE_HOLD`. Sem ack nesse prazo, a ponte manda.
 """
 
 from collections.abc import Sequence
@@ -11,7 +15,12 @@ from typing import Literal, Protocol
 from uuid import UUID
 
 Channel = Literal["whatsapp"]
+Via = Literal["whatsapp", "voice"]
 Urgency = Literal["low", "normal", "high"]
+VOICE_WINDOW = timedelta(minutes=3)
+VOICE_HOLD = timedelta(minutes=2)
+# A voz está buscando se buscou há menos que isto (o robô busca a cada ~10 s).
+VOICE_LIVE = timedelta(seconds=30)
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +76,18 @@ class NotificationStore(Protocol):
         """Vencidas e sem ack; voltam até o ack, e a ponte deduplica pelo id."""
         ...
 
-    async def ack(self, notification_id: UUID, session_id: UUID | None) -> UUID | None:
-        """Grava a mensagem na sessão do canal e a devolve; `None` se não existe."""
+    async def claim_voice(
+        self, now: datetime, limit: int = 3
+    ) -> Sequence[Notification]:
+        """Lembretes vencidos há até `VOICE_WINDOW`, nunca buscados pela ponte."""
+        ...
+
+    async def release_voice(self, notification_id: UUID) -> None:
+        """A voz não vai falar: a ponte pode mandar já."""
+        ...
+
+    async def ack(
+        self, notification_id: UUID, session_id: UUID | None, via: Via = "whatsapp"
+    ) -> UUID | None:
+        """Grava a mensagem na sessão de `via` e a devolve; `None` se não existe."""
         ...

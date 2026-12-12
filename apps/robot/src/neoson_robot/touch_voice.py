@@ -36,7 +36,7 @@ from neoson_robot.face import (
 )
 from neoson_robot.pipewire import PipeWirePlayback
 from neoson_robot.session_state import FileSessionState
-from neoson_robot.voice_client import HttpVoiceGateway
+from neoson_robot.voice_client import HttpNotifications, HttpVoiceGateway
 from neoson_robot.voice_controller import Feedback, VoiceController
 from neoson_robot.wake import (
     MAX_REQUEST_SECONDS,
@@ -258,6 +258,17 @@ def gateway_ready(http: httpx2.Client) -> bool:
         return isinstance(value, dict) and value.get("status") == "ready"
 
 
+class Notices(Protocol):
+    def claim(self) -> list[tuple[UUID, bytes]]: ...
+    def ack(self, notification_id: UUID, session_id: UUID | None) -> UUID: ...
+
+
+# Presença sem reconhecer a voz do dono: qualquer pedido respondido ou toque na tela.
+# shortcut: qualquer pessoa conta como presente; trocar pela voz verificada do dono
+# quando ela existir (e pelo rosto, com a câmera).
+PRESENCE_SECONDS = 600.0
+
+
 class ContinuousRobot:
     def __init__(
         self,
@@ -268,6 +279,8 @@ class ContinuousRobot:
         start: Callable[[Callable[[], None]], None] = background,
         approvals: ApprovalPanel | None = None,
         screen: ScreenControl | None = None,
+        notices: Notices | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.controller, self.display, self.ready, self.start = (
             controller,
@@ -276,9 +289,12 @@ class ContinuousRobot:
             start,
         )
         self.approvals, self.screen = approvals, screen
+        self.notices, self.clock = notices, clock
         self.stop = threading.Event()
         self.online = threading.Event()
+        self.spoke = threading.Event()  # o WakeListener limpa o que ouviu
         self.answered = False  # abre a janela de conversa do WakeListener
+        self._seen: float | None = None
         self._work = threading.Lock()
         self._delay = 1.0
         self.display.show(RobotState.OFFLINE)
@@ -297,6 +313,7 @@ class ContinuousRobot:
                 self._delay = 1.0
                 if not was_online:
                     self.display.show(RobotState.IDLE)
+                self._announce()
                 return 10.0
             self.online.clear()
             self.display.show(RobotState.OFFLINE)
@@ -304,6 +321,37 @@ class ContinuousRobot:
             return delay
         finally:
             self._work.release()
+
+    def seen(self) -> None:
+        """Alguém está perto: um pedido foi respondido ou a tela foi tocada."""
+        self._seen = self.clock()
+
+    def _present(self) -> bool:
+        return self._seen is not None and self.clock() - self._seen <= PRESENCE_SECONDS
+
+    def _announce(self) -> None:
+        """Fala os lembretes vencidos; roda segurando `_work`, então nenhum turno começa
+        no meio. O que não for falado e confirmado a ponte manda pelo WhatsApp."""
+        if self.notices is None or not self._present() or self._reviewing():
+            return
+        try:
+            due = self.notices.claim()
+        except GatewayError:
+            return
+        for notification_id, audio in due:
+            if self.stop.is_set():
+                return
+            try:
+                self.controller.announce(audio, self.stop.is_set)
+            except Exception:
+                continue  # sem ack: a ponte manda depois do prazo da voz
+            finally:
+                self.spoke.set()
+            try:
+                session = self.notices.ack(notification_id, self.controller.session_id)
+            except GatewayError:
+                continue
+            self.controller.adopt(session)
 
     def monitor(self) -> None:
         while not self.stop.is_set():
@@ -336,6 +384,7 @@ class ContinuousRobot:
                 outcome = self.controller.interact(True, self.stop.is_set)
                 if outcome.response is not None:
                     view = outcome.response.screen
+                    self.seen()
                 self.answered = outcome.feedback is Feedback.NONE and not (
                     outcome.response is not None and outcome.response.end_conversation
                 )
@@ -431,8 +480,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 start=lambda work: work(),
                 approvals=approvals,
                 screen=screen,
+                notices=HttpNotifications(http, token),
             )
             listener = WakeListener(mic, detector, request, runtime)
+
+            def touched(*_: object) -> None:
+                runtime.seen()
+
+            def choose(approve: bool) -> None:
+                touched()
+                approvals.choose(approve)
 
             def listen() -> None:
                 try:
@@ -455,8 +512,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     0,
                     touch=touch,
                     camera=CameraView() if touch else None,
+                    on_action=touched,
                     prompt=approvals.view,
-                    on_choice=approvals.choose,
+                    on_choice=choose,
                     screen=screen,
                 )
             finally:

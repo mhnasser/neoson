@@ -10,10 +10,14 @@ from typing import cast
 from uuid import UUID, uuid4
 
 from neoson_core.engine.notifications import (
+    VOICE_HOLD,
+    VOICE_LIVE,
+    VOICE_WINDOW,
     Channel,
     Notification,
     Quiet,
     Urgency,
+    Via,
     after_quiet,
 )
 from neoson_core.infrastructure.db import connect, migrate, transaction
@@ -32,6 +36,8 @@ class SqliteNotificationStore:
             raise ValueError("O limite diário de notificações precisa ser positivo.")
         self._path, self._zone = path, zone
         self._quiet, self._limit = quiet, daily_limit
+        # Última busca da voz; só neste processo: reiniciar o gateway solta a espera.
+        self._voice_seen: datetime | None = None
         with closing(connect(path)) as connection:
             migrate(connection)
 
@@ -53,8 +59,19 @@ class SqliteNotificationStore:
     ) -> Sequence[Notification]:
         return await asyncio.to_thread(self._claim, channel, now, limit)
 
-    async def ack(self, notification_id: UUID, session_id: UUID | None) -> UUID | None:
-        return await asyncio.to_thread(self._ack, notification_id, session_id)
+    async def claim_voice(
+        self, now: datetime, limit: int = 3
+    ) -> Sequence[Notification]:
+        self._voice_seen = now
+        return await asyncio.to_thread(self._claim_voice, now, limit)
+
+    async def release_voice(self, notification_id: UUID) -> None:
+        await asyncio.to_thread(self._release_voice, notification_id)
+
+    async def ack(
+        self, notification_id: UUID, session_id: UUID | None, via: Via = "whatsapp"
+    ) -> UUID | None:
+        return await asyncio.to_thread(self._ack, notification_id, session_id, via)
 
     def _create(
         self,
@@ -121,11 +138,17 @@ class SqliteNotificationStore:
         return moment
 
     def _claim(self, channel: Channel, now: datetime, limit: int) -> list[Notification]:
+        live = self._voice_seen is not None and now - self._voice_seen < VOICE_LIVE
+        # Com a voz buscando, lembretes ainda não oferecidos a ela esperam a janela.
+        waiting = iso(now - VOICE_WINDOW) if live else None
         with closing(connect(self._path)) as connection, transaction(connection):
             rows = connection.execute(
                 "SELECT * FROM notifications WHERE channel = ? AND acked_at IS NULL"
-                " AND deliver_after <= ? ORDER BY deliver_after, created_at LIMIT ?",
-                (channel, iso(now), limit),
+                " AND deliver_after <= ? AND (voice_until IS NULL OR voice_until <= ?)"
+                " AND NOT (? IS NOT NULL AND urgency = 'high' AND claimed_at IS NULL"
+                " AND deliver_after > ?)"
+                " ORDER BY deliver_after, created_at LIMIT ?",
+                (channel, iso(now), iso(now), waiting, waiting, limit),
             ).fetchall()
             connection.executemany(
                 "UPDATE notifications SET claimed_at = ?, attempts = attempts + 1"
@@ -134,7 +157,33 @@ class SqliteNotificationStore:
             )
         return [_notification(row) for row in rows]
 
-    def _ack(self, notification_id: UUID, session_id: UUID | None) -> UUID | None:
+    def _claim_voice(self, now: datetime, limit: int) -> list[Notification]:
+        with closing(connect(self._path)) as connection, transaction(connection):
+            rows = connection.execute(
+                "SELECT * FROM notifications WHERE acked_at IS NULL"
+                " AND claimed_at IS NULL AND urgency = 'high'"
+                " AND deliver_after <= ? AND deliver_after > ?"
+                " ORDER BY deliver_after, created_at LIMIT ?",
+                (iso(now), iso(now - VOICE_WINDOW), limit),
+            ).fetchall()
+            connection.executemany(
+                "UPDATE notifications SET claimed_at = ?, voice_until = ?,"
+                " attempts = attempts + 1 WHERE id = ?",
+                [(iso(now), iso(now + VOICE_HOLD), row["id"]) for row in rows],
+            )
+        return [_notification(row) for row in rows]
+
+    def _release_voice(self, notification_id: UUID) -> None:
+        with closing(connect(self._path)) as connection, transaction(connection):
+            connection.execute(
+                "UPDATE notifications SET voice_until = NULL"
+                " WHERE id = ? AND acked_at IS NULL",
+                (str(notification_id),),
+            )
+
+    def _ack(
+        self, notification_id: UUID, session_id: UUID | None, via: Via
+    ) -> UUID | None:
         now = iso(datetime.now(UTC))
         with closing(connect(self._path)) as connection, transaction(connection):
             row = connection.execute(
@@ -151,15 +200,15 @@ class SqliteNotificationStore:
                 found = connection.execute(
                     "SELECT channel FROM sessions WHERE id = ?", (str(session_id),)
                 ).fetchone()
-                # Só a sessão do mesmo canal: a mensagem nunca cai em outra conversa.
-                if found is not None and found["channel"] == row["channel"]:
+                # Só a sessão do canal que entregou: nunca cai em outra conversa.
+                if found is not None and found["channel"] == via:
                     session = str(session_id)
             if session is None:
                 session = str(uuid4())
                 connection.execute(
                     "INSERT INTO sessions (id, channel, created_at, updated_at)"
                     " VALUES (?, ?, ?, ?)",
-                    (session, row["channel"], now, now),
+                    (session, via, now, now),
                 )
             # Como o desfecho das ações: sem a mensagem no histórico, a resposta do dono
             # ("feito!") chegaria ao modelo sem contexto.

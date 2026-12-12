@@ -58,26 +58,12 @@ class GatewayClient:
         raise _error_from(response)
 
 
-class ApprovalClient:
-    """Revisão de ações pela mesma API autenticada do canal HTTP."""
+class JsonClient:
+    """Chamadas JSON autenticadas, com o erro do gateway sem o corpo recebido."""
 
     def __init__(self, http: httpx2.Client, token: str | None = None) -> None:
         self._http = http
         self._headers = {"Authorization": f"Bearer {token}"} if token else {}
-
-    def for_run(self, run_id: UUID) -> list[ActionResponse]:
-        """Só as ações do pedido indicado; o servidor filtra por execução e dono."""
-        path = f"/api/v1/runs/{run_id}/actions"
-        return self._call("GET", path, _ACTIONS.validate_python)
-
-    def decide(self, action_id: UUID, approve: bool) -> ActionResponse:
-        body = ActionDecision(approve=approve).model_dump()
-        path = f"{ACTIONS_PATH}/{action_id}/decision"
-        return self._call("POST", path, ActionResponse.model_validate, body)
-
-    def resume(self, action_id: UUID) -> ActionResponse:
-        path = f"{ACTIONS_PATH}/{action_id}/resume"
-        return self._call("POST", path, ActionResponse.model_validate)
 
     def _call(
         self, method: str, path: str, parse: Callable[[object], T], body: object = None
@@ -94,8 +80,26 @@ class ApprovalClient:
             raise _error_from(response)
         try:
             return parse(response.json())
-        except ValueError:  # corpo não é JSON ou não segue o ActionResponse
+        except ValueError:  # corpo não é JSON ou não segue o contrato
             raise _unexpected(response) from None
+
+
+class ApprovalClient(JsonClient):
+    """Revisão de ações pela mesma API autenticada do canal HTTP."""
+
+    def for_run(self, run_id: UUID) -> list[ActionResponse]:
+        """Só as ações do pedido indicado; o servidor filtra por execução e dono."""
+        path = f"/api/v1/runs/{run_id}/actions"
+        return self._call("GET", path, _ACTIONS.validate_python)
+
+    def decide(self, action_id: UUID, approve: bool) -> ActionResponse:
+        body = ActionDecision(approve=approve).model_dump()
+        path = f"{ACTIONS_PATH}/{action_id}/decision"
+        return self._call("POST", path, ActionResponse.model_validate, body)
+
+    def resume(self, action_id: UUID) -> ActionResponse:
+        path = f"{ACTIONS_PATH}/{action_id}/resume"
+        return self._call("POST", path, ActionResponse.model_validate)
 
 
 def _error_from(response: httpx2.Response) -> GatewayError:

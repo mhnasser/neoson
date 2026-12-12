@@ -49,6 +49,8 @@ modelo com contexto.
   de novo no ciclo seguinte.
 - As últimas notificações, com o estado de cada uma, aparecem na aba Tarefas do
   [painel web](painel.md).
+- Com alguém perto do robô, os lembretes são falados por ele primeiro e só vêm pelo
+  WhatsApp se ninguém ouvir ([lembretes falados](robot-voice.md#lembretes-falados)).
 
 ## Áudios
 

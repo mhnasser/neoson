@@ -10,6 +10,11 @@ from uuid import UUID, uuid4
 
 import httpx2
 
+from neoson_contracts.api.v1.notifications import (
+    NotificationAck,
+    NotificationAcked,
+    VoiceNotificationBatch,
+)
 from neoson_contracts.api.v1.voice import VoiceResponse
 from neoson_contracts.events.v1.robot import (
     VOICE_EVENT,
@@ -18,7 +23,7 @@ from neoson_contracts.events.v1.robot import (
     VoiceFailed,
     VoiceSpeech,
 )
-from neoson_robot.client import GatewayError, _error_from
+from neoson_robot.client import GatewayError, JsonClient, _error_from
 
 MAX_AUDIO_BYTES = 2097152
 MAX_FRAME_BYTES = 3 * 1024 * 1024
@@ -146,3 +151,20 @@ class HttpVoiceGateway:
             raise GatewayError(
                 "Não foi possível falar com o gateway.", code="offline"
             ) from None
+
+
+class HttpNotifications(JsonClient):
+    """Lembretes para o robô falar; o áudio passa pela mesma checagem das respostas."""
+
+    def claim(self) -> list[tuple[UUID, bytes]]:
+        path = "/api/v1/notifications/voice/claim"
+        batch = self._call("POST", path, VoiceNotificationBatch.model_validate)
+        return [(item.id, _decode(item.audio_base64)) for item in batch.items]
+
+    def ack(self, notification_id: UUID, session_id: UUID | None) -> UUID:
+        body = NotificationAck(session_id=session_id, channel="voice")
+        path = f"/api/v1/notifications/{notification_id}/ack"
+        acked = self._call(
+            "POST", path, NotificationAcked.model_validate, body.model_dump(mode="json")
+        )
+        return acked.session_id

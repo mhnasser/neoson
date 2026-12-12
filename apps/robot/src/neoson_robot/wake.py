@@ -293,6 +293,7 @@ class Detector(Protocol):
 class Runtime(Protocol):
     stop: threading.Event
     answered: bool  # o último turno terminou com resposta falada
+    spoke: threading.Event  # o robô falou sozinho (lembrete) fora de um turno
 
     def available(self) -> bool: ...
     def activate(self) -> bool: ...
@@ -313,6 +314,12 @@ class WakeListener:
 
     def step(self) -> bool:
         """Processa um trecho; True quando a wake word abriu um pedido."""
+        if self.runtime.spoke.is_set():
+            # Nesta thread, porque o detector não é thread-safe: a própria voz do
+            # lembrete não fica no microfone nem no detector.
+            self.runtime.spoke.clear()
+            self.mic.clear()
+            self.detector.reset()
         frame = self.mic.frame()
         if frame is None:
             return False

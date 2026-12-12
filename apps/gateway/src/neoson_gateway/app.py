@@ -196,7 +196,7 @@ def create_app(
         app.include_router(actions_router(actions, require_token(api_token)))
     if notifications is not None:
         app.include_router(
-            notifications_router(notifications, require_token(api_token))
+            notifications_router(notifications, require_token(api_token), voice)
         )
 
     @app.exception_handler(ActionNotFound)

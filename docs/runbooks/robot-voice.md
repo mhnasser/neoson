@@ -124,6 +124,25 @@ Síntese em andamento não significa speaking. Falta de áudio gera aviso fixo
 Resultados failed e falhas de limpeza são error. Display não recebe respostas,
 argumentos, IDs de sessão ou exceções. Esses dispositivos continuam simulados.
 
+### Lembretes falados
+
+Com alguém por perto, o robô fala sozinho os lembretes que vencem. "Perto" quer dizer que um
+pedido por voz foi respondido ou que a tela foi tocada nos últimos 10 min. Enquanto isso,
+a cada ~10 s, a verificação de saúde também busca lembretes em
+`POST /api/v1/notifications/voice/claim`, mostra **Falando...** no peito, toca o áudio gerado
+pelo Piper no gateway e confirma com `channel: "voice"`. O lembrete fica gravado na conversa
+de voz, que o robô passa a usar: responder "feito" ou "me lembra de novo em uma hora" logo
+depois tem contexto.
+
+- Só lembretes marcados pelo dono vão para a voz. Resultados de trabalhos e avisos vão
+  sempre pelo WhatsApp.
+- Durante a fala, a escuta continua lendo o microfone, mas a wake word não abre pedido.
+  Depois, o que o microfone ouviu (inclusive a própria voz do robô) é descartado.
+- Painel de aprovação na tela, ninguém perto, gateway sem voz ou síntese com falha: o
+  lembrete vai pelo WhatsApp. Lembrete buscado e não confirmado em 2 min vai também.
+- Ainda não há reconhecimento da voz do dono: qualquer pessoa que fale com o robô ou toque
+  na tela conta como presente, e o lembrete pode ser ouvido por quem estiver perto.
+
 ## Stream e cancelamento
 
 `POST /api/v1/voice/stream` usa os mesmos headers/WAV/limites da [rota JSON](voice.md).

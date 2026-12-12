@@ -546,6 +546,14 @@ class VoicePipeline:
         finally:
             self._slots.release()
 
+    async def say(self, text: str) -> AudioClip | None:
+        """Áudio de um texto pronto (lembrete), sem modelo; `None` se falhar."""
+        # shortcut: sem execução, o uso da síntese não entra no custo; ok com o Piper
+        # local, registrar antes de usar aqui uma voz paga.
+        deadline = monotonic() + self.limits.timeout_seconds
+        clip, _, _ = await self._speak_long(text, deadline)
+        return clip
+
     async def _speak_long(
         self, text: str, deadline: float
     ) -> tuple[AudioClip | None, AudioStatus, int]:
