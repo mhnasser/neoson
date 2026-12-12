@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 import uvicorn
 
+from neoson_core.engine.game_clock import GameClock
 from neoson_gateway import main as gateway_main
 
 
@@ -46,3 +47,22 @@ def test_main_exits_with_clear_message_on_invalid_configuration(
 
     assert "NEOSON_GATEWAY_PORT" in str(caught.value.code)
     assert "porta" not in str(caught.value.code)
+
+
+def test_main_wires_the_game_clock_into_the_app(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created: list[dict[str, Any]] = []
+
+    def fake_create_app(*args: Any, **kwargs: Any) -> object:
+        created.append(kwargs)
+        return object()
+
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: None)
+    monkeypatch.setattr(gateway_main, "create_app", fake_create_app)
+    monkeypatch.setenv("NEOSON_LLM_PROVIDER", "echo")
+    monkeypatch.setenv("NEOSON_API_TOKEN", "token-de-teste")
+
+    gateway_main.main()
+
+    assert isinstance(created[0]["game_clock"], GameClock)

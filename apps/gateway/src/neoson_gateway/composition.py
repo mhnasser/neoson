@@ -18,6 +18,7 @@ from neoson_core.engine.actions import ActionService, action_context
 from neoson_core.engine.circuit import CircuitBreakerProvider
 from neoson_core.engine.compute import ComputeQueue
 from neoson_core.engine.delegation import DelegationLimits
+from neoson_core.engine.game_clock import GameClock
 from neoson_core.engine.integrations import (
     CalendarReader,
     CalendarWriter,
@@ -25,7 +26,7 @@ from neoson_core.engine.integrations import (
     EmailReader,
     IntegrationError,
 )
-from neoson_core.engine.notifications import Quiet
+from neoson_core.engine.notifications import NotificationStore, Quiet
 from neoson_core.engine.task_clock import TaskClock
 from neoson_core.engine.voice import (
     FallbackTranscriber,
@@ -307,6 +308,20 @@ def build_clock(
         )
         if agents
         else None,
+    )
+
+
+def build_game_clock(
+    settings: ServerSettings, notifications: NotificationStore
+) -> GameClock:
+    zone = ZoneInfo(settings.timezone)
+    return GameClock(
+        SqliteGameStore(settings.db_path),
+        notifications,
+        lambda: datetime.now(zone),
+        Quiet(settings.notify_quiet_start, settings.notify_quiet_end),
+        settings.game_close_at,
+        settings.game_interest_pct,
     )
 
 

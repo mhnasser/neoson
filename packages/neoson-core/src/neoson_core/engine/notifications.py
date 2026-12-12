@@ -66,8 +66,12 @@ class NotificationStore(Protocol):
         requested: datetime,
         dedup_key: str | None = None,
         task_id: int | None = None,
+        same_day: bool = False,
     ) -> Notification | None:
-        """`None` se já existe notificação com a mesma `dedup_key`."""
+        """`None` se já existe notificação com a mesma `dedup_key`.
+
+        Com `same_day`, também `None` (nada gravado) se a entrega cair noutro dia local.
+        """
         ...
 
     async def claim(

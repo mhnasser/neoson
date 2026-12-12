@@ -1,11 +1,15 @@
 """Jogo pessoal: regras puras e porta do extrato. Só biblioteca padrão."""
 
+import statistics
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
+from hashlib import sha256
 from typing import Literal, Protocol
 from uuid import UUID
+
+from neoson_core.engine.notifications import Quiet
 
 MissionKind = Literal["main", "side"]
 ReminderMode = Literal["learn", "evening"]
@@ -16,6 +20,10 @@ DayWord = Literal["hoje", "ontem"]
 LEARN_AFTER = 5  # registros que ensinam antes de o lembrete usar o horário típico
 LEARN_WINDOW = 10  # últimos horários considerados
 USUAL_WEEKS = 4  # semanas olhadas para os dias habituais
+DELAY_MINUTES = (30, 60)  # atraso do lembrete depois do horário típico
+GROUP_WINDOW = timedelta(minutes=30)  # lembretes tão próximos saem numa mensagem
+EVENING_LEAD = timedelta(hours=1)  # `evening`: antecedência do início do silêncio
+DEFAULT_AWAKE = (time(7), time(22))  # janela acordada sem silêncio que a defina
 
 
 class GameError(ValueError):
@@ -171,6 +179,79 @@ def teaching_minute(
     if day == now.date() and not reminded:
         return now.hour * 60 + now.minute
     return None
+
+
+def typical_minute(minutes: Sequence[int]) -> int | None:
+    """Mediana dos mais novos (a lista vem do mais novo ao mais velho)."""
+    if len(minutes) < LEARN_AFTER:
+        return None
+    return statistics.median_low(minutes[:LEARN_WINDOW])
+
+
+def jitter(day: date, mission_id: int, low: int, high: int) -> int:
+    """Deslocamento estável (dia e missão) em `[low, high]`, igual após reiniciar."""
+    digest = sha256(f"{day}:{mission_id}".encode()).hexdigest()
+    return int(digest, 16) % (high - low + 1) + low
+
+
+def awake(quiet: Quiet) -> tuple[time, time]:
+    return (quiet.end, quiet.start) if quiet.start > quiet.end else DEFAULT_AWAKE
+
+
+def _minutes(moment: time) -> int:
+    return moment.hour * 60 + moment.minute
+
+
+def _usual_weekdays(state: MissionDay, today: date) -> set[int]:
+    since = today - timedelta(days=USUAL_WEEKS * 7)
+    weeks: dict[int, set[tuple[int, int]]] = {}
+    for day in state.done_days:
+        if since <= day < today:
+            weeks.setdefault(day.weekday(), set()).add(day.isocalendar()[:2])
+    return {weekday for weekday, found in weeks.items() if len(found) >= 2}
+
+
+def plan_reminder(
+    state: MissionDay, today: date, quiet: Quiet, zone: tzinfo
+) -> datetime | None:
+    """Quando lembrar hoje; `None` se não há o que lembrar."""
+    mission = state.mission
+    if (
+        state.done_today
+        or state.skipped_today
+        or state.reminded_today
+        or state.week_done >= mission.weekly_target
+    ):
+        return None
+    start, end = (_minutes(t) for t in awake(quiet))
+    if mission.reminder == "evening":
+        minute = end - int(EVENING_LEAD.total_seconds() // 60)
+    else:
+        if (
+            mission.weekly_target < 7
+            and len(state.done_days) >= LEARN_AFTER
+            and today.weekday() not in _usual_weekdays(state, today)
+            and mission.weekly_target - state.week_done < 7 - today.weekday()
+        ):
+            return None
+        typical = typical_minute(state.minutes)
+        if typical is None:
+            minute = start + jitter(today, mission.id, 0, end - start - 60 - 1)
+        else:
+            minute = min(typical + jitter(today, mission.id, *DELAY_MINUTES), end - 1)
+    return datetime.combine(today, time(), zone) + timedelta(minutes=minute)
+
+
+def last_close(now: datetime, close_at: time) -> tuple[str, datetime]:
+    """Semana ISO e momento do último fechamento (domingo em `close_at`) já vencido."""
+    zone = now.tzinfo or UTC
+    local = now.astimezone(zone)
+    sunday = local.date() - timedelta(days=(local.weekday() + 1) % 7)
+    moment = datetime.combine(sunday, close_at, zone)
+    if moment > now:
+        sunday -= timedelta(days=7)
+        moment = datetime.combine(sunday, close_at, zone)
+    return week_of(sunday), moment
 
 
 class GameStore(Protocol):

@@ -10,6 +10,7 @@ from neoson_gateway.composition import (
     build_clock,
     build_compute,
     build_engine,
+    build_game_clock,
     build_notifications,
     build_queries,
     build_voice,
@@ -29,6 +30,7 @@ def main() -> None:
         compute = build_compute(settings)
         notifications = build_notifications(settings)
         clock = build_clock(settings, notifications)
+        game_clock = build_game_clock(settings, notifications)
     except ConfigError as error:
         raise SystemExit(str(error)) from None
 
@@ -57,6 +59,7 @@ def main() -> None:
             else None,
             notifications=notifications,
             clock=clock,
+            game_clock=game_clock,
             clock_interval_seconds=settings.clock_interval_seconds,
             tasks=SqliteTaskStore(settings.db_path),
             voice_replay=VoiceReplayGuard(

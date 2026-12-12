@@ -270,3 +270,16 @@ def test_gateway_lifespan_starts_and_stops_the_clock() -> None:
     with TestClient(app) as client:
         client.get("/api/v1/health")  # devolve a vez ao laço, onde o relógio começa
     assert clock.interval == 12
+
+
+def test_gateway_lifespan_starts_and_stops_the_game_clock() -> None:
+    clock = StartedClock()
+    app = create_app(
+        EchoEngine(),
+        "token",
+        game_clock=clock,  # type: ignore[arg-type]
+        clock_interval_seconds=7,
+    )
+    with TestClient(app) as client:
+        client.get("/api/v1/health")
+    assert clock.interval == 7

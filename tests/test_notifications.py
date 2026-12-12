@@ -153,3 +153,22 @@ def test_routes_require_the_owner_token(tmp_path: Path) -> None:
         headers=auth,
     )
     assert wrong.status_code == 422
+
+
+def test_same_day_drops_a_notification_the_daily_limit_would_push_to_tomorrow(
+    tmp_path: Path,
+) -> None:
+    notes = store(tmp_path, limit=1)
+    now = at("2026-12-12 10:00")
+    assert asyncio.run(notes.create("whatsapp", "primeira", "normal", now)) is not None
+    dropped = asyncio.run(
+        notes.create("whatsapp", "hoje", "normal", now, dedup_key="a", same_day=True)
+    )
+    assert dropped is None
+    with closing(connect(tmp_path / "neoson.db")) as connection:
+        assert (
+            connection.execute("SELECT COUNT(*) FROM notifications").fetchone()[0] == 1
+        )
+    # sem same_day, segue para o dia seguinte; e a dedup_key não ficou gasta
+    later = asyncio.run(notes.create("whatsapp", "hoje", "normal", now, dedup_key="a"))
+    assert later is not None and later.deliver_after == at("2026-12-13 07:00")

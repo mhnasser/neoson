@@ -49,9 +49,17 @@ class SqliteNotificationStore:
         requested: datetime,
         dedup_key: str | None = None,
         task_id: int | None = None,
+        same_day: bool = False,
     ) -> Notification | None:
         return await asyncio.to_thread(
-            self._create, channel, text, urgency, requested, dedup_key, task_id
+            self._create,
+            channel,
+            text,
+            urgency,
+            requested,
+            dedup_key,
+            task_id,
+            same_day,
         )
 
     async def claim(
@@ -81,6 +89,7 @@ class SqliteNotificationStore:
         requested: datetime,
         dedup_key: str | None,
         task_id: int | None,
+        same_day: bool,
     ) -> Notification | None:
         text = text.strip()
         if not text or len(text) > MAX_TEXT:
@@ -100,6 +109,12 @@ class SqliteNotificationStore:
                 if urgency == "high"
                 else self._schedule(connection, channel, requested)
             )
+            if (
+                same_day
+                and deliver.astimezone(self._zone).date()
+                != requested.astimezone(self._zone).date()
+            ):
+                return None
             connection.execute(
                 "INSERT INTO notifications (id, channel, text, urgency, dedup_key,"
                 " deliver_after, task_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
