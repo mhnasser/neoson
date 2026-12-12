@@ -1,7 +1,8 @@
 """Exportação para o vault do Obsidian (§13, D14): notas Markdown com YAML e agregados.
 
 Escrita atômica (`.tmp` → rename) e idempotente: sem mudança nos dados, nenhum arquivo
-é reescrito. Das skills, só o `SKILL.md` da versão ativa; nada de mensagens, propostas
+é reescrito. Das skills, só o `SKILL.md` da versão ativa; das mensagens, só a
+contagem dos emojis sem expressão no rosto; nada de texto de conversa, propostas
 geradas ou segredos.
 """
 
@@ -9,12 +10,14 @@ import json
 import os
 import re
 import sqlite3
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, tzinfo
 from pathlib import Path
 from uuid import UUID, uuid4
 
 from neoson_core.engine import OutboxEvent
+from neoson_core.engine.voice import EMOTES, FACES
 from neoson_core.telemetry.metrics import (
     DailyMetrics,
     ModelUsage,
@@ -37,6 +40,13 @@ DAILY_DIR = Path("Metricas") / "Diarias"
 DASHBOARD_DIR = Path("Dashboard")
 ACTIVE_SKILLS_DIR = Path("Skills") / "Ativas"
 PROPOSALS_DIR = Path("Skills") / "Propostas"
+# O EMOTES separa um emoji dos modificadores (variação, junção, tecla, tom de pele,
+# tags), que sozinhos não são emojis.
+# shortcut: letras de bandeira (🇧🇷) ficam de fora; parear se bandeiras importarem.
+EMOJI_PARTS = re.compile(
+    "[\U0000fe0f\U0000200d\U000020e3\U0001f3fb-\U0001f3ff"
+    "\U000e0020-\U000e007f\U0001f1e6-\U0001f1ff]"
+)
 
 
 def write_atomic(path: Path, text: str) -> bool:
@@ -152,7 +162,9 @@ def render_home(
         "- [[Dashboard/NeoSon-System|Saúde do sistema]]: veja a fila e falhas "
         "que exigem atenção.\n"
         "- [[Dashboard/Skills-Learning|Skills e aprendizado]]: veja habilidades "
-        "aprovadas e propostas.\n\n"
+        "aprovadas e propostas.\n"
+        "- [[Dashboard/Curadoria-Expressoes|Curadoria de expressões]]: veja emojis "
+        "das conversas que o rosto ainda não mostra.\n\n"
         "## Últimos 7 dias\n\n"
         f"{runs} execuções; {failed} falhas; {waiting} aguardando aprovação. "
         "Os custos abaixo podem ser parciais quando falta preço.\n\n"
@@ -222,6 +234,52 @@ def render_speech_costs(connection: sqlite3.Connection) -> str:
         "desconhecido. Chamadas anteriores à criação de uma execução não entram "
         "neste painel por execução.\n"
     )
+
+
+def render_expressions(connection: sqlite3.Connection, zone: tzinfo) -> str:
+    """Emojis das conversas sem expressão no rosto: só emoji e contagens, sem texto."""
+    robot: Counter[str] = Counter()
+    owner: Counter[str] = Counter()
+    last: dict[str, str] = {}
+    # shortcut: varre todas as mensagens a cada export (563 em 4 ms na Pi); com
+    # dezenas de milhares, contar de forma incremental.
+    for role, content, created_at in connection.execute(
+        "SELECT role, content, created_at FROM messages"
+        " WHERE role IN ('user', 'assistant') ORDER BY id"
+    ):
+        for emote in EMOTES.findall(content):
+            if emote not in FACES and not EMOJI_PARTS.fullmatch(emote):
+                (owner if role == "user" else robot)[emote] += 1
+                last[emote] = created_at
+    # Mais usados, depois mais recentes; no empate, a ordem em que apareceram.
+    ranked = sorted(last, key=lambda e: (robot[e] + owner[e], last[e]), reverse=True)
+    lines = [
+        f"| {_emote_cell(e)} | {robot[e] + owner[e]} | {robot[e]} | {owner[e]} | "
+        f"{datetime.fromisoformat(last[e]).astimezone(zone):%d/%m/%Y} |"
+        for e in ranked
+    ]
+    table = (
+        "| Emoji | Vezes | Do robô | Seus | Última vez |\n|---|---|---|---|---|\n"
+        + "\n".join(lines)
+        if lines
+        else "Nenhum emoji sem expressão ainda."
+    )
+    return (
+        frontmatter({"tipo": "neoson-dashboard", "painel": "Curadoria de expressões"})
+        + "\n# Curadoria de expressões\n\n"
+        "Emojis usados nas conversas, por você ou pelo robô, que o rosto ainda não "
+        "mostra: candidatos a expressões novas. Só o emoji e as contagens; nenhum "
+        "texto de conversa.\n\n"
+        f"Expressões que o rosto já tem: {', '.join(sorted(set(FACES.values())))}.\n\n"
+        f"{table}\n\n"
+        "Quando um emoji ganha expressão (`FACES` em `engine/voice.py`), ele sai "
+        "desta lista no próximo export.\n"
+    )
+
+
+def _emote_cell(emote: str) -> str:
+    """Emoticon ASCII como código, para o Markdown não o interpretar; `|` escapado."""
+    return f"`{emote}`".replace("|", "\\|") if emote.isascii() else emote
 
 
 def render_system(system: SystemMetrics) -> str:
@@ -494,6 +552,9 @@ class VaultExporter:
             self._vault / DASHBOARD_DIR / "NeoSon-System.md": render_system(system),
             self._vault / DASHBOARD_DIR / "Skills-Learning.md": render_skills(
                 skills, proposals
+            ),
+            self._vault / DASHBOARD_DIR / "Curadoria-Expressoes.md": (
+                render_expressions(connection, self._zone)
             ),
         }
         instructions = {

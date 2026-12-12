@@ -173,3 +173,9 @@ transforma em outra sem salto. Não usar "o" vazado em traço: o dono não gosto
 de cada olho fica em `LAYERS`; as cores saem de uma cor base por `palette` (brilho externo a
 30% da cor, borda na cor e miolo 10% mais perto do branco). Uma expressão nova precisa de uma
 entrada em `EXPRESSIONS` e, se tiver movimento próprio, de um caso em `behave`.
+
+Candidatos a expressões novas ficam na nota `Dashboard/Curadoria-Expressoes` do vault: os emojis
+das conversas (do dono ou do robô) que ainda não têm expressão, com quantas vezes e quando
+apareceram, sem o texto das mensagens. Para um emoji virar expressão, ele entra em `FACES`
+(`engine/voice.py`) apontando para uma entrada de `EXPRESSIONS`; no próximo export do vault, ele
+sai da lista.

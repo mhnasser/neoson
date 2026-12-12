@@ -27,6 +27,7 @@ from neoson_core.telemetry.vault import (
     VaultExporter,
     frontmatter,
     render_daily,
+    render_expressions,
     write_atomic,
 )
 from neoson_worker.main import build_handlers
@@ -44,7 +45,9 @@ def add_run(
     status: RunStatus = RunStatus.COMPLETED,
     model: str = "modelo-x-2026",
     usage: Usage = DEFAULT_USAGE,
+    said: tuple[str, str] = (SECRET_TEXT, SECRET_TEXT),
 ) -> None:
+    """`said`: o que o usuário e o robô disseram nessa execução."""
     store = SqliteConversationStore(db)
     session = asyncio.run(store.create_session("http"))
     run_id = uuid4()
@@ -62,8 +65,8 @@ def add_run(
                 started_at=started,
                 ended_at=started,
                 messages=(
-                    Message(role=Role.USER, content=SECRET_TEXT),
-                    Message(role=Role.ASSISTANT, content=SECRET_TEXT),
+                    Message(role=Role.USER, content=said[0]),
+                    Message(role=Role.ASSISTANT, content=said[1]),
                 ),
                 usage=usage,
                 model=model,
@@ -276,6 +279,7 @@ def test_worker_exports_the_vault_without_conversation_content(
 
     files = sorted(p.relative_to(vault).as_posix() for p in vault.rglob("*.md"))
     assert files == [
+        "Dashboard/Curadoria-Expressoes.md",
         "Dashboard/Home.md",
         "Dashboard/LLM-Custos.md",
         "Dashboard/NeoSon-System.md",
@@ -301,7 +305,38 @@ def test_worker_exports_the_vault_without_conversation_content(
     panel = (vault / "Dashboard/Painel-Web.md").read_text(encoding="utf-8")
     assert "[[Dashboard/Painel-Web|Execuções e autorizações]]" in home
     assert "[[Dashboard/Memory-Intelligence|Memória e conexões]]" in home
+    assert "[[Dashboard/Curadoria-Expressoes|Curadoria de expressões]]" in home
     assert '<iframe src="http://127.0.0.1:8000/painel"' in panel
+    curation = (vault / "Dashboard/Curadoria-Expressoes.md").read_text(encoding="utf-8")
+    assert "Nenhum emoji sem expressão ainda." in curation
+
+
+def test_curation_lists_only_emojis_the_face_does_not_show(tmp_path: Path) -> None:
+    db = tmp_path / "neoson.db"
+    # Tom de pele, variação (❤️) e bandeira não contam; 😀 e ❤ já têm expressão.
+    add_run(
+        db,
+        datetime(2026, 10, 20, 12, 0, tzinfo=UTC),
+        said=(f"Oi 👋🏽 :| {SECRET_TEXT} 🇧🇷", "Brrr 🥶 ❤️ 😀 👋"),
+    )
+    add_run(db, datetime(2026, 10, 23, 2, 30, tzinfo=UTC), said=("🐙", "Tchau 👋"))
+    connection = connect(db)
+    try:
+        note = render_expressions(connection, ZONE)
+    finally:
+        connection.close()
+
+    rows = [line for line in note.splitlines() if line.startswith("| ")]
+    assert rows == [
+        "| Emoji | Vezes | Do robô | Seus | Última vez |",
+        "| 👋 | 3 | 2 | 1 | 22/10/2026 |",
+        "| 🐙 | 1 | 0 | 1 | 22/10/2026 |",
+        "| `:\\|` | 1 | 0 | 1 | 20/10/2026 |",
+        "| 🥶 | 1 | 1 | 0 | 20/10/2026 |",
+    ]
+    assert SECRET_TEXT not in note
+    assert "Expressões que o rosto já tem: bravo, carinho, confuso," in note
+    yaml.safe_load(note.split("---\n", 2)[1])
 
 
 def test_exporting_again_without_new_data_changes_nothing(
