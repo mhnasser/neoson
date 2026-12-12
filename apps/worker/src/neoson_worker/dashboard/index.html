@@ -1,4 +1,86 @@
 <!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="utf-8"><title>Painel do sistema</title>
-<link rel="stylesheet" href="dashboard.css"><script src="dashboard.js" defer></script></head>
-<body><main id="painel"></main></body></html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Painel do sistema</title>
+  <link rel="stylesheet" href="dashboard.css">
+  <script src="dashboard.js" defer></script>
+</head>
+<body>
+  <svg class="defs" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="arco" x1="0" y1="1" x2="1" y2="0">
+        <stop offset="0" stop-color="#3b82f6"/>
+        <stop offset="1" stop-color="#2dd4bf"/>
+      </linearGradient>
+    </defs>
+  </svg>
+
+  <header class="topo">
+    <svg class="chip" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <rect x="6" y="6" width="12" height="12" rx="2"/>
+      <rect x="9.5" y="9.5" width="5" height="5" rx="1"/>
+      <path d="M9 2v3M12 2v3M15 2v3M9 19v3M12 19v3M15 19v3M2 9h3M2 12h3M2 15h3M19 9h3M19 12h3M19 15h3"/>
+    </svg>
+    <h1>Painel do sistema</h1>
+    <p class="relogio" id="relogio" role="status">Carregando…</p>
+  </header>
+
+  <main id="maquinas"></main>
+
+  <template id="maquina">
+    <section class="maquina">
+      <header class="maquina-topo">
+        <h2 data-campo="nome"></h2>
+        <p class="estado"><span class="ponto" aria-hidden="true"></span><span data-campo="estado"></span></p>
+      </header>
+      <p class="sem-sinal" data-campo="sem-sinal" hidden></p>
+      <div class="grade" data-campo="grade">
+        <article class="cartao cpu">
+          <h3>CPU por núcleo</h3>
+          <ol class="nucleos" data-campo="nucleos"></ol>
+        </article>
+        <article class="cartao medidor memoria">
+          <h3>Memória</h3>
+          <div class="arco" role="img" data-campo="memoria">
+            <svg viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+              <circle class="trilho" cx="50" cy="50" r="40" pathLength="100" transform="rotate(135 50 50)"/>
+              <circle class="valor" cx="50" cy="50" r="40" pathLength="100" stroke-dasharray="0 100" transform="rotate(135 50 50)"/>
+            </svg>
+            <p class="centro"><strong data-campo="memoria-usado"></strong><span data-campo="memoria-total"></span></p>
+          </div>
+        </article>
+        <article class="cartao medidor disco">
+          <h3>Disco</h3>
+          <div class="arco" role="img" data-campo="disco">
+            <svg viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+              <circle class="trilho" cx="50" cy="50" r="40" pathLength="100" transform="rotate(135 50 50)"/>
+              <circle class="valor" cx="50" cy="50" r="40" pathLength="100" stroke-dasharray="0 100" transform="rotate(135 50 50)"/>
+            </svg>
+            <p class="centro"><strong data-campo="disco-usado"></strong><span data-campo="disco-total"></span></p>
+          </div>
+        </article>
+        <article class="cartao status">
+          <h3>Status</h3>
+          <p class="linha"><span>Temperatura</span><strong data-campo="temperatura"></strong></p>
+          <progress max="100" data-campo="temperatura-barra"></progress>
+          <p class="linha"><span>Disco E/S</span><strong data-campo="io"></strong></p>
+          <progress max="100" data-campo="io-barra"></progress>
+          <p class="linha"><span data-campo="ligada-rotulo">Ligada há</span><strong data-campo="uptime"></strong></p>
+        </article>
+        <article class="cartao numeros">
+          <p><span>Processos</span><strong data-campo="processos"></strong></p>
+          <p><span>Threads</span><strong data-campo="threads"></strong></p>
+          <p><span>Carga</span><strong data-campo="carga"></strong></p>
+        </article>
+        <article class="cartao avisos">
+          <h3>Mensagens</h3>
+          <ul data-campo="avisos"></ul>
+        </article>
+      </div>
+    </section>
+  </template>
+</body>
+</html>

@@ -39,6 +39,12 @@ HEADERS = {
 Reply = tuple[int, dict[str, str], bytes]
 
 
+def view(stats: Stats, machine: str) -> dict[str, object]:
+    """Números da máquina com os avisos e o limite de temperatura que a página pinta."""
+    hot = HOT_C[machine]
+    return {**stats.model_dump(), "alerts": alerts(stats, hot), "hot_c": hot}
+
+
 class Dashboard:
     """Respostas HTTP sem socket: a Pi lida na hora e o último envio do notebook."""
 
@@ -75,7 +81,7 @@ class Dashboard:
                 self._pi = (self._sample(), now)
             pi, notebook = self._pi[0], self._notebook
         return {
-            "pi": {**pi.model_dump(), "alerts": alerts(pi, HOT_C["pi"])},
+            "pi": view(pi, "pi"),
             "notebook": None
             if notebook is None
             else self._notebook_view(*notebook, now),
@@ -87,13 +93,7 @@ class Dashboard:
         age = round(max(0.0, now - received), 1)
         if age > STALE_SECONDS:
             return {"stale": True, "age_s": age}
-        view: dict[str, object] = stats.model_dump()
-        return {
-            **view,
-            "alerts": alerts(stats, HOT_C["notebook"]),
-            "age_s": age,
-            "stale": False,
-        }
+        return {**view(stats, "notebook"), "age_s": age, "stale": False}
 
     def _receive(self, headers: Mapping[str, str], body: bytes) -> Reply:
         given = headers.get("x-dashboard-key", "").encode()
