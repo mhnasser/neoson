@@ -165,7 +165,9 @@ def render_home(
         "- [[Dashboard/Skills-Learning|Skills e aprendizado]]: veja habilidades "
         "aprovadas e propostas.\n"
         "- [[Dashboard/Curadoria-Expressoes|Curadoria de expressões]]: veja emojis "
-        "das conversas que o rosto ainda não mostra.\n\n"
+        "das conversas que o rosto ainda não mostra.\n"
+        "- [[Dashboard/Jogo|Jogo pessoal]]: saldo, missões da semana e histórico. "
+        "Abre na rede de casa.\n\n"
         "## Últimos 7 dias\n\n"
         f"{runs} execuções; {failed} falhas; {waiting} aguardando aprovação. "
         "Os custos abaixo podem ser parciais quando falta preço.\n\n"
@@ -190,6 +192,23 @@ def render_web_panel() -> str:
         "Abra o túnel no computador e recarregue esta nota em visualização de leitura. "
         "O gateway continua só em `127.0.0.1` na Pi.\n\n"
         "```bash\nssh -N -L 8000:127.0.0.1:8000 <usuario>@<host-da-pi>\n```\n"
+    )
+
+
+def render_game_panel(url: str | None) -> str:
+    head = frontmatter({"tipo": "neoson-dashboard", "painel": "Jogo"})
+    if not url:
+        return (
+            head + "\n# Jogo pessoal\n\n"
+            "Defina `NEOSON_DASHBOARD_URL` no `neoson.env` da Pi (o endereço do "
+            "painel de casa, porta 8090) para a página do jogo aparecer aqui.\n"
+        )
+    return (
+        head + "\n# Jogo pessoal\n\n"
+        "Só abre na rede de casa. Fora dela, peça o relatório no WhatsApp.\n\n"
+        f'<iframe src="{url}/jogo" title="Jogo pessoal" width="100%" '
+        'height="900" referrerpolicy="no-referrer"></iframe>\n\n'
+        f"[Abrir o jogo em uma aba]({url}/jogo)\n"
     )
 
 
@@ -514,9 +533,10 @@ def _evaluation(skill: SkillMetrics) -> str:
 class VaultExporter:
     """Handler do worker: atualiza a nota do dia do evento e os dashboards."""
 
-    def __init__(self, vault: Path, zone: tzinfo) -> None:
+    def __init__(self, vault: Path, zone: tzinfo, game_url: str | None = None) -> None:
         self._vault = vault
         self._zone = zone
+        self._game_url = game_url
 
     def __call__(self, connection: sqlite3.Connection, event: OutboxEvent) -> None:
         day = event.occurred_at.astimezone(self._zone).date()
@@ -544,6 +564,7 @@ class VaultExporter:
                 recent_days(connection, today, self._zone), system, self._zone
             ),
             self._vault / DASHBOARD_DIR / "Painel-Web.md": render_web_panel(),
+            self._vault / DASHBOARD_DIR / "Jogo.md": render_game_panel(self._game_url),
             self._vault / DASHBOARD_DIR / "LLM-Custos.md": render_costs(
                 model_usage(connection, today, self._zone)
             ),

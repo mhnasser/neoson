@@ -28,6 +28,7 @@ from neoson_core.telemetry.vault import (
     frontmatter,
     render_daily,
     render_expressions,
+    render_game_panel,
     write_atomic,
 )
 from neoson_worker.main import build_handlers
@@ -281,6 +282,7 @@ def test_worker_exports_the_vault_without_conversation_content(
     assert files == [
         "Dashboard/Curadoria-Expressoes.md",
         "Dashboard/Home.md",
+        "Dashboard/Jogo.md",
         "Dashboard/LLM-Custos.md",
         "Dashboard/NeoSon-System.md",
         "Dashboard/Painel-Web.md",
@@ -337,6 +339,35 @@ def test_curation_lists_only_emojis_the_face_does_not_show(tmp_path: Path) -> No
     assert SECRET_TEXT not in note
     assert "Expressões que o rosto já tem: bravo, carinho, confuso," in note
     yaml.safe_load(note.split("---\n", 2)[1])
+
+
+def test_game_note_embeds_the_home_dashboard() -> None:
+    text = render_game_panel("http://neoson-pi.local:8090")
+
+    assert '<iframe src="http://neoson-pi.local:8090/jogo"' in text
+    assert "[Abrir o jogo em uma aba](http://neoson-pi.local:8090/jogo)" in text
+
+
+def test_game_note_without_address_explains_the_setting() -> None:
+    text = render_game_panel(None)
+
+    assert "NEOSON_DASHBOARD_URL" in text
+    assert "<iframe" not in text
+
+
+def test_home_links_the_game(db: Path, tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    connection = connect(db)
+    try:
+        VaultExporter(vault, ZONE, "http://neoson-pi.local:8090").export(
+            connection, date(2026, 10, 20)
+        )
+    finally:
+        connection.close()
+
+    assert "[[Dashboard/Jogo|" in (vault / "Dashboard" / "Home.md").read_text("utf-8")
+    note = (vault / "Dashboard" / "Jogo.md").read_text("utf-8")
+    assert "http://neoson-pi.local:8090/jogo" in note
 
 
 def test_exporting_again_without_new_data_changes_nothing(

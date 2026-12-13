@@ -29,7 +29,12 @@ from neoson_core.telemetry import (
 )
 from neoson_core.telemetry.pricing import Price
 from neoson_worker.curation_main import limits_for
+from neoson_worker.dashboard import dashboard_url
 from neoson_worker.worker import Handler, RetryPolicy, Worker
+
+
+def _game_url(settings: ServerSettings) -> str | None:
+    return dashboard_url(settings.dashboard_url) if settings.dashboard_url else None
 
 
 def build_handlers(settings: ServerSettings | None = None) -> dict[str, list[Handler]]:
@@ -45,7 +50,7 @@ def build_handlers(settings: ServerSettings | None = None) -> dict[str, list[Han
     speech_handlers = []
     if settings is not None and settings.metrics_export_enabled:
         zone = ZoneInfo(settings.timezone)
-        exporter = vault.VaultExporter(settings.vault_path, zone)
+        exporter = vault.VaultExporter(settings.vault_path, zone, _game_url(settings))
         handlers.append(Handler(vault.HANDLER_NAME, exporter))
         skill_handlers.append(Handler(vault.HANDLER_NAME, exporter))
         speech_handlers.append(Handler(vault.HANDLER_NAME, exporter))
@@ -87,7 +92,7 @@ def build_handlers(settings: ServerSettings | None = None) -> dict[str, list[Han
 
 def export_vault(settings: ServerSettings, days: int = 7) -> int:
     zone = ZoneInfo(settings.timezone)
-    exporter = vault.VaultExporter(settings.vault_path, zone)
+    exporter = vault.VaultExporter(settings.vault_path, zone, _game_url(settings))
     memory_exporter = vault_export.MemoryVaultExporter(settings.vault_path, zone)
     today = datetime.now(zone).date()
     with closing(connect(settings.db_path)) as connection:
