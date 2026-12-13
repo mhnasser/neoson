@@ -34,7 +34,16 @@ from neoson_worker.worker import Handler, RetryPolicy, Worker
 
 
 def _game_url(settings: ServerSettings) -> str | None:
-    return dashboard_url(settings.dashboard_url) if settings.dashboard_url else None
+    if not settings.dashboard_url:
+        return None
+    try:
+        return dashboard_url(settings.dashboard_url)
+    except ConfigError:
+        # Nota opcional: endereço ruim não pode parar o registro de uso.
+        logging.getLogger("neoson_worker").warning(
+            "NEOSON_DASHBOARD_URL inválido; a nota do jogo fica sem a página."
+        )
+        return None
 
 
 def build_handlers(settings: ServerSettings | None = None) -> dict[str, list[Handler]]:

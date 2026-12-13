@@ -412,6 +412,32 @@ def test_vault_handler_is_registered_by_default(
     assert names == ["telemetry.usage", "telemetry.vault"]
 
 
+def test_bad_dashboard_address_only_drops_the_game_iframe(
+    db: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from neoson_worker.main import main
+
+    for name in list(os.environ):
+        if name.upper().startswith("NEOSON_"):
+            monkeypatch.delenv(name)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NEOSON_DB_PATH", str(db))
+    monkeypatch.setenv("NEOSON_VAULT_PATH", str(tmp_path / "vault"))
+    monkeypatch.setenv("NEOSON_DASHBOARD_URL", "ftp://user:segredo@host")
+
+    build_handlers(load_settings(env_file=None))
+    with caplog.at_level("WARNING", logger="neoson_worker"):
+        assert main(["--export-vault"]) == 0
+
+    note = (tmp_path / "vault" / "Dashboard" / "Jogo.md").read_text(encoding="utf-8")
+    assert "NEOSON_DASHBOARD_URL" in note and "<iframe" not in note
+    assert "NEOSON_DASHBOARD_URL" in caplog.text
+    assert "segredo" not in caplog.text
+
+
 def test_worker_can_regenerate_the_vault_from_the_database(
     db: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
