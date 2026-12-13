@@ -78,7 +78,7 @@ class ServerSettings(BaseSettings):
     media_path: Path = Path("data/media")
     media_max_bytes: int = Field(default=20_000_000, ge=1024, le=100_000_000)
     media_provider: Literal["disabled", "openai"] = "disabled"
-    media_model: str = "gpt-image-1"
+    media_model: str = "gpt-image-2.5-sunburst"
     media_timeout_seconds: float = Field(default=180, gt=1, le=600)
     compute_enabled: bool = False
     compute_api_token: SecretStr | None = None
