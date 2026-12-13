@@ -1,10 +1,10 @@
-"""Porta de geração/edição de imagens, sem acoplar o motor a um fornecedor."""
+"""Porta de geraÃ§Ã£o/ediÃ§Ã£o de imagens no nÃºcleo de mÃ­dia."""
 
 from typing import Protocol
 
 
 class ImageProviderError(RuntimeError):
-    """O fornecedor não conseguiu gerar ou editar a imagem."""
+    """O fornecedor nÃ£o conseguiu gerar ou editar a imagem."""
 
 
 class ImageProvider(Protocol):
