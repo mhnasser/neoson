@@ -22,18 +22,22 @@ class OpenAIImageProvider:
 
     async def generate(self, prompt: str, count: int) -> list[bytes]:
         try:
-            response = await self._client.images.generate(
-                model=self._model,
-                prompt=prompt,
-                n=count,
-                size="1024x1024",
-                response_format="b64_json",
-            )
-            return [
-                _decode(item.b64_json)
-                for item in (response.data or [])
-                if item.b64_json
-            ]
+            images: list[bytes] = []
+            for start in range(0, count, 10):
+                response = await self._client.images.generate(
+                    model=self._model,
+                    prompt=prompt,
+                    n=min(10, count - start),
+                    size="1024x1024",
+                )
+                images.extend(
+                    _decode(item.b64_json)
+                    for item in (response.data or [])
+                    if item.b64_json
+                )
+            if len(images) != count:
+                raise ImageProviderError("O provedor nÃ£o devolveu todas as imagens.")
+            return images
         except Exception as error:
             raise ImageProviderError("O provedor não gerou as imagens.") from error
 
@@ -44,7 +48,6 @@ class OpenAIImageProvider:
                 image=io.BytesIO(source),
                 prompt=prompt,
                 size="1024x1024",
-                response_format="b64_json",
             )
             item = next((item for item in (response.data or []) if item.b64_json), None)
             if item is None:
