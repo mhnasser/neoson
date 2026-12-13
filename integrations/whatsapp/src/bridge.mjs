@@ -158,8 +158,8 @@ export class Gateway {
 }
 
 export class Bridge {
-  constructor({ owner, store, gateway, send, media, notify = () => {} }) {
-    Object.assign(this, { owner, store, gateway, send, media, notify });
+  constructor({ owner, store, gateway, send, media, notify = () => {}, debug = () => {} }) {
+    Object.assign(this, { owner, store, gateway, send, media, notify, debug });
     // Audio lives in memory only, keyed by message id, and is dropped once used.
     this.pending = new Map();
     this.voice = new Map();
@@ -223,16 +223,19 @@ export class Bridge {
   async process() {
     let item;
     while (this.online && (item = this.store.next(this.owner))) {
+      let stage = 'processing';
       try {
         let outputs = [];
         if (item.state === 'queued') {
           this.store.mark(this.owner, item.id, 'working');
           if (item.media) {
+            stage = 'upload_input';
             const uploaded = await this.gateway.upload(
               await this.media.read(item.media.path), item.media,
             );
             item.media.asset_id = uploaded.id;
           }
+          stage = 'gateway_reply';
           const reply = item.text === '' && !item.media
             ? await this.answerVoice(item.id)
             : await this.answer(item.text || 'Recebi um arquivo de mídia.', item.media ? [item.media] : []);
@@ -246,25 +249,33 @@ export class Bridge {
         const spoken = this.voice.get(item.id);
         this.voice.delete(item.id);
         if (spoken) {
+          stage = 'send_voice';
           await this.send(item.chat, { audio: spoken.audio, mimetype: 'audio/ogg; codecs=opus', ptt: true, seconds: spoken.seconds }, item.reply_id);
         } else if (item.reply) {
+          stage = 'send_text';
           await this.send(item.chat, { text: item.reply, linkPreview: null }, item.reply_id);
         }
         for (const output of outputs) {
+          stage = `download_output:${output.kind}`;
           const downloaded = await this.gateway.downloadMedia(output.id);
           const content = downloaded.kind === 'animated_sticker'
-            ? { sticker: downloaded.data }
+            ? { sticker: downloaded.data, mimetype: 'image/webp', isAnimated: true }
             : downloaded.kind === 'sticker'
-              ? { sticker: downloaded.data }
+              ? { sticker: downloaded.data, mimetype: 'image/webp', isAnimated: false }
               : downloaded.kind === 'video'
                 ? { video: downloaded.data, gifPlayback: true }
                 : { image: downloaded.data };
+          stage = `send_output:${downloaded.kind}`;
           await this.send(item.chat, content, item.reply_id);
         }
         this.store.mark(this.owner, item.id, 'sent');
-      } catch {
+      } catch (error) {
         this.pending.delete(item.id); this.voice.delete(item.id);
         this.store.mark(this.owner, item.id, 'uncertain');
+        this.debug({
+          error: error instanceof Error ? error.name : 'unknown_error',
+          stage,
+        });
         this.notify('request_uncertain');
       }
     }

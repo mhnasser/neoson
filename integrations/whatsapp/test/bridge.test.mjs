@@ -349,7 +349,7 @@ test('receives an image, uploads it and sends the generated sticker output', asy
 
   assert.equal(uploads.length, 1);
   assert.equal(sent[0][1].text, 'Pronto!');
-  assert.deepEqual(sent[1][1], { sticker: Buffer.from('webp') });
+  assert.deepEqual(sent[1][1], { sticker: Buffer.from('webp'), mimetype: 'image/webp', isAnimated: false });
 });
 
 test('a voice note is answered with a voice note', async t => {
