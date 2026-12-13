@@ -24,4 +24,3 @@ class MediaMetadata(BaseModel):
     mime_type: str = Field(min_length=3, max_length=128)
     file_name: str = Field(min_length=1, max_length=160)
     source: MediaSource = "whatsapp"
-
