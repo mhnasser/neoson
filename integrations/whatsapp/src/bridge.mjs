@@ -274,12 +274,21 @@ export class Bridge {
         this.store.mark(this.owner, item.id, 'working');
         const spoken = this.voice.get(item.id);
         this.voice.delete(item.id);
+        // One inbound request can produce a reply plus several media messages.
+        // Reusing the reply id for every send makes WhatsApp discard later
+        // messages as duplicates.
+        let firstOutbound = true;
+        const send = content => {
+          const messageId = firstOutbound ? item.reply_id : undefined;
+          firstOutbound = false;
+          return this.send(item.chat, content, messageId);
+        };
         if (spoken) {
           stage = 'send_voice';
-          await this.send(item.chat, { audio: spoken.audio, mimetype: 'audio/ogg; codecs=opus', ptt: true, seconds: spoken.seconds }, item.reply_id);
+          await send({ audio: spoken.audio, mimetype: 'audio/ogg; codecs=opus', ptt: true, seconds: spoken.seconds });
         } else if (item.reply) {
           stage = 'send_text';
-          await this.send(item.chat, { text: item.reply, linkPreview: null }, item.reply_id);
+          await send({ text: item.reply, linkPreview: null });
         }
         for (const output of outputs) {
           stage = `download_output:${output.kind}`;
@@ -292,7 +301,7 @@ export class Bridge {
                 ? { video: downloaded.data, gifPlayback: true }
                 : { image: downloaded.data };
           stage = `send_output:${downloaded.kind}`;
-          await this.send(item.chat, content, item.reply_id);
+          await send(content);
         }
         this.store.mark(this.owner, item.id, 'sent');
       } catch (error) {

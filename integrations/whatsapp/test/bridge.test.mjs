@@ -386,12 +386,16 @@ test('receives an image, uploads it and sends the generated sticker output', asy
 
   assert.equal(uploads.length, 1);
   assert.equal(sent[0][1].text, 'Pronto!');
+  assert.ok(sent[0][2]);
+  assert.equal(sent[1][2], undefined);
   assert.deepEqual(sent[1][1], { sticker: Buffer.from('webp'), mimetype: 'image/webp', isAnimated: false });
 
   await bridge.accept({ type: 'notify', messages: [message('IMG2', 'Me mande')] });
   assert.equal(uploads.length, 1);
   assert.equal(sent.length, 4);
   assert.equal(sent[2][1].text, 'Aqui está a figurinha.');
+  assert.ok(sent[2][2]);
+  assert.equal(sent[3][2], undefined);
   assert.deepEqual(sent[3][1], { sticker: Buffer.from('webp'), mimetype: 'image/webp', isAnimated: false });
 });
 
