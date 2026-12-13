@@ -4,12 +4,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from neoson_core.engine.tools import RiskLevel, ToolContext
 from neoson_core.media.assets import MediaAssetStore, MediaRejected
+from neoson_core.media.generation import ImageProvider, ImageProviderError
 from neoson_core.media.stickers import (
     StickerError,
     render_animated_sticker,
     render_sticker,
 )
-from neoson_core.providers.image_generation import ImageProvider, ImageProviderError
 from neoson_core.tools.registry import Tool, ToolOutput
 
 

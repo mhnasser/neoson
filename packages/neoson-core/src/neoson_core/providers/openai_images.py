@@ -6,7 +6,7 @@ from typing import Any
 
 from openai import AsyncOpenAI
 
-from neoson_core.providers.image_generation import ImageProviderError
+from neoson_core.media.generation import ImageProviderError
 
 
 class OpenAIImageProvider:

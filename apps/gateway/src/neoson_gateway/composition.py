@@ -39,6 +39,7 @@ from neoson_core.infrastructure.config import ConfigError, ServerSettings
 from neoson_core.infrastructure.config_changes import record_config_change
 from neoson_core.infrastructure.speech_usage import SqliteSpeechUsage
 from neoson_core.media.assets import MediaAssetStore
+from neoson_core.media.generation import ImageProvider
 from neoson_core.memory.background_budget import SqliteBackgroundBudget
 from neoson_core.memory.curated import SqliteCuratedMemory
 from neoson_core.memory.document_jobs import DocumentExtractor
@@ -51,7 +52,6 @@ from neoson_core.memory.search import SqliteHistorySearch
 from neoson_core.memory.session_store import SqliteConversationStore
 from neoson_core.memory.tasks import SqliteTaskStore
 from neoson_core.providers.fake_speech import FakeSpeech
-from neoson_core.providers.image_generation import ImageProvider
 from neoson_core.providers.openai_images import OpenAIImageProvider
 from neoson_core.providers.openai_provider import OpenAIProvider
 from neoson_core.providers.openai_speech import OpenAISpeech
