@@ -26,6 +26,15 @@ imagem anexada quanto para uma criação sem imagem de referência.
 
 ## Restrições
 
+Para composições personalizadas, use `text_blocks` com até três caixas de texto e
+coordenadas relativas `x,y` entre 0 e 1. Use `overlays` para até três fotos adicionais
+com `asset_id`, posição e tamanho relativo. `edit_prompt` solicita uma edição visual
+ao provedor, como adicionar um objeto; não o use para desenhar texto exato. Faça no
+máximo duas prévias com `preview_only=true` quando estiver refinando a composição;
+uma prévia não é enviada. Só a chamada final, sem `preview_only`, deve produzir o
+sticker entregue. Se não tiver informação visual suficiente para posicionar camadas,
+prefira a composição automática que evita cobrir o assunto principal.
+
 - Não invente `asset_id`; use o identificador fornecido pelo anexo atual.
 - Não cubra uma pessoa ou o elemento principal com texto se houver espaço alternativo.
 - Não aplique remoção de fundo sem pedido explícito.

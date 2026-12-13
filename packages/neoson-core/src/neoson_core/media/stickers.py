@@ -14,6 +14,8 @@ def render_sticker(
     source: bytes,
     *,
     caption: str | None = None,
+    text_blocks: Sequence[tuple[str, float, float]] = (),
+    overlays: Sequence[tuple[bytes, float, float, float]] = (),
     size: int = 512,
     max_bytes: int = 100 * 1024,
 ) -> bytes:
@@ -24,7 +26,11 @@ def render_sticker(
     try:
         with Image.open(__import__("io").BytesIO(source)) as opened:
             image = opened.convert("RGBA")
-            if caption and caption.strip():
+            if text_blocks or overlays:
+                canvas = _layered_sticker(
+                    image, text_blocks, overlays, size, Image, ImageDraw, ImageFont
+                )
+            elif caption and caption.strip():
                 canvas = _captioned_card(
                     image, caption, size, Image, ImageDraw, ImageFont
                 )
@@ -48,6 +54,61 @@ def render_sticker(
         if len(data) <= max_bytes:
             return data
     raise StickerError("A figurinha ficou acima do limite de tamanho.")
+
+
+def _layered_sticker(
+    image: Any,
+    text_blocks: Sequence[tuple[str, float, float]],
+    overlays: Sequence[tuple[bytes, float, float, float]],
+    size: int,
+    image_type: Any,
+    draw_type: Any,
+    font_type: Any,
+) -> Any:
+    """Compose independently positioned image and text layers on a 512px canvas."""
+    canvas = image_type.new("RGBA", (size, size), (0, 0, 0, 0))
+    image.thumbnail((size - 16, size - 16), image_type.Resampling.LANCZOS)
+    canvas.alpha_composite(
+        image, ((size - image.width) // 2, (size - image.height) // 2)
+    )
+    for data, x, y, fraction in overlays:
+        with image_type.open(__import__("io").BytesIO(data)) as opened:
+            layer = opened.convert("RGBA")
+        limit = max(24, int(size * fraction))
+        layer.thumbnail((limit, limit), image_type.Resampling.LANCZOS)
+        left = min(size - layer.width, max(0, int(size * x) - layer.width // 2))
+        top = min(size - layer.height, max(0, int(size * y) - layer.height // 2))
+        canvas.alpha_composite(layer, (left, top))
+    draw = draw_type.Draw(canvas)
+    for text, x, y in text_blocks:
+        clean = " ".join(text.split())[:80]
+        if not clean:
+            continue
+        font, lines, line_height = _fit_caption(draw, font_type, clean, size - 44)
+        width = min(
+            size - 12,
+            max(draw.textbbox((0, 0), line, font=font)[2] for line in lines) + 24,
+        )
+        height = line_height * len(lines) + 16
+        if height > size - 12:
+            raise StickerError("Texto longo demais para a figurinha.")
+        left = min(size - width - 6, max(6, int(size * x) - width // 2))
+        top = min(size - height - 6, max(6, int(size * y) - height // 2))
+        draw.rounded_rectangle(
+            (left, top, left + width, top + height), radius=10, fill="white"
+        )
+        for index, line in enumerate(lines):
+            box = draw.textbbox((0, 0), line, font=font)
+            draw.text(
+                (
+                    left + (width - (box[2] - box[0])) // 2 - box[0],
+                    top + 8 + index * line_height - box[1],
+                ),
+                line,
+                font=font,
+                fill="black",
+            )
+    return canvas
 
 
 def render_animated_sticker(
