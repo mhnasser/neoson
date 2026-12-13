@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Jogo</title>
+  <link rel="stylesheet" href="jogo.css">
+  <script src="jogo.js" defer></script>
+</head>
+<body>
+  <nav class="menu" aria-label="Painéis">
+    <ul>
+      <li><a href="/">Sistema</a></li>
+      <li><a href="/jogo" aria-current="page">Jogo</a></li>
+      <li><a href="http://127.0.0.1:8000/painel">Painel web <small>só no notebook, com o túnel</small></a></li>
+    </ul>
+  </nav>
+
+  <header class="topo">
+    <h1>Jogo</h1>
+    <p class="relogio" id="relogio">Carregando…</p>
+  </header>
+
+  <main class="mesa">
+    <section class="janela status" tabindex="0" aria-labelledby="t-status">
+      <h2 id="t-status">Status</h2>
+      <p class="saldo">
+        <span class="rotulo">Saldo</span>
+        <strong id="saldo">--</strong>
+        <span class="rotulo">moedas</span>
+      </p>
+      <dl class="linhas">
+        <div><dt>Dívida</dt><dd id="divida">--</dd></div>
+        <div><dt>Juros no domingo</dt><dd id="juros">--</dd></div>
+        <div><dt>Semana</dt><dd id="semana">--</dd></div>
+      </dl>
+    </section>
+
+    <section class="janela missoes" tabindex="0" aria-labelledby="t-missoes">
+      <h2 id="t-missoes">Missões da semana</h2>
+      <div class="grupos" id="missoes"></div>
+    </section>
+
+    <section class="janela filtros" tabindex="0" aria-labelledby="t-filtros">
+      <h2 id="t-filtros">Filtros</h2>
+      <form id="filtros">
+        <label>De <input type="date" name="de"></label>
+        <label>Até <input type="date" name="ate"></label>
+        <label>Missão
+          <select name="missao"><option value="">Todas</option></select>
+        </label>
+        <label>Tipo no extrato
+          <select name="tipo">
+            <option value="">Todos</option>
+            <option value="mission">Missão</option>
+            <option value="consume">Consumo</option>
+            <option value="withdraw">Saque</option>
+            <option value="interest">Juros</option>
+            <option value="reversal">Estorno</option>
+          </select>
+        </label>
+        <label>Agrupar por
+          <select name="agrupar">
+            <option value="day">Dia</option>
+            <option value="week" selected>Semana</option>
+            <option value="month">Mês</option>
+          </select>
+        </label>
+      </form>
+      <p class="aviso" id="aviso" role="status"></p>
+    </section>
+
+    <section class="janela historico" tabindex="0" aria-labelledby="t-historico">
+      <h2 id="t-historico">Histórico</h2>
+      <ol class="baldes" id="historico"></ol>
+    </section>
+
+    <section class="janela crescimento" tabindex="0" aria-labelledby="t-crescimento">
+      <h2 id="t-crescimento">Crescimento</h2>
+      <div class="grupos" id="crescimento"></div>
+    </section>
+
+    <section class="janela extrato" tabindex="0" aria-labelledby="t-extrato">
+      <h2 id="t-extrato">Extrato</h2>
+      <table aria-labelledby="t-extrato">
+        <thead>
+          <tr>
+            <th scope="col">Dia</th>
+            <th scope="col">Lançamento</th>
+            <th scope="col">Tipo</th>
+            <th scope="col" class="num">Moedas</th>
+          </tr>
+        </thead>
+        <tbody id="extrato"></tbody>
+      </table>
+      <p class="vazio" id="extrato-nota" hidden></p>
+    </section>
+  </main>
+
+  <p class="dica">Setas trocam de janela quando uma janela está em foco.</p>
+</body>
+</html>

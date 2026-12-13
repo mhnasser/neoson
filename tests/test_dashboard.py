@@ -1,18 +1,25 @@
+import asyncio
 import json
 import re
 import threading
+from datetime import date, datetime, timedelta
 from http.server import ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx2
 import pytest
 
+import neoson_worker.dashboard as dashboard_module
+from neoson_core.engine.game import Item, Mission, week_start
 from neoson_core.infrastructure.config import ConfigError
+from neoson_core.memory.game import SqliteGameStore
 from neoson_worker.dashboard import (
     MAX_BODY,
     Dashboard,
     dashboard_url,
+    game_reader,
     handler_for,
     main,
     send_once,
@@ -20,6 +27,11 @@ from neoson_worker.dashboard import (
 from neoson_worker.system_stats import Stats
 
 KEY = "chave-de-teste-123456"
+ZONE = ZoneInfo("America/Sao_Paulo")
+NOW = datetime(2026, 12, 12, 18, 0, tzinfo=ZONE)
+MON = date(2026, 12, 7)
+GAME_FILES = ("/jogo", "/jogo.js", "/jogo.css", "/PressStart2P-Regular.ttf")
+OBSIDIAN = "frame-ancestors app://obsidian.md"
 
 
 def stats(**changes: object) -> Stats:
@@ -60,6 +72,9 @@ class Sampler:
     def __call__(self) -> Stats:
         self.calls += 1
         return stats()
+
+    def sample(self) -> Stats:
+        return self()
 
 
 def dashboard(clock: Clock | None = None, sampler: Sampler | None = None) -> Dashboard:
@@ -242,3 +257,206 @@ def test_http_server_round_trip() -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+@pytest.fixture
+def game_db(tmp_path: Path) -> Path:
+    """Semana fictícia: 3× Caminhar, 1× Beber água e 2× Pastel (saldo -60)."""
+    path = tmp_path / "neoson.db"
+    store = SqliteGameStore(path)
+    run = asyncio.run
+    walk = run(store.save_mission(Mission(0, "Caminhar", "main", 4, 30), NOW))
+    water = run(store.save_mission(Mission(0, "Beber água", "main", 7, 10), NOW))
+    run(store.save_mission(Mission(0, "Meditar", "side", 7, 20), NOW))
+    pastel = run(store.save_item(Item(0, "Pastel", 80), NOW))
+    for n in range(3):
+        run(store.log_mission(walk.id, MON + timedelta(n), None, None, None, NOW))
+    run(store.log_mission(water.id, MON, None, None, None, NOW))
+    run(store.consume(pastel.id, 2, MON + timedelta(2), None, None, NOW))
+    return path
+
+
+@pytest.fixture
+def game_board(game_db: Path) -> Dashboard:
+    return Dashboard(Sampler(), KEY, clock=Clock(), game=game_reader(game_db, ZONE, 10))
+
+
+def game(board: Dashboard, query: str = "") -> tuple[int, dict[str, object]]:
+    status, headers, body = board.respond("GET", f"/api/jogo{query}", {}, b"")
+    assert headers["Content-Type"].startswith("application/json")
+    assert OBSIDIAN in headers["Content-Security-Policy"]
+    assert headers["Cache-Control"] == "no-store"
+    data: dict[str, object] = json.loads(body)
+    return status, data
+
+
+def test_game_page_and_data_open_without_key(game_board: Dashboard) -> None:
+    media = ("text/html", "text/javascript", "text/css", "font/ttf")
+    for path, kind in zip(GAME_FILES, media, strict=True):
+        status, headers, body = game_board.respond("GET", path, {}, b"")
+        assert status == 200 and body and headers["Content-Type"].startswith(kind)
+        assert OBSIDIAN in headers["Content-Security-Policy"]
+        assert "default-src 'self'" in headers["Content-Security-Policy"]
+        assert headers["X-Content-Type-Options"] == "nosniff"
+        assert headers["Cache-Control"] == "no-store"
+    status, data = game(game_board, "?de=2026-12-07&ate=2026-12-13")
+    entries = data["entries"]
+    assert status == 200 and isinstance(entries, list)
+    assert data["balance"] == sum(e["amount"] for e in entries) == -60
+    assert (data["debt"], data["next_interest"]) == (60, 6)
+    assert data["history"] == [
+        {"start": "2026-12-07", "earned": 100, "spent": 160, "interest": 0, "net": -60}
+    ]
+    assert data["query"] == {
+        "start": "2026-12-07",
+        "end": "2026-12-13",
+        "mission_id": None,
+        "kind": None,
+        "group": "week",
+        "entries_limit": 200,
+    }
+    missions = data["missions"]
+    assert isinstance(missions, list)
+    assert [
+        (m["name"], m["kind"], m["weekly_target"], m["coins"], m["active"])
+        for m in missions
+    ] == [
+        ("Caminhar", "main", 4, 30, 1),
+        ("Beber água", "main", 7, 10, 1),
+        ("Meditar", "side", 7, 20, 1),
+    ]
+
+
+def test_game_defaults_to_this_week_until_today(game_board: Dashboard) -> None:
+    status, data = game(game_board)
+    today = datetime.now(ZONE).date()
+    query = data["query"]
+    assert status == 200 and isinstance(query, dict)
+    assert query["start"] == week_start(today).isoformat()
+    assert query["end"] == today.isoformat() and query["group"] == "week"
+
+
+def test_game_filters_by_mission_kind_and_group(game_board: Dashboard) -> None:
+    _, everything = game(game_board, "?de=2026-12-07&ate=2026-12-13")
+    missions = everything["missions"]
+    assert isinstance(missions, list)
+    walk = next(m["id"] for m in missions if m["name"] == "Caminhar")
+    status, data = game(game_board, f"?de=2026-12-07&ate=2026-12-13&missao={walk}")
+    entries = data["entries"]
+    assert status == 200 and isinstance(entries, list)
+    assert {e["label"] for e in entries} == {"Caminhar"} and len(entries) == 3
+    status, data = game(game_board, "?de=2026-12-07&ate=2026-12-13&tipo=consume")
+    entries = data["entries"]
+    assert status == 200 and isinstance(entries, list)
+    assert [(e["label"], e["amount"]) for e in entries] == [("2× Pastel", -160)]
+    status, data = game(game_board, "?de=2026-12-07&ate=2026-12-13&agrupar=day")
+    history = data["history"]
+    assert status == 200 and isinstance(history, list)
+    assert [b["start"] for b in history] == ["2026-12-07", "2026-12-08", "2026-12-09"]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "?agrupar=ano",
+        "?tipo=presente",
+        "?missao=0",
+        "?missao=-1",
+        "?missao=abc",
+        "?missao=%EF%BC%91",  # dígito "1" de largura total
+        "?missao=99999999999999999999999",
+        "?de=2026-13-01",
+        "?ate=ontem",
+    ],
+)
+def test_bad_parameters_are_a_400(game_board: Dashboard, query: str) -> None:
+    status, data = game(game_board, query)
+    assert status == 400 and isinstance(data["erro"], str) and data["erro"]
+
+
+def test_bad_period_is_a_400_with_the_message(game_board: Dashboard) -> None:
+    status, data = game(game_board, "?de=2026-12-13&ate=2026-12-07")
+    assert status == 400 and "Período inválido" in str(data["erro"])
+
+
+def test_game_api_is_read_only(game_board: Dashboard) -> None:
+    for method in ("POST", "PUT", "DELETE"):
+        assert game_board.respond(method, "/api/jogo", {}, b"{}")[0] == 404
+
+
+def test_game_without_database_is_a_503(tmp_path: Path) -> None:
+    empty = tmp_path / "vazio.db"
+    empty.touch()  # arquivo sem as tabelas do jogo
+    for path in (tmp_path / "nao-existe.db", empty):
+        board = Dashboard(Sampler(), KEY, game=game_reader(path, ZONE, 10))
+        assert game(board) == (503, {"erro": "Jogo indisponível."})
+    assert not (tmp_path / "nao-existe.db").exists()  # só leitura: nada é criado
+
+
+def test_system_page_still_refuses_frames(game_board: Dashboard) -> None:
+    for path in ("/", "/api/estado"):
+        csp = game_board.respond("GET", path, {}, b"")[1]["Content-Security-Policy"]
+        assert "frame-ancestors 'none'" in csp
+
+
+def test_without_game_the_routes_do_not_exist() -> None:
+    for path in (*GAME_FILES, "/api/jogo"):
+        assert dashboard().respond("GET", path, {}, b"")[0] == 404
+
+
+def test_every_page_has_the_menu() -> None:
+    for name in ("index.html", "jogo.html"):
+        html = (files("neoson_worker") / "dashboard" / name).read_text(encoding="utf-8")
+        assert 'href="/"' in html and 'href="/jogo"' in html
+        assert 'href="http://127.0.0.1:8000/painel"' in html
+        assert "só no notebook, com o túnel" in html
+
+
+def test_game_page_has_no_inline_or_remote_code() -> None:
+    folder = files("neoson_worker") / "dashboard"
+    page = (folder / "jogo.html").read_text(encoding="utf-8")
+    script = (folder / "jogo.js").read_text(encoding="utf-8")
+    style = (folder / "jogo.css").read_text(encoding="utf-8")
+    assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", page)
+    assert "style=" not in page and "onclick" not in page
+    assert page.replace('href="http://127.0.0.1:8000/painel"', "").count("http") == 0
+    assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|eval\(", script)
+    assert "style:" not in script and ".style" not in script
+    assert "http" not in script and "http" not in style and "@import" not in style
+
+
+def test_font_ships_as_truetype_with_its_license() -> None:
+    folder = files("neoson_worker") / "dashboard"
+    font = (folder / "PressStart2P-Regular.ttf").read_bytes()
+    assert font[:4] == b"\x00\x01\x00\x00" and len(font) > 10_000
+    license_text = (folder / "OFL.txt").read_text(encoding="utf-8")
+    assert "SIL OPEN FONT LICENSE" in license_text.upper()
+
+
+def test_main_serve_reads_the_game_from_the_configured_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[object, ...]] = []
+
+    class Server:
+        def __init__(self, *args: object) -> None:
+            pass
+
+        def serve_forever(self) -> None:
+            raise KeyboardInterrupt
+
+    def reader(*args: object) -> object:
+        seen.append(args)
+        return lambda params: (200, {})
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NEOSON_DASHBOARD_KEY", KEY)
+    monkeypatch.setenv("NEOSON_DB_PATH", str(tmp_path / "jogo.db"))
+    monkeypatch.setenv("NEOSON_TIMEZONE", "America/Sao_Paulo")
+    monkeypatch.setenv("NEOSON_GAME_INTEREST_PCT", "10")
+    monkeypatch.setattr(dashboard_module, "ThreadingHTTPServer", Server)
+    monkeypatch.setattr(dashboard_module, "game_reader", reader)
+    monkeypatch.setattr(dashboard_module, "configure_logging", lambda *a, **k: None)
+    monkeypatch.setattr(dashboard_module, "StatsReader", lambda: Sampler())
+    assert main(["serve", "--port", "0"]) == 0
+    assert seen == [(tmp_path / "jogo.db", ZONE, 10)]

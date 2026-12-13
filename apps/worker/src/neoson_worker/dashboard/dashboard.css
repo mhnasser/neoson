@@ -28,6 +28,27 @@ body {
 
 .defs { position: absolute; width: 0; height: 0; }
 
+.menu ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 1.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+  border-bottom: 1px solid var(--borda);
+}
+.menu a {
+  display: inline-block;
+  padding: 0.55rem 0;
+  color: var(--texto-2);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+.menu a:hover { color: var(--texto); }
+.menu a[aria-current="page"] { color: var(--texto); border-bottom-color: var(--agua); }
+.menu a:focus-visible { outline: 2px solid var(--agua); outline-offset: 2px; }
+.menu small { font-size: 0.8rem; }
+
 .topo {
   display: flex;
   align-items: center;
@@ -60,6 +81,7 @@ body {
 @media (max-width: 480px) {
   #maquinas { padding: 0.75rem; gap: 1rem; }
   .topo { padding: 0.75rem; }
+  .menu ul { padding: 0 0.75rem; gap: 0 1rem; }
   .topo h1 { font-size: 1.05rem; }
   .centro strong { font-size: 1.1rem; }
 }
