@@ -58,15 +58,14 @@ from neoson_core.engine.skill_context import (
 from neoson_core.engine.skills import SkillIntegrityError, SkillRef, SkillRegistry
 from neoson_core.engine.tools import (
     END_CONVERSATION,
-    NO_VOICE_TOOLS,
     SCREEN_VIEW,
-    VOICE_ONLY_TOOLS,
     PolicyEngine,
     RiskLevel,
     ToolCatalog,
     ToolContext,
     ToolRejected,
     Verdict,
+    offered,
 )
 
 logger = logging.getLogger(__name__)
@@ -397,14 +396,7 @@ class AgentLoop:
                         tuple(
                             spec
                             for spec in (self._tools.specs() if self._tools else ())
-                            if (
-                                spec.name not in VOICE_ONLY_TOOLS
-                                or run.channel == "voice"
-                            )
-                            and (
-                                spec.name not in NO_VOICE_TOOLS
-                                or run.channel != "voice"
-                            )
+                            if offered(spec.name, run.channel)
                         )
                         + ((DELEGATE_SPEC,) if run.delegation is not None else ())
                     ),
@@ -501,9 +493,7 @@ class AgentLoop:
         """Valida e consulta a política de todos os pedidos antes de executar algum."""
         decisions: list[tuple[ToolCall, Verdict | None, str | None]] = []
         for call in calls:
-            if (call.name in VOICE_ONLY_TOOLS and run.channel != "voice") or (
-                call.name in NO_VOICE_TOOLS and run.channel == "voice"
-            ):
+            if not offered(call.name, run.channel):
                 decisions.append((call, None, TOOL_UNAVAILABLE))
                 continue
             if call.name in INTERNAL_WRITE_TOOLS and run.external_seen:

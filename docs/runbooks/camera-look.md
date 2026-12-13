@@ -14,6 +14,10 @@ Com a câmera ligada, o gateway também oferece ao modelo a ferramenta `screen_v
 
 A câmera atende um programa por vez. Com a prévia aberta, o robô a fecha quando começa a pensar, para o gateway poder tirar a foto, e a reabre depois da resposta, a menos que ela peça o rosto. Por isso a imagem some por alguns segundos a cada pergunta. Com o painel de aprovação na tela, a prévia não abre. Reinicie também o serviço de voz do robô ao atualizar.
 
+## Mandar foto pelo WhatsApp
+
+Com a câmera e a mídia ligadas (`NEOSON_CAMERA_LOOK_ENABLED=true` e `NEOSON_MEDIA_ENABLED=true`, ver [media-stickers.md](media-stickers.md)), o gateway oferece a ferramenta `camera_photo` só nas conversas do WhatsApp: um pedido como “me manda uma foto” tira uma foto atual e a resposta chega com a imagem. Ao contrário da `camera_look`, essa foto não vai à OpenAI, mas fica guardada em `NEOSON_MEDIA_PATH`, sem limpeza automática, para a ponte poder enviá-la. Pela voz e nas tarefas agendadas a ferramenta não aparece, porque esses canais ainda não entregam imagens. A foto sai em 640×480, a mesma resolução da `camera_look`.
+
 O recurso vem desligado. Como o reconhecimento seguro do dono pela voz ainda está em desenvolvimento, ative somente quando o acesso físico ao microfone e os canais autenticados estiverem sob controle. Para desligar, defina `NEOSON_CAMERA_LOOK_ENABLED=false` e reinicie o gateway.
 
 Cada captura tem prazo de 8 segundos e limite de 1 MB. Erro de captura ou análise gera resposta de indisponibilidade; o NeoSon não deve afirmar que viu a cena nesse caso. As chamadas de visão têm custo de tokens separado das estimativas atuais do Agent Loop; consulte o uso do provedor.

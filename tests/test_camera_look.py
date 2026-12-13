@@ -5,13 +5,82 @@ from uuid import uuid4
 
 import pytest
 
-from neoson_core.engine import ToolCall, ToolResultStatus
+from neoson_core.engine import (
+    AgentLoop,
+    Budget,
+    ToolCall,
+    ToolResultStatus,
+    UserMessage,
+)
 from neoson_core.engine.tools import ToolContext
 from neoson_core.infrastructure.config import load_settings
+from neoson_core.media.assets import MediaAssetStore
 from neoson_core.memory.curated import SqliteCuratedMemory
+from neoson_core.providers.fake import ScriptedProvider, call_tool, reply
+from neoson_core.routing.rules import RulesRouter
 from neoson_core.tools.registry import ToolRegistry
-from neoson_gateway.camera import MAX_JPEG_BYTES, CameraLook, capture_photo
+from neoson_gateway.camera import (
+    MAX_JPEG_BYTES,
+    CameraLook,
+    CameraPhoto,
+    capture_photo,
+)
 from neoson_gateway.composition import build_tools
+
+PHOTO = b"\xff\xd8photo\xff\xd9"
+
+
+async def capture() -> bytes:
+    return PHOTO
+
+
+def test_camera_photo_saves_one_image_for_the_run(tmp_path: Path) -> None:
+    store = MediaAssetStore(tmp_path / "db.sqlite", tmp_path / "media")
+    call = ToolCall("c1", "camera_photo", {})
+    context = ToolContext(uuid4(), uuid4())
+    result = asyncio.run(
+        ToolRegistry([CameraPhoto(store, capture)]).execute(call, context)
+    )
+    assert result.status is ToolResultStatus.OK
+    [asset] = store.outputs_for_run(str(context.run_id))
+    assert (asset.kind, asset.mime_type, asset.source) == (
+        "image",
+        "image/jpeg",
+        "camera",
+    )
+    assert store.read(asset.id) == PHOTO
+
+    async def failed() -> bytes:
+        raise OSError("private camera path")
+
+    other = ToolContext(uuid4(), uuid4())
+    result = asyncio.run(
+        ToolRegistry([CameraPhoto(store, failed)]).execute(call, other)
+    )
+    assert "Não consegui" in result.summary
+    assert "private" not in result.summary
+    assert store.outputs_for_run(str(other.run_id)) == []
+
+
+@pytest.mark.parametrize(
+    ("channel", "offered"),
+    [("whatsapp", True), ("voice", False), ("task", False), ("http", False)],
+)
+def test_camera_photo_is_offered_only_in_whatsapp(
+    tmp_path: Path, channel: str, offered: bool
+) -> None:
+    # Só a ponte do WhatsApp envia o anexo; nos outros canais a foto ficaria guardada.
+    store = MediaAssetStore(tmp_path / "db.sqlite", tmp_path / "media")
+    provider = ScriptedProvider([call_tool("camera_photo", {}), reply("Ok.")])
+    loop = AgentLoop(
+        provider,
+        RulesRouter("balanced"),
+        Budget(3, 5),
+        tools=ToolRegistry([CameraPhoto(store, capture)]),
+    )
+    result = asyncio.run(loop.run(UserMessage("Me manda uma foto", channel=channel)))
+    assert ("camera_photo" in {s.name for s in provider.requests[0].tools}) is offered
+    assert bool(store.outputs_for_run(str(result.run_id))) is offered
 
 
 def test_camera_look_describes_one_photo_and_handles_failures() -> None:
@@ -127,7 +196,12 @@ def test_camera_tool_is_opt_in(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
         return {spec.name for spec in tools.specs()}
 
     # A tela da câmera vem junto: sem câmera ligada, nenhuma das duas.
-    assert {"camera_look", "screen_view"}.isdisjoint(names())
+    assert {"camera_look", "screen_view", "camera_photo"}.isdisjoint(names())
     monkeypatch.setenv("OPENAI_API_KEY", "fake")
     monkeypatch.setenv("NEOSON_CAMERA_LOOK_ENABLED", "true")
     assert {"camera_look", "screen_view"} <= names()
+    # Sem mídia ligada não há como enviar a foto.
+    assert "camera_photo" not in names()
+    monkeypatch.setenv("NEOSON_MEDIA_ENABLED", "true")
+    monkeypatch.setenv("NEOSON_MEDIA_PATH", str(tmp_path / "media"))
+    assert "camera_photo" in names()

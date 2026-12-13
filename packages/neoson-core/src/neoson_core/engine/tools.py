@@ -21,6 +21,19 @@ GAME_TOOLS = frozenset(
 # shortcut: sem reconhecer o dono pela voz, o jogo fica fora dela; liberar quando
 # houver reconhecimento.
 NO_VOICE_TOOLS = GAME_TOOLS
+CAMERA_PHOTO = "camera_photo"
+# A foto volta como anexo da resposta, e só a ponte do WhatsApp envia anexos.
+# shortcut: voz e tarefas não pedem foto; liberar quando a notificação levar mídia.
+WHATSAPP_ONLY_TOOLS = frozenset({CAMERA_PHOTO})
+
+
+def offered(name: str, channel: str) -> bool:
+    """A ferramenta é oferecida (e aceita) neste canal."""
+    if name in VOICE_ONLY_TOOLS:
+        return channel == "voice"
+    if name in WHATSAPP_ONLY_TOOLS:
+        return channel == "whatsapp"
+    return name not in NO_VOICE_TOOLS or channel != "voice"
 
 
 class RiskLevel(StrEnum):

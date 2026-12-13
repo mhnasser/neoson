@@ -100,7 +100,7 @@ from neoson_core.tools.weather import WeatherForecast
 if TYPE_CHECKING:
     from neoson_core.tools.outlook_mcp import OutlookMCP
 from neoson_core.tools.web_fetch import WebFetch, WebFetcher
-from neoson_gateway.camera import CameraLook
+from neoson_gateway.camera import CameraLook, CameraPhoto
 from neoson_gateway.persona import system_prompt
 from neoson_gateway.queries import QueryConfig
 from neoson_gateway.routing_runtime import (
@@ -140,6 +140,7 @@ OPTIONAL_TOOL_NAMES = (
     WebFetch.name,
     WeatherForecast.name,
     CameraLook.name,
+    CameraPhoto.name,
     ScreenView.name,
     StickerCreate.name,
     StickerBatch.name,
@@ -583,6 +584,8 @@ def build_tools(
             )
         )
         tools.append(ScreenView())
+        if media is not None:
+            tools.append(CameraPhoto(media))
     if media is not None:
         tools.extend(
             [StickerCreate(media, image_provider), StickerBatch(media, image_provider)]

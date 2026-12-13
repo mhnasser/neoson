@@ -111,7 +111,7 @@ def runtime_parts(settings: ServerSettings) -> dict[str, object]:
         **(
             {
                 "camera_look": {
-                    "version": "camera-look-v2",  # v2: screen_view e descrição ampla
+                    "version": "camera-look-v3",  # v3: camera_photo no WhatsApp
                     "model": settings.camera_look_model or settings.llm_model,
                 }
             }

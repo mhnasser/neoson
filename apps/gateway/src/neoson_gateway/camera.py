@@ -6,7 +6,8 @@ from collections.abc import Awaitable, Callable
 
 from pydantic import BaseModel, ConfigDict
 
-from neoson_core.engine.tools import RiskLevel, ToolContext
+from neoson_core.engine.tools import CAMERA_PHOTO, RiskLevel, ToolContext
+from neoson_core.media.assets import MediaAssetStore
 from neoson_core.providers.openai_provider import fresh_client
 from neoson_core.tools.registry import Tool, ToolOutput
 
@@ -124,3 +125,39 @@ class CameraLook(Tool[CameraArguments]):
             ],
         )
         return response.output_text
+
+
+class CameraPhoto(Tool[CameraArguments]):
+    name = CAMERA_PHOTO
+    description = (
+        "Tira uma foto agora com a câmera do robô e a envia ao dono nesta conversa "
+        "do WhatsApp. Use quando ele pedir uma foto ou para mandar o que a câmera "
+        "vê. Para saber o que aparece na foto, use camera_look. Uma foto por "
+        "pedido; nunca vigie continuamente."
+    )
+    risk = RiskLevel.READ
+    arguments = CameraArguments
+
+    def __init__(
+        self,
+        store: MediaAssetStore,
+        capture: Callable[[], Awaitable[bytes]] = capture_photo,
+    ) -> None:
+        self.store = store
+        self.capture = capture
+
+    async def run(self, arguments: CameraArguments, context: ToolContext) -> ToolOutput:
+        try:
+            self.store.save(
+                await self.capture(),
+                mime_type="image/jpeg",
+                file_name="foto.jpg",
+                kind="image",
+                source="camera",
+                run_id=str(context.run_id),
+            )
+        except (OSError, TimeoutError, ValueError):
+            return ToolOutput(
+                "Não consegui tirar a foto agora. Nenhuma foto foi enviada."
+            )
+        return ToolOutput("Foto tirada; ela vai junto com a sua resposta.")
