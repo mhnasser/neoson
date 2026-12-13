@@ -1,5 +1,5 @@
 id: figurinhas_whatsapp
-version: 1.0.0
+version: 1.1.0
 description: Cria figurinhas do WhatsApp com composição adaptativa e texto legível.
 triggers:
   - criar figurinha

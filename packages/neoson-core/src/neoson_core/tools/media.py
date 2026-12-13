@@ -20,6 +20,27 @@ class StickerCreateArguments(BaseModel):
     caption: str | None = Field(default=None, max_length=200)
     animated: bool = False
     remove_background: bool = False
+    text_blocks: list["StickerTextBlock"] = Field(default_factory=list, max_length=3)
+    overlays: list["StickerOverlay"] = Field(default_factory=list, max_length=3)
+    edit_prompt: str | None = Field(default=None, max_length=500)
+    preview_only: bool = False
+
+
+class StickerTextBlock(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=80)
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+
+
+class StickerOverlay(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    asset_id: str = Field(min_length=32, max_length=64, pattern=r"^[a-f0-9]+$")
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    size: float = Field(default=0.3, ge=0.05, le=0.8)
 
 
 class StickerBatchArguments(BaseModel):
@@ -39,7 +60,9 @@ class StickerCreate(Tool[StickerCreateArguments]):
         "Transforma uma imagem ou GIF recebido em figurinha do WhatsApp. Use o "
         "asset_id indicado no anexo; caption adiciona texto curto; animated deve "
         "ser true para GIF/vídeo. A remoção de fundo usa o provedor de imagens "
-        "configurado e pode falhar sem ele."
+        "configurado e pode falhar sem ele. text_blocks cria até três balões "
+        "com texto e posição normalizada (x,y); overlays compõe até três fotos "
+        "adicionais; edit_prompt pede uma alteração visual ao provedor."
     )
     risk = RiskLevel.READ
     arguments = StickerCreateArguments
@@ -68,6 +91,10 @@ class StickerCreate(Tool[StickerCreateArguments]):
                     "Remova o fundo, preserve o sujeito principal e devolva PNG "
                     "com transparência.",
                 )
+            if arguments.edit_prompt:
+                if self._provider is None:
+                    return ToolOutput(summary="A edição de imagens está desativada.")
+                source = await self._provider.edit(source, arguments.edit_prompt)
             if arguments.animated:
                 result = render_animated_sticker(
                     source,
@@ -77,9 +104,35 @@ class StickerCreate(Tool[StickerCreateArguments]):
                 kind = "animated_sticker"
                 name = "sticker-animada.webp"
             else:
-                result = render_sticker(source, caption=arguments.caption)
+                overlay_layers = []
+                for overlay in arguments.overlays:
+                    if self._store.get(overlay.asset_id) is None:
+                        return ToolOutput(summary="Não encontrei uma foto adicional.")
+                    overlay_layers.append(
+                        (
+                            self._store.read(overlay.asset_id),
+                            overlay.x,
+                            overlay.y,
+                            overlay.size,
+                        )
+                    )
+                blocks = [
+                    (block.text, block.x, block.y) for block in arguments.text_blocks
+                ]
+                if arguments.caption and blocks:
+                    return ToolOutput(
+                        summary="Use caption ou text_blocks, não os dois."
+                    )
+                if arguments.caption and overlay_layers:
+                    blocks.append((arguments.caption, 0.5, 0.88))
+                result = render_sticker(
+                    source,
+                    caption=arguments.caption,
+                    text_blocks=blocks,
+                    overlays=overlay_layers,
+                )
                 mime = "image/webp"
-                kind = "sticker"
+                kind = "draft" if arguments.preview_only else "sticker"
                 name = "sticker.webp"
             output = self._store.save(
                 result,
@@ -88,12 +141,16 @@ class StickerCreate(Tool[StickerCreateArguments]):
                 kind=kind,
                 source="edited",
                 parent_id=asset.id,
-                run_id=str(context.run_id),
+                run_id=None if arguments.preview_only else str(context.run_id),
             )
         except (MediaRejected, StickerError, ImageProviderError) as error:
             return ToolOutput(summary=str(error))
         return ToolOutput(
-            summary="Figurinha criada e pronta para envio pelo WhatsApp.",
+            summary=(
+                "Prévia criada para revisão; ainda não enviada."
+                if arguments.preview_only
+                else "Figurinha criada e pronta para envio pelo WhatsApp."
+            ),
             data={"asset_id": output.id, "kind": output.kind},
         )
 

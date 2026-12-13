@@ -15,6 +15,8 @@ from neoson_core.tools.media import (
     StickerBatchArguments,
     StickerCreate,
     StickerCreateArguments,
+    StickerOverlay,
+    StickerTextBlock,
 )
 from neoson_gateway.app import create_app
 
@@ -102,6 +104,65 @@ def test_sticker_tools_persist_outputs_for_the_run(tmp_path: Path) -> None:
     )
 
     assert result.data["kind"] == "sticker"
+    assert len(store.outputs_for_run(str(context.run_id))) == 1
+
+
+def test_sticker_layers_combine_photos_and_two_text_blocks(tmp_path: Path) -> None:
+    image_type = pytest.importorskip("PIL.Image")
+    store = MediaAssetStore(tmp_path / "db.sqlite", tmp_path / "media")
+    base = image_type.new("RGBA", (512, 512), "blue")
+    overlay = image_type.new("RGBA", (100, 100), "red")
+    primary = store.save(_png(base), mime_type="image/png", file_name="base.png")
+    extra = store.save(_png(overlay), mime_type="image/png", file_name="extra.png")
+    context = ToolContext(uuid4(), uuid4())
+    result = asyncio.run(
+        StickerCreate(store).run(
+            StickerCreateArguments(
+                asset_id=primary.id,
+                overlays=[StickerOverlay(asset_id=extra.id, x=0.25, y=0.25)],
+                text_blocks=[
+                    StickerTextBlock(text="FOI MAL", x=0.75, y=0.4),
+                    StickerTextBlock(text="TDAH BATEU", x=0.75, y=0.65),
+                ],
+            ),
+            context,
+        )
+    )
+
+    assert result.data["kind"] == "sticker"
+    output = image_type.open(io.BytesIO(store.read(cast(str, result.data["asset_id"]))))
+    assert output.size == (512, 512)
+    assert output.getpixel((128, 128))[0] > output.getpixel((128, 128))[2]
+    assert len(store.outputs_for_run(str(context.run_id))) == 1
+
+
+def test_sticker_preview_is_not_delivered_with_final_output(tmp_path: Path) -> None:
+    store = MediaAssetStore(tmp_path / "db.sqlite", tmp_path / "media")
+    primary = store.save(png_bytes(), mime_type="image/png", file_name="base.png")
+    context = ToolContext(uuid4(), uuid4())
+    tool = StickerCreate(store)
+    preview = asyncio.run(
+        tool.run(
+            StickerCreateArguments(
+                asset_id=primary.id,
+                preview_only=True,
+                text_blocks=[StickerTextBlock(text="Oi!", x=0.5, y=0.8)],
+            ),
+            context,
+        )
+    )
+    assert preview.data["kind"] == "draft"
+    assert store.outputs_for_run(str(context.run_id)) == []
+
+    final = asyncio.run(
+        tool.run(
+            StickerCreateArguments(
+                asset_id=cast(str, preview.data["asset_id"]),
+            ),
+            context,
+        )
+    )
+    assert final.data["kind"] == "sticker"
     assert len(store.outputs_for_run(str(context.run_id))) == 1
 
 
