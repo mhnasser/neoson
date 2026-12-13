@@ -17,6 +17,12 @@ class OpenAIStickerVision:
         self._client = client
         self._model = model
 
+    @classmethod
+    def from_api_key(
+        cls, api_key: str, model: str, timeout_seconds: float
+    ) -> "OpenAIStickerVision":
+        return cls(AsyncOpenAI(api_key=api_key, timeout=timeout_seconds), model)
+
     async def place(self, source: bytes, caption: str) -> tuple[float, float]:
         data = await self._ask(
             source,
