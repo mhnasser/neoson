@@ -350,6 +350,24 @@ test('receives an image, uploads it and sends the generated sticker output', asy
   assert.equal(uploads.length, 1);
   assert.equal(sent[0][1].text, 'Pronto!');
   assert.deepEqual(sent[1][1], { sticker: Buffer.from('webp'), mimetype: 'image/webp', isAnimated: false });
+
+  await bridge.accept({ type: 'notify', messages: [message('IMG2', 'Me mande')] });
+  assert.equal(uploads.length, 1);
+  assert.equal(sent.length, 4);
+  assert.equal(sent[2][1].text, 'Aqui está a figurinha.');
+  assert.deepEqual(sent[3][1], { sticker: Buffer.from('webp'), mimetype: 'image/webp', isAnimated: false });
+});
+
+test('the last media output survives a bridge restart', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'neoson-whatsapp-media-'));
+  let store = new Store(directory);
+  const outputs = [{ id: 'c'.repeat(32), kind: 'sticker' }];
+  store.saveMedia(owner, phone, outputs);
+  store.close();
+  store = new Store(directory);
+  t.after(() => { store.close(); rmSync(directory, { recursive: true }); });
+
+  assert.deepEqual(store.lastMedia(owner), { chat: phone, outputs });
 });
 
 test('a voice note is answered with a voice note', async t => {
