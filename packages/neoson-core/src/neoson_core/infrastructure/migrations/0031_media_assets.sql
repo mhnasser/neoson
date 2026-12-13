@@ -13,4 +13,3 @@ CREATE TABLE media_assets (
 );
 CREATE INDEX media_assets_run ON media_assets (run_id, created_at);
 CREATE INDEX media_assets_parent ON media_assets (parent_id, created_at);
-
