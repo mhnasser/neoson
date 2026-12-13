@@ -40,6 +40,8 @@ uma entrega incerta, preservando a mesma regra das mensagens de texto e áudio.
 
 - O upload é autenticado pelo token do gateway e limitado por
   `NEOSON_MEDIA_MAX_BYTES`.
+- Figurinhas estáticas são comprimidas para respeitar o limite de 100 KB do
+  WhatsApp; figurinhas animadas usam o limite de 500 KB.
 - O ativo original e os derivados recebem hash, nome sanitizado e registro de
   origem; logs não registram bytes nem prompts completos.
 - A geração/edição por `openai` envia a mídia ao fornecedor configurado. Uma

@@ -46,6 +46,18 @@ def test_sticker_renderer_outputs_transparent_512_webp() -> None:
     assert image.format == "WEBP"
     assert image.size == (512, 512)
     assert image.mode == "RGBA"
+    assert len(data) <= 100 * 1024
+
+
+def test_sticker_renderer_compresses_complex_images_under_whatsapp_limit() -> None:
+    image_type = pytest.importorskip("PIL.Image")
+    image = image_type.effect_noise((512, 512), 100).convert("RGBA")
+    source = io.BytesIO()
+    image.save(source, format="PNG")
+
+    data = render_sticker(source.getvalue())
+
+    assert len(data) <= 100 * 1024
 
 
 def test_sticker_tools_persist_outputs_for_the_run(tmp_path: Path) -> None:
