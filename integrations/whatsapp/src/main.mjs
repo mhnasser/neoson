@@ -51,6 +51,7 @@ async function main() {
     owner: settings.owner, store, gateway: new Gateway(settings), notify: log,
     debug: detail => log({ event: 'request_failed', ...detail }),
     send: (chat, content, messageId) => socket.sendMessage(chat, content, { messageId }),
+    presence: (chat, state) => socket.sendPresenceUpdate(state, chat),
     media: {
       download: message => downloadMediaMessage(message, 'buffer', { options: { signal: AbortSignal.timeout(60_000) } }, { logger, reuploadRequest: socket.updateMediaMessage }),
       save: async (data, metadata) => {

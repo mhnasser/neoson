@@ -29,6 +29,12 @@ novo pareamento ou restringir a conta. Use uma conta dedicada.
 Anexos futuros devem reutilizar o [ADR-021](../decisions/ADR-021-Multimodal-Ingestion.md),
 com confirmação, limites e sanitização. A voz do Robot independe deste canal.
 
+Enquanto uma mensagem estÃ¡ sendo processada, a ponte mostra `digitando...`
+(`composing`) para texto ou `gravando Ã¡udio...` (`recording`) para Ã¡udio depois
+de 750 ms. Respostas mais rÃ¡pidas nÃ£o mostram a indicaÃ§Ã£o. Antes de enviar a
+resposta, ou em falha/desconexÃ£o, a ponte envia `paused`; a presenÃ§a Ã© apenas
+best-effort e nÃ£o entra no histÃ³rico.
+
 ## Mensagens proativas
 
 O NeoSon também pode começar a conversa. A cada 30 s a ponte busca no gateway as

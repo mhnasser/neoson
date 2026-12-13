@@ -17,6 +17,7 @@ const plain = text => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036
 const HEARD_NOT = 'Não consegui ouvir esse áudio. Pode mandar de novo?';
 const HEARING = new Set(['invalid_transcription', 'transcription_timeout', 'speech_unavailable',
   'voice_upload_timeout', 'voice_busy']);
+const PRESENCE_DELAY_MS = 750;
 const hour = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const day = iso => new Date(iso).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' });
 // Single-line fields must not forge extra preview lines.
@@ -158,8 +159,9 @@ export class Gateway {
 }
 
 export class Bridge {
-  constructor({ owner, store, gateway, send, media, notify = () => {}, debug = () => {} }) {
-    Object.assign(this, { owner, store, gateway, send, media, notify, debug });
+  constructor({ owner, store, gateway, send, media, presence = async () => {},
+    notify = () => {}, debug = () => {} }) {
+    Object.assign(this, { owner, store, gateway, send, media, presence, notify, debug });
     // Audio lives in memory only, keyed by message id, and is dropped once used.
     this.pending = new Map();
     this.voice = new Map();
@@ -224,10 +226,15 @@ export class Bridge {
     let item;
     while (this.online && (item = this.store.next(this.owner))) {
       let stage = 'processing';
+      let stopPresence = async () => {};
       try {
         let outputs = [];
         if (item.state === 'queued') {
           this.store.mark(this.owner, item.id, 'working');
+          stopPresence = this.schedulePresence(
+            item.chat,
+            item.text === '' && !item.media ? 'recording' : 'composing',
+          );
           if (item.media) {
             stage = 'upload_input';
             const uploaded = await this.gateway.upload(
@@ -243,6 +250,7 @@ export class Bridge {
           this.store.ready(this.owner, item.id, reply, '3EB0' + randomBytes(16).toString('hex').toUpperCase());
           item = this.store.next(this.owner);
         }
+        await stopPresence();
         if (!this.online) return;
         // Once sending starts, delivery may be uncertain; never send again automatically.
         this.store.mark(this.owner, item.id, 'working');
@@ -270,6 +278,7 @@ export class Bridge {
         }
         this.store.mark(this.owner, item.id, 'sent');
       } catch (error) {
+        await stopPresence();
         this.pending.delete(item.id); this.voice.delete(item.id);
         this.store.mark(this.owner, item.id, 'uncertain');
         this.debug({
@@ -279,6 +288,31 @@ export class Bridge {
         this.notify('request_uncertain');
       }
     }
+  }
+
+  schedulePresence(chat, state) {
+    let active = true;
+    let sent = false;
+    let inFlight = Promise.resolve();
+    const update = next => {
+      inFlight = Promise.resolve().then(() => this.presence(chat, next)).catch(() => {});
+      return inFlight;
+    };
+    const timer = setTimeout(() => {
+      if (active) {
+        sent = true;
+        void update(state);
+      }
+    }, PRESENCE_DELAY_MS);
+    return async () => {
+      if (!active) return;
+      active = false;
+      clearTimeout(timer);
+      if (sent) {
+        await inFlight;
+        await update('paused');
+      }
+    };
   }
 
   async answer(text, media = []) {

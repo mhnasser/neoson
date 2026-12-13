@@ -26,12 +26,13 @@ const response = { session_id: session, run_id: run, text: 'Olá!', status: 'com
 function fixture(t, gateway = { request: async () => response }) {
   const directory = mkdtempSync(join(tmpdir(), 'neoson-whatsapp-'));
   const store = new Store(directory);
-  const sent = [], logs = [];
+  const sent = [], presence = [], logs = [];
   const bridge = new Bridge({ owner, store, gateway,
-    send: async (...args) => { sent.push(args); }, notify: event => logs.push(event) });
+    send: async (...args) => { sent.push(args); },
+    presence: async (...args) => { presence.push(args); }, notify: event => logs.push(event) });
   bridge.online = true;
   t.after(() => { store.close(); rmSync(directory, { recursive: true }); });
-  return { directory, store, bridge, sent, logs };
+  return { directory, store, bridge, sent, presence, logs };
 }
 
 test('only the configured private owner can submit text, including authenticated LID mapping', async () => {
@@ -80,6 +81,32 @@ test('concurrent events keep one consumer and one request per message', async t 
   const next = f.bridge.accept({ type: 'notify', messages: [message(), message('M2')] });
   release(); await Promise.all([first, next]);
   assert.equal(calls, 2); assert.equal(f.sent.length, 2);
+});
+
+test('a quick text reply does not show a transient presence', async t => {
+  const f = fixture(t);
+  await f.bridge.accept({ type: 'notify', messages: [message()] });
+  assert.deepEqual(f.presence, []);
+});
+
+test('a slow text reply shows composing and then pauses', async t => {
+  const f = fixture(t, { request: async () => {
+    await new Promise(resolve => setTimeout(resolve, 800));
+    return response;
+  } });
+  await f.bridge.accept({ type: 'notify', messages: [message()] });
+  assert.deepEqual(f.presence, [[phone, 'composing'], [phone, 'paused']]);
+});
+
+test('a presence failure does not prevent the text reply', async t => {
+  const f = fixture(t, { request: async () => {
+    await new Promise(resolve => setTimeout(resolve, 800));
+    return response;
+  } });
+  f.bridge.presence = async () => { throw new Error('presence_unavailable'); };
+  await f.bridge.accept({ type: 'notify', messages: [message()] });
+  assert.equal(f.sent.length, 1);
+  assert.equal(f.store.next(owner), undefined);
 });
 
 test('crash, processing failures and uncertain delivery never repeat a side effect', async t => {
@@ -305,6 +332,16 @@ function voiceFixture(t, handler, overrides = {}) {
   f.bridge.media = { ...media, ...overrides };
   return { ...f, calls };
 }
+
+test('a slow voice reply shows recording and then pauses', async t => {
+  const f = voiceFixture(t, async path => {
+    await new Promise(resolve => setTimeout(resolve, 800));
+    return path === '/voice/notes' ? spoken : response;
+  });
+  await f.bridge.accept({ type: 'notify', messages: [voiceMessage()] });
+  assert.deepEqual(f.presence, [[phone, 'recording'], [phone, 'paused']]);
+});
+
 const preview = async path => {
   if (path === '/messages') return { ...response, status: 'needs_approval' };
   if (path.endsWith('/actions')) return [action()];
