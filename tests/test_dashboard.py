@@ -102,7 +102,7 @@ def test_page_and_assets_have_security_headers() -> None:
         status, headers, body = board.respond("GET", path, {}, b"")
         assert status == 200 and body
         assert "default-src 'self'" in headers["Content-Security-Policy"]
-        assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+        assert OBSIDIAN in headers["Content-Security-Policy"]
         assert headers["X-Content-Type-Options"] == "nosniff"
         assert headers["Cache-Control"] == "no-store"
     for path in ("/../dashboard.py", "/segredo.txt", "/dashboard"):
@@ -210,7 +210,9 @@ def test_dashboard_url_rejects_credentials_and_bad_scheme() -> None:
     assert (
         dashboard_url("http://neoson-pi.local:8090/") == "http://neoson-pi.local:8090"
     )
-    for bad in (None, "", "ftp://x", "http://u:p@x", "http://x/?q=1", "http://x/#a"):
+    assert dashboard_url("http://x:8090") == "http://x:8090"
+    bad_urls = (None, "", "ftp://x", "http://u:p@x", "http://x/?q=1", "http://x/#a")
+    for bad in (*bad_urls, "http://x:8090/painel"):
         with pytest.raises(ConfigError):
             dashboard_url(bad)
 
@@ -316,6 +318,16 @@ def test_game_page_and_data_open_without_key(game_board: Dashboard) -> None:
         "group": "week",
         "entries_limit": 200,
     }
+    for name, keys in {
+        "week": ("mission", "kind", "done", "target", "earned"),
+        "growth": ("week", "mission", "done", "target"),
+        "entries": ("id", "day", "kind", "label", "quantity", "amount", "reversed"),
+        "history": ("start", "earned", "spent", "interest", "net"),
+        "missions": ("id", "name", "kind"),
+    }.items():
+        rows = data[name]
+        assert isinstance(rows, list) and rows, name
+        assert set(keys) <= set(rows[0]), name
     missions = data["missions"]
     assert isinstance(missions, list)
     assert [
@@ -394,10 +406,15 @@ def test_game_without_database_is_a_503(tmp_path: Path) -> None:
     assert not (tmp_path / "nao-existe.db").exists()  # só leitura: nada é criado
 
 
-def test_system_page_still_refuses_frames(game_board: Dashboard) -> None:
-    for path in ("/", "/api/estado"):
-        csp = game_board.respond("GET", path, {}, b"")[1]["Content-Security-Policy"]
-        assert "frame-ancestors 'none'" in csp
+def test_system_page_opens_in_obsidian_but_its_data_refuses_frames(
+    game_board: Dashboard,
+) -> None:
+    csp = game_board.respond("GET", "/", {}, b"")[1]["Content-Security-Policy"]
+    assert OBSIDIAN in csp
+    csp = game_board.respond("GET", "/api/estado", {}, b"")[1][
+        "Content-Security-Policy"
+    ]
+    assert "frame-ancestors 'none'" in csp
 
 
 def test_without_game_the_routes_do_not_exist() -> None:
@@ -523,8 +540,24 @@ def test_game_only_answers_on_allowed_hosts(game_db: Path) -> None:
         for path in (*GAME_FILES, "/api/jogo"):
             status, headers, body = board.respond("GET", path, {"host": host}, b"")
             assert status == 421, (host, path)
-            assert json.loads(body) == {"erro": "Host não permitido."}
+            if path == "/jogo":
+                assert headers["Content-Type"].startswith("text/plain")
+                assert b"NEOSON_DASHBOARD_URL" in body
+            else:
+                assert json.loads(body) == {"erro": "Host não permitido."}
             assert OBSIDIAN in headers["Content-Security-Policy"]
     assert board.respond("GET", "/api/jogo", {}, b"")[0] == 421  # sem Host
     # A página do sistema não muda: só números do hardware, por qualquer nome.
     assert board.respond("GET", "/", {"Host": "evil.example"}, b"")[0] == 200
+
+
+def test_database_path_with_special_characters_stays_read_only(tmp_path: Path) -> None:
+    folder = tmp_path / "a#b"
+    folder.mkdir()
+    path = folder / "neoson.db"
+    store = SqliteGameStore(path)
+    asyncio.run(store.save_mission(Mission(0, "Caminhar", "main", 4, 30), NOW))
+    board = Dashboard(Sampler(), KEY, game=game_reader(path, ZONE, 10))
+    assert game(board)[0] == 200
+    assert {p.name for p in tmp_path.iterdir()} == {"a#b"}  # nenhum "a" criado ao lado
+    assert {p.name.split(".db")[0] for p in folder.iterdir()} == {"neoson"}

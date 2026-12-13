@@ -65,8 +65,10 @@ as setas trocam de janela.
   `NEOSON_DASHBOARD_URL` também na Pi**, com o mesmo endereço que o celular e o notebook
   usam; sem ela, a página do jogo só abre por `<nome-da-pi>.local`. A página do sistema não
   tem essa trava: mostra só números do hardware.
-- **Obsidian.** Só as rotas do jogo aceitam iframe, e só do Obsidian
-  (`frame-ancestors app://obsidian.md`); a página do sistema continua recusando. A nota do
+- **Obsidian.** As páginas (sistema e jogo) aceitam iframe, e só do Obsidian
+  (`frame-ancestors app://obsidian.md`); os dados do sistema (`/api/estado`) continuam
+  recusando. Aberto por um nome que a trava recusa, `/jogo` responde 421 com um texto
+  curto em português. A nota do
   jogo no vault usa `NEOSON_DASHBOARD_URL` como endereço, por isso a variável também vai no
   ambiente da Pi (veja a instalação).
 - **Fonte.** Press Start 2P, licença SIL Open Font License 1.1 (`OFL.txt` ao lado da fonte),
@@ -136,8 +138,8 @@ as setas trocam de janela.
   errado na página.
 - **Cabeçalhos.** As respostas usam `Content-Security-Policy: default-src 'self'` com
   `frame-ancestors 'none'`, sem script ou estilo inline, além de `nosniff`, `no-referrer`
-  e `no-store`. As rotas do jogo trocam só o `frame-ancestors`, para
-  `app://obsidian.md`. Todo dado entra na página como texto (`textContent`).
+  e `no-store`. As páginas e arquivos do sistema e do jogo trocam só o `frame-ancestors`,
+  para `app://obsidian.md`. Todo dado entra na página como texto (`textContent`).
 - **Rede.** Não abra a porta 8090 no roteador: o painel é para a rede de casa. Se um
   firewall for ligado na Pi, libere a 8090 só para a rede local.
 

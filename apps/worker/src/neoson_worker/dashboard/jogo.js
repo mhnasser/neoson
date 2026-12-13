@@ -19,9 +19,11 @@ function sinal(valor) {
   return valor > 0 ? `+${numero(valor)}` : numero(valor);
 }
 
+let comAno = false; // período que atravessa anos: o dia leva o ano, senão 03/01 seria ambíguo
+
 function dia(iso) {
-  const [, mes, d] = iso.split("-");
-  return `${d}/${mes}`;
+  const [ano, mes, d] = iso.split("-");
+  return comAno ? `${d}/${mes}/${ano.slice(2)}` : `${d}/${mes}`;
 }
 
 function semana(iso) {
@@ -185,6 +187,7 @@ function mostrarMissoesNoFiltro(missoes) {
 }
 
 function mostrar(dados) {
+  comAno = dados.query.start.slice(0, 4) !== dados.query.end.slice(0, 4);
   if (!filtrado) {
     filtros.elements.de.value = dados.query.start;
     filtros.elements.ate.value = dados.query.end;

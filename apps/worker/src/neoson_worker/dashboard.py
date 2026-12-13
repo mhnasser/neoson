@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
 from typing import cast, get_args
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, quote, urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx2
@@ -56,7 +56,7 @@ HEADERS = {
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-store",
 }
-# O jogo também abre dentro do Obsidian; a página do sistema continua sem iframe.
+# As páginas (sistema e jogo) também abrem dentro do Obsidian; a API do sistema não.
 GAME_HEADERS = {
     **HEADERS,
     "Content-Security-Policy": HEADERS["Content-Security-Policy"].replace(
@@ -65,6 +65,10 @@ GAME_HEADERS = {
 }
 GAME_ROUTES = {*GAME_FILES, "/api/jogo"}
 GAME_UNAVAILABLE = "Jogo indisponível."
+WRONG_HOST = (
+    "Abra o jogo pelo endereço configurado em NEOSON_DASHBOARD_URL"
+    " (ou pelo nome .local da Pi)."
+)
 # Nome do cabeçalho Host: [IPv6] ou nome/IPv4, porta opcional; nada de @, / etc.
 HOST = re.compile(r"(?:\[([0-9a-f:.]+)\]|([a-z0-9._-]+))(?::[0-9]{1,5})?")
 Reply = tuple[int, dict[str, str], bytes]
@@ -135,7 +139,9 @@ def game_reader(db: Path, zone: tzinfo, interest_pct: int) -> GameReader:
             query = _game_query(params, today)
             with closing(
                 sqlite3.connect(
-                    f"file:{db.as_posix()}?mode=ro", uri=True, isolation_level=None
+                    f"file:{quote(db.as_posix(), safe='/:')}?mode=ro",
+                    uri=True,
+                    isolation_level=None,
                 )
             ) as connection:
                 connection.row_factory = sqlite3.Row
@@ -185,7 +191,7 @@ class Dashboard:
         path = url.path
         headers = {k.lower(): v for k, v in headers.items()}
         if method == "GET" and path in FILES:
-            return self._file(*FILES[path], HEADERS)
+            return self._file(*FILES[path], GAME_HEADERS)
         if method == "GET" and path == "/api/estado":
             return self._json(200, self.state())
         if method == "POST" and path == "/api/notebook":
@@ -196,6 +202,13 @@ class Dashboard:
             if self._hosts is not None and (
                 _host_name(headers.get("host", "")) not in self._hosts
             ):
+                if path == "/jogo":
+                    return self._reply(
+                        421,
+                        WRONG_HOST.encode(),
+                        "text/plain; charset=utf-8",
+                        GAME_HEADERS,
+                    )
                 return self._json(421, {"erro": "Host não permitido."}, GAME_HEADERS)
             if path in GAME_FILES:
                 return self._file(*GAME_FILES[path], GAME_HEADERS)
@@ -330,6 +343,7 @@ def dashboard_url(value: str | None) -> str:
         or not url.hostname
         or url.username
         or url.password
+        or url.path not in ("", "/")
         or url.query
         or url.fragment
     ):
