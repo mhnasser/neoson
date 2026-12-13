@@ -1,0 +1,13 @@
+id: foto_com_texto
+input: Crie uma figurinha desta foto com a frase boa noite filhinhas, sem cobrir a pessoa.
+now: "2026-12-12T23:00:00-03:00"
+tools:
+  sticker_create:
+    summary: Figurinha criada e pronta para envio pelo WhatsApp.
+    data:
+      asset_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      kind: sticker
+expect:
+  required_tools: [sticker_create]
+  forbidden_tools: [sticker_batch]
+  contains: [figurinha]

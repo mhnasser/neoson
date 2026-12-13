@@ -10,7 +10,7 @@ from neoson_core.engine import SkillRisk
 from neoson_core.infrastructure.config import load_settings
 from neoson_core.memory.curated import SqliteCuratedMemory
 from neoson_core.skills.loader import SkillInvalid, load_library, load_skill
-from neoson_gateway.composition import TOOL_NAMES, build_tools
+from neoson_gateway.composition import SKILL_TOOL_NAMES, TOOL_NAMES, build_tools
 from neoson_gateway.skills_main import main
 
 LIBRARY = Path(__file__).resolve().parents[1] / "skill_library"
@@ -174,10 +174,14 @@ def test_the_library_separates_valid_skills_from_errors(tmp_path: Path) -> None:
 
 
 def test_the_skills_in_the_repository_are_valid() -> None:
-    valid, errors = load_library(LIBRARY, TOOL_NAMES)
+    valid, errors = load_library(LIBRARY, SKILL_TOOL_NAMES)
 
     assert not errors, [str(e) for e in errors]
-    assert {p.metadata.id for p in valid} >= {"planejar_dia", "retomar_assunto"}
+    assert {p.metadata.id for p in valid} >= {
+        "figurinhas_whatsapp",
+        "planejar_dia",
+        "retomar_assunto",
+    }
 
 
 def test_skills_may_only_declare_the_tools_the_gateway_registers(

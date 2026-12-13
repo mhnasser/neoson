@@ -1,8 +1,4 @@
-"""Renderização segura e determinística de stickers.
-
-O módulo não chama provedores de IA. Geração/remoção de fundo entra por uma porta
-separada; aqui ficam normalização, composição e conversão de formatos.
-"""
+"""Safe and deterministic rendering of WhatsApp stickers."""
 
 from collections.abc import Sequence
 from pathlib import Path
@@ -11,7 +7,7 @@ from typing import Any
 
 
 class StickerError(ValueError):
-    """Mídia não pôde ser convertida para sticker."""
+    """Media could not be converted to a sticker."""
 
 
 def render_sticker(
@@ -24,24 +20,18 @@ def render_sticker(
     try:
         from PIL import Image, ImageDraw, ImageFilter, ImageFont
     except ImportError:
-        raise StickerError("Instale o extra de mídia com Pillow.") from None
+        raise StickerError("Instale o extra de midia com Pillow.") from None
     try:
         with Image.open(__import__("io").BytesIO(source)) as opened:
             image = opened.convert("RGBA")
-            image.thumbnail((size - 32, size - 32), Image.Resampling.LANCZOS)
-            canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-            left = (size - image.width) // 2
-            top = (size - image.height) // 2
-            canvas.alpha_composite(image, (left, top))
-            if caption:
-                _caption(canvas, caption, ImageDraw, ImageFont)
-            alpha = canvas.getchannel("A")
-            outline = alpha.filter(ImageFilter.MaxFilter(9))
-            stroke = Image.new("RGBA", canvas.size, (255, 255, 255, 0))
-            stroke.putalpha(outline)
-            canvas = Image.alpha_composite(stroke, canvas)
+            if caption and caption.strip():
+                canvas = _captioned_card(
+                    image, caption, size, Image, ImageDraw, ImageFont
+                )
+            else:
+                canvas = _plain_sticker(image, size, Image, ImageFilter)
     except Exception as error:
-        raise StickerError("A imagem não pôde virar figurinha.") from error
+        raise StickerError("A imagem nao pode virar figurinha.") from error
     for quality in (None, 82, 70, 55, 40, 30, 20, 10):
         output = __import__("io").BytesIO()
         if quality is None:
@@ -71,7 +61,7 @@ def render_animated_sticker(
     max_bytes: int = 500 * 1024,
     ffmpeg: Sequence[str] = ("ffmpeg",),
 ) -> bytes:
-    """Converte GIF ou vídeo usando FFmpeg e limita duração/quadros."""
+    """Convert a GIF or video with FFmpeg and limit duration and frames."""
     import tempfile
 
     with tempfile.TemporaryDirectory(prefix="neoson-sticker-") as folder:
@@ -107,25 +97,123 @@ def render_animated_sticker(
         ]
         result = run(extracted, stdout=PIPE, stderr=DEVNULL, check=False, timeout=30)
         if result.returncode != 0 or not output.exists():
-            raise StickerError("O GIF/vídeo não pôde virar figurinha animada.")
+            raise StickerError("O GIF/video nao pode virar figurinha animada.")
         data = output.read_bytes()
         if len(data) > max_bytes:
             raise StickerError("A figurinha animada ficou acima do limite de tamanho.")
         if caption:
-            # A composição textual animada será adicionada pelo provedor/editor em uma
-            # etapa posterior; não fingimos que um caption foi aplicado parcialmente.
-            raise StickerError("Texto em figurinha animada ainda não está disponível.")
+            raise StickerError("Texto em figurinha animada ainda nao esta disponivel.")
         return data
 
 
-def _caption(canvas: Any, caption: str, draw_type: Any, font_type: Any) -> None:
-    # Imports locais e tipos genéricos mantêm o pacote importável sem Pillow instalado.
-    draw = draw_type.Draw(canvas)
-    font = font_type.load_default()
+def _plain_sticker(image: Any, size: int, image_type: Any, filter_type: Any) -> Any:
+    """Keep no-caption cutouts compact and preserve their existing appearance."""
+    image.thumbnail((size - 32, size - 32), image_type.Resampling.LANCZOS)
+    canvas = image_type.new("RGBA", (size, size), (0, 0, 0, 0))
+    left = (size - image.width) // 2
+    top = (size - image.height) // 2
+    canvas.alpha_composite(image, (left, top))
+    alpha = canvas.getchannel("A")
+    outline = alpha.filter(filter_type.MaxFilter(9))
+    stroke = image_type.new("RGBA", canvas.size, (255, 255, 255, 0))
+    stroke.putalpha(outline)
+    return image_type.alpha_composite(stroke, canvas)
+
+
+def _captioned_card(
+    image: Any, caption: str, size: int, image_type: Any, draw_type: Any, font_type: Any
+) -> Any:
+    """Put text in a readable band outside the subject instead of over the photo."""
     text = " ".join(caption.split())[:120]
-    box = draw.textbbox((0, 0), text, font=font, stroke_width=2)
-    x = (canvas.width - (box[2] - box[0])) // 2
-    y = canvas.height - (box[3] - box[1]) - 18
-    draw.text(
-        (x, y), text, fill="white", font=font, stroke_width=2, stroke_fill="black"
+    probe = image_type.new("RGBA", (1, 1), (0, 0, 0, 0))
+    probe_draw = draw_type.Draw(probe)
+    font, lines, line_height = _fit_caption(probe_draw, font_type, text, size - 48)
+    band_height = line_height * len(lines) + 36
+    max_image_height = max(96, size - band_height - 32)
+    max_image_width = size - 32
+    scale = min(max_image_width / image.width, max_image_height / image.height)
+    dimensions = (
+        max(1, round(image.width * scale)),
+        max(1, round(image.height * scale)),
     )
+    image = image.resize(dimensions, image_type.Resampling.LANCZOS)
+    line_widths = [
+        probe_draw.textbbox((0, 0), line, font=font, stroke_width=1)[2]
+        for line in lines
+    ]
+    card_width = max(image.width + 16, max(line_widths, default=0) + 32, 220)
+    card_height = image.height + band_height + 8
+    card = image_type.new("RGBA", (card_width, card_height), (0, 0, 0, 0))
+    card_draw = draw_type.Draw(card)
+    card_draw.rounded_rectangle(
+        (0, 0, card_width - 1, card_height - 1),
+        radius=18,
+        fill=(255, 255, 255, 255),
+    )
+    card.alpha_composite(image, ((card_width - image.width) // 2, 8))
+    text_top = 8 + image.height + (band_height - line_height * len(lines)) // 2
+    for line_number, line in enumerate(lines):
+        box = card_draw.textbbox((0, 0), line, font=font, stroke_width=1)
+        x = (card_width - (box[2] - box[0])) // 2 - box[0]
+        y = text_top + line_number * line_height - box[1]
+        card_draw.text(
+            (x, y),
+            line,
+            fill=(20, 20, 20, 255),
+            font=font,
+            stroke_width=1,
+            stroke_fill=(255, 255, 255, 255),
+        )
+    canvas = image_type.new("RGBA", (size, size), (0, 0, 0, 0))
+    canvas.alpha_composite(
+        card,
+        ((size - card_width) // 2, (size - card_height) // 2),
+    )
+    return canvas
+
+
+def _fit_caption(
+    draw: Any, font_type: Any, text: str, max_width: int
+) -> tuple[Any, list[str], int]:
+    for font_size in (64, 58, 52, 46, 40, 36, 32, 28, 24):
+        font = _load_font(font_type, font_size)
+        lines = _wrap_caption(draw, text, font, max_width)
+        heights = [
+            draw.textbbox((0, 0), line, font=font, stroke_width=1) for line in lines
+        ]
+        line_height = max(box[3] - box[1] for box in heights) + 8
+        if len(lines) <= 3:
+            return font, lines, line_height
+    font = _load_font(font_type, 20)
+    lines = _wrap_caption(draw, text, font, max_width)[:4]
+    return font, lines, 28
+
+
+def _wrap_caption(draw: Any, text: str, font: Any, max_width: int) -> list[str]:
+    lines: list[str] = []
+    current = ""
+    for word in text.split():
+        candidate = f"{current} {word}".strip()
+        width = draw.textbbox((0, 0), candidate, font=font, stroke_width=1)[2]
+        if current and width > max_width:
+            lines.append(current)
+            current = word
+        else:
+            current = candidate
+    if current:
+        lines.append(current)
+    return lines or [text]
+
+
+def _load_font(font_type: Any, size: int) -> Any:
+    for path in (
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+        Path("/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf"),
+        Path("C:/Windows/Fonts/arialbd.ttf"),
+    ):
+        if path.is_file():
+            return font_type.truetype(str(path), size)
+    try:
+        return font_type.load_default(size=size)
+    except TypeError:
+        return font_type.load_default()

@@ -125,6 +125,7 @@ class StickerBatch(Tool[StickerBatchArguments]):
             "Crie uma figurinha quadrada, fundo transparente, composição clara. "
             + arguments.prompt
         )
+        prompt = prompt.replace("quadrada", "adequada ao WhatsApp")
         if arguments.caption:
             prompt += f" Use este texto quando fizer sentido: {arguments.caption}."
         try:

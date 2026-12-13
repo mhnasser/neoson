@@ -1,7 +1,7 @@
 import asyncio
 import io
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from uuid import uuid4
 
 import pytest
@@ -47,6 +47,34 @@ def test_sticker_renderer_outputs_transparent_512_webp() -> None:
     assert image.size == (512, 512)
     assert image.mode == "RGBA"
     assert len(data) <= 100 * 1024
+
+
+def test_captioned_sticker_uses_large_text_and_adapts_to_source_ratio() -> None:
+    image_type = pytest.importorskip("PIL.Image")
+    portrait = image_type.new("RGBA", (300, 420), (120, 180, 230, 255))
+    landscape = image_type.new("RGBA", (640, 420), (230, 180, 120, 255))
+
+    portrait_output = image_type.open(
+        io.BytesIO(render_sticker(_png(portrait), caption="Quer brigar?"))
+    )
+    landscape_output = image_type.open(
+        io.BytesIO(render_sticker(_png(landscape), caption="boa noite, filhinhas!"))
+    )
+
+    dark_pixels = [
+        pixel
+        for pixel in portrait_output.crop((0, 350, 512, 512)).getdata()
+        if pixel[3] and max(pixel[:3]) < 80
+    ]
+    assert len(dark_pixels) > 100
+    assert portrait_output.getbbox()[2] - portrait_output.getbbox()[0] < 480
+    assert landscape_output.getbbox()[2] - landscape_output.getbbox()[0] >= 480
+
+
+def _png(image: Any) -> bytes:
+    output = io.BytesIO()
+    image.save(output, format="PNG")
+    return output.getvalue()
 
 
 def test_sticker_renderer_compresses_complex_images_under_whatsapp_limit() -> None:

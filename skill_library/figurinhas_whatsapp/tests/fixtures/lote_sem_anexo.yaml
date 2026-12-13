@@ -1,0 +1,12 @@
+id: lote_sem_anexo
+input: Faça 3 figurinhas de macacos engraçados para mim.
+now: "2026-12-12T23:00:00-03:00"
+tools:
+  sticker_batch:
+    summary: Criei 3 figurinhas e deixei cada uma pronta para envio.
+    data:
+      asset_ids: ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccccccccccccccccccc"]
+expect:
+  required_tools: [sticker_batch]
+  forbidden_tools: [sticker_create]
+  contains: [figurinhas]
