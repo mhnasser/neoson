@@ -29,6 +29,9 @@ ativos no SQLite; os bytes ficam em `NEOSON_MEDIA_PATH`, fora do vault.
 ## Exemplos
 
 - Envie uma foto com a legenda `faça uma figurinha com a frase oi`.
+- Peça o estilo do texto: `texto em cima e embaixo`, `texto do lado`,
+  `estilo meme` ou `faixa preta`. Sem pedido, foto em pé recebe o texto ao lado
+  e as demais uma faixa da largura da foto.
 - Envie uma foto e peça `remova o fundo e faça uma figurinha`.
 - Peça `crie 10 figurinhas de macacos em poses diferentes`.
 - Envie um GIF ou vídeo curto e peça `transforme em figurinha animada`.

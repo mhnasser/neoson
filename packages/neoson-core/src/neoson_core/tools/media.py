@@ -10,7 +10,9 @@ from neoson_core.media.generation import (
     StickerVision,
 )
 from neoson_core.media.stickers import (
+    Layout,
     StickerError,
+    Theme,
     render_animated_sticker,
     render_sticker,
 )
@@ -21,13 +23,15 @@ class StickerCreateArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     asset_id: str = Field(min_length=32, max_length=64, pattern=r"^[a-f0-9]+$")
-    caption: str | None = Field(default=None, max_length=200)
+    caption: str | None = Field(default=None, max_length=120)
+    caption_top: str | None = Field(default=None, max_length=120)
+    layout: Layout = "auto"
+    theme: Theme = "white"
     animated: bool = False
     remove_background: bool = False
     text_blocks: list["StickerTextBlock"] = Field(default_factory=list, max_length=3)
     overlays: list["StickerOverlay"] = Field(default_factory=list, max_length=3)
     edit_prompt: str | None = Field(default=None, max_length=500)
-    auto_compose: bool = True
 
 
 class StickerTextBlock(BaseModel):
@@ -62,11 +66,13 @@ class StickerCreate(Tool[StickerCreateArguments]):
     name = "sticker_create"
     description = (
         "Transforma uma imagem ou GIF recebido em figurinha do WhatsApp. Use o "
-        "asset_id indicado no anexo; caption adiciona texto curto; animated deve "
-        "ser true para GIF/vídeo. A remoção de fundo usa o provedor de imagens "
-        "configurado e pode falhar sem ele. text_blocks cria até três balões "
-        "com texto e posição normalizada (x,y); overlays compõe até três fotos "
-        "adicionais; edit_prompt pede uma alteração visual ao provedor."
+        "asset_id indicado no anexo; animated deve ser true para GIF/vídeo. "
+        "caption é o texto de baixo e caption_top o de cima. layout: band "
+        "(faixas da largura da foto), side (painel ao lado da foto), meme (texto "
+        "branco com contorno sobre a foto) ou auto (escolhe pelo formato). theme: "
+        "white ou black, para band e side. A remoção de fundo e edit_prompt usam "
+        "o provedor de imagens. text_blocks põe até três textos em posições x,y "
+        "entre 0 e 1; overlays compõe até três fotos adicionais."
     )
     risk = RiskLevel.READ
     arguments = StickerCreateArguments
@@ -99,8 +105,11 @@ class StickerCreate(Tool[StickerCreateArguments]):
                     "disponíveis em figurinhas animadas."
                 )
             )
-        if arguments.caption and arguments.text_blocks:
-            return ToolOutput(summary="Use caption ou text_blocks, não os dois.")
+        caption, top = arguments.caption, arguments.caption_top
+        if (caption or top) and arguments.text_blocks:
+            return ToolOutput(
+                summary="Use caption/caption_top ou text_blocks, não os dois."
+            )
         if any(self._store.get(o.asset_id) is None for o in arguments.overlays):
             return ToolOutput(summary="Não encontrei uma foto adicional.")
         if self._provider is None and arguments.remove_background:
@@ -109,10 +118,13 @@ class StickerCreate(Tool[StickerCreateArguments]):
             )
         if self._provider is None and arguments.edit_prompt:
             return ToolOutput(summary="A edição de imagens está desativada.")
-        caption = arguments.caption
+        # A visão só decide se um texto de meme único vai em cima ou embaixo.
         vision = (
             self._vision
-            if caption and arguments.auto_compose and not arguments.animated
+            if arguments.layout == "meme"
+            and caption
+            and not top
+            and not arguments.animated
             else None
         )
         unmetered = (
@@ -142,14 +154,20 @@ class StickerCreate(Tool[StickerCreateArguments]):
                     (self._store.read(o.asset_id), o.x, o.y, o.size)
                     for o in arguments.overlays
                 ]
-                composed = (
-                    await _compose(vision, source, caption, layers)
-                    if vision is not None and caption
-                    else None
-                )
-                result = composed or render_sticker(
+                if (
+                    vision is not None
+                    and caption
+                    and await _text_on_top(
+                        vision, render_sticker(source, overlays=layers), caption
+                    )
+                ):
+                    caption, top = None, caption
+                result = render_sticker(
                     source,
                     caption=caption,
+                    caption_top=top,
+                    layout=arguments.layout,
+                    theme=arguments.theme,
                     text_blocks=[(b.text, b.x, b.y) for b in arguments.text_blocks],
                     overlays=layers,
                 )
@@ -173,25 +191,13 @@ class StickerCreate(Tool[StickerCreateArguments]):
         )
 
 
-async def _compose(
-    vision: StickerVision,
-    source: bytes,
-    caption: str,
-    layers: list[tuple[bytes, float, float, float]],
-) -> bytes | None:
-    """Posiciona a legenda pela visão, com até duas revisões; None se não aprovar."""
+async def _text_on_top(vision: StickerVision, preview: bytes, caption: str) -> bool:
+    """True quando a visão sugere o texto em cima; erro mantém o texto embaixo."""
     try:
-        x, y = await vision.place(render_sticker(source, overlays=layers), caption)
-        for _ in range(2):
-            preview = render_sticker(
-                source, text_blocks=[(caption, x, y)], overlays=layers
-            )
-            ok, x, y = await vision.review(preview, caption)
-            if ok:
-                return preview
-    except (ImageProviderError, ValueError):
-        pass
-    return None
+        _, y = await vision.place(preview, caption)
+    except ImageProviderError:
+        return False
+    return y < 0.5
 
 
 class StickerBatch(Tool[StickerBatchArguments]):

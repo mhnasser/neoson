@@ -11,7 +11,7 @@ from neoson_core.media.generation import ImageProviderError
 
 
 class OpenAIStickerVision:
-    """Bounded layout suggestion and visual review; never writes text into pixels."""
+    """Sugere onde um texto não cobre rostos; nunca escreve texto nos pixels."""
 
     def __init__(self, client: AsyncOpenAI, model: str) -> None:
         self._client = client
@@ -32,20 +32,7 @@ class OpenAIStickerVision:
         )
         return _coordinates(data)
 
-    async def review(self, preview: bytes, caption: str) -> tuple[bool, float, float]:
-        data = await self._ask(
-            preview,
-            "Inspect this WhatsApp sticker at small display size. Is the exact "
-            f"caption {caption[:80]!r} legible and are all faces unobscured? "
-            "Return JSON with ok (boolean) and proposed corrected x,y between 0 and 1.",
-            review=True,
-        )
-        x, y = _coordinates(data)
-        return data.get("ok") is True, x, y
-
-    async def _ask(
-        self, source: bytes, prompt: str, *, review: bool = False
-    ) -> dict[str, Any]:
+    async def _ask(self, source: bytes, prompt: str) -> dict[str, Any]:
         mime = (
             "image/png"
             if source.startswith(b"\x89PNG")
@@ -83,16 +70,15 @@ class OpenAIStickerVision:
                 text={
                     "format": {
                         "type": "json_schema",
-                        "name": "sticker_review" if review else "sticker_place",
+                        "name": "sticker_place",
                         "strict": True,
                         "schema": {
                             "type": "object",
                             "properties": {
-                                **({"ok": {"type": "boolean"}} if review else {}),
                                 "x": {"type": "number"},
                                 "y": {"type": "number"},
                             },
-                            "required": ["ok", "x", "y"] if review else ["x", "y"],
+                            "required": ["x", "y"],
                             "additionalProperties": False,
                         },
                     }

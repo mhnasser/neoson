@@ -15,7 +15,3 @@ class ImageProvider(Protocol):
 
 class StickerVision(Protocol):
     async def place(self, source: bytes, caption: str) -> tuple[float, float]: ...
-
-    async def review(
-        self, preview: bytes, caption: str
-    ) -> tuple[bool, float, float]: ...

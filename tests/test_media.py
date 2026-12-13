@@ -51,28 +51,84 @@ def test_sticker_renderer_outputs_transparent_512_webp() -> None:
     assert len(data) <= 100 * 1024
 
 
-def test_captioned_sticker_uses_large_text_and_adapts_to_source_ratio() -> None:
+PHOTO = (90, 140, 200, 255)
+
+
+def _regions(data: bytes) -> tuple[Any, Any, Any]:
+    """Caixa da figurinha, caixa da foto (cor PHOTO) e máscara dos pixels escuros."""
     image_type = pytest.importorskip("PIL.Image")
-    portrait = image_type.new("RGBA", (300, 420), (120, 180, 230, 255))
-    landscape = image_type.new("RGBA", (640, 420), (230, 180, 120, 255))
-
-    portrait_output = image_type.open(
-        io.BytesIO(render_sticker(_png(portrait), caption="Quer brigar?"))
+    chops = pytest.importorskip("PIL.ImageChops")
+    image = image_type.open(io.BytesIO(data)).convert("RGBA")
+    opaque = image.getchannel("A").point(lambda a: 255 if a > 200 else 0)
+    rgb = image.convert("RGB")
+    solid = image_type.new("RGB", image.size, PHOTO[:3])
+    photo = (
+        chops.difference(rgb, solid).convert("L").point(lambda v: 255 if v < 12 else 0)
     )
-    landscape_output = image_type.open(
-        io.BytesIO(render_sticker(_png(landscape), caption="boa noite, filhinhas!"))
+    dark = rgb.convert("L").point(lambda v: 255 if v < 60 else 0)
+    return (
+        opaque.getbbox(),
+        chops.multiply(photo, opaque).getbbox(),
+        chops.multiply(dark, opaque),
     )
 
-    dark_pixels = [
-        pixel
-        for pixel in portrait_output.crop((0, 350, 512, 512)).getdata()
-        if pixel[3] and max(pixel[:3]) < 80
-    ]
-    assert len(dark_pixels) > 100
-    portrait_box = portrait_output.getbbox()
-    landscape_box = landscape_output.getbbox()
-    assert portrait_box and 0 < portrait_box[0] < portrait_box[2] <= 512
-    assert landscape_box and landscape_box[2] - landscape_box[0] >= 480
+
+def test_band_layout_matches_photo_width_and_keeps_text_off_the_photo() -> None:
+    image_type = pytest.importorskip("PIL.Image")
+    data = render_sticker(
+        _png(image_type.new("RGBA", (640, 420), PHOTO)),
+        caption_top="Quando chega sexta",
+        caption="EU:",
+        layout="band",
+    )
+
+    card, photo, dark = _regions(data)
+    assert (card[0], card[2]) == (photo[0], photo[2])
+    assert card[1] < photo[1] and card[3] > photo[3]
+    assert dark.getbbox() is not None
+    assert dark.crop(photo).getbbox() is None
+
+
+@pytest.mark.parametrize("theme, light", [("white", True), ("black", False)])
+def test_band_theme_colors_the_band(theme: str, light: bool) -> None:
+    image_type = pytest.importorskip("PIL.Image")
+    data = render_sticker(
+        _png(image_type.new("RGBA", (640, 420), PHOTO)),
+        caption="Bom dia grupo",
+        layout="band",
+        theme=cast(Any, theme),
+    )
+
+    card, _, _ = _regions(data)
+    pixel = (
+        image_type.open(io.BytesIO(data)).convert("RGB").getpixel((256, card[3] - 4))
+    )
+    assert (min(pixel) > 230) if light else (max(pixel) < 40)
+
+
+def test_auto_layout_puts_portrait_text_in_a_side_panel() -> None:
+    image_type = pytest.importorskip("PIL.Image")
+    data = render_sticker(
+        _png(image_type.new("RGBA", (900, 1600), PHOTO)), caption="quero Tete neça"
+    )
+
+    card, photo, dark = _regions(data)
+    assert (photo[1], photo[3]) == (card[1], card[3])
+    assert dark.getbbox()[0] >= photo[2]
+
+
+def test_meme_layout_writes_outlined_text_on_the_photo() -> None:
+    image_type = pytest.importorskip("PIL.Image")
+    data = render_sticker(
+        _png(image_type.new("RGBA", (600, 600), PHOTO)),
+        caption_top="Tralalero",
+        caption="Tralala",
+        layout="meme",
+    )
+
+    card, photo, dark = _regions(data)
+    assert card == photo
+    assert dark.crop(photo).getbbox() is not None
 
 
 def _png(image: Any) -> bytes:
@@ -191,35 +247,56 @@ def test_sticker_create_rejects_bad_layers_before_paid_edits(tmp_path: Path) -> 
 
 
 class FakeStickerVision:
-    def __init__(self) -> None:
-        self.reviewed: list[bytes] = []
+    def __init__(self, y: float) -> None:
+        self.y = y
+        self.calls = 0
 
     async def place(self, source: bytes, caption: str) -> tuple[float, float]:
-        return 0.5, 0.4
-
-    async def review(self, preview: bytes, caption: str) -> tuple[bool, float, float]:
-        self.reviewed.append(preview)
-        return len(self.reviewed) == 2, 0.5, 0.85
+        self.calls += 1
+        return 0.5, self.y
 
 
-def test_sticker_auto_composition_reviews_and_repositions(tmp_path: Path) -> None:
+@pytest.mark.parametrize("y, on_top", [(0.2, True), (0.8, False)])
+def test_meme_caption_goes_where_vision_finds_room(
+    tmp_path: Path, y: float, on_top: bool
+) -> None:
+    image_type = pytest.importorskip("PIL.Image")
     store = MediaAssetStore(tmp_path / "db.sqlite", tmp_path / "media")
-    source = store.save(png_bytes(), mime_type="image/png", file_name="foto.png")
-    context = ToolContext(uuid4(), uuid4())
-    vision = FakeStickerVision()
+    source = store.save(
+        _png(image_type.new("RGBA", (512, 512), PHOTO)),
+        mime_type="image/png",
+        file_name="foto.png",
+    )
+    vision = FakeStickerVision(y)
 
     result = asyncio.run(
         StickerCreate(store, vision=vision).run(
-            StickerCreateArguments(asset_id=source.id, caption="Quer brigar?"), context
+            StickerCreateArguments(
+                asset_id=source.id, caption="Tralala", layout="meme"
+            ),
+            ToolContext(uuid4(), uuid4()),
+        )
+    )
+
+    _, _, dark = _regions(store.read(cast(str, result.data["asset_id"])))
+    assert (dark.getbbox()[3] < 256) is on_top
+    assert vision.calls == 1 and result.unmetered
+
+
+def test_band_caption_does_not_call_vision(tmp_path: Path) -> None:
+    store = MediaAssetStore(tmp_path / "db.sqlite", tmp_path / "media")
+    source = store.save(png_bytes(), mime_type="image/png", file_name="foto.png")
+    vision = FakeStickerVision(0.2)
+
+    result = asyncio.run(
+        StickerCreate(store, vision=vision).run(
+            StickerCreateArguments(asset_id=source.id, caption="Quer brigar?"),
+            ToolContext(uuid4(), uuid4()),
         )
     )
 
     assert result.data["kind"] == "sticker"
-    assert len(vision.reviewed) == 2
-    assert vision.reviewed[0] != vision.reviewed[1]
-    assert len(store.outputs_for_run(str(context.run_id))) == 1
-    assert store.read(cast(str, result.data["asset_id"])) == vision.reviewed[1]
-    assert result.unmetered
+    assert vision.calls == 0 and not result.unmetered
 
 
 class FakeImageProvider:

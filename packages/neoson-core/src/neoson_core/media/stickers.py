@@ -1,9 +1,19 @@
 """Safe and deterministic rendering of WhatsApp stickers."""
 
+import io
 from collections.abc import Sequence
 from pathlib import Path
 from subprocess import DEVNULL, PIPE, run
-from typing import Any
+from typing import Any, Literal
+
+Layout = Literal["auto", "band", "side", "meme"]
+Theme = Literal["white", "black"]
+
+_THEMES = {
+    "white": ((255, 255, 255, 255), (17, 17, 17, 255)),
+    "black": ((17, 17, 17, 255), (255, 255, 255, 255)),
+}
+_PAD = 14
 
 
 class StickerError(ValueError):
@@ -14,28 +24,30 @@ def render_sticker(
     source: bytes,
     *,
     caption: str | None = None,
+    caption_top: str | None = None,
+    layout: Layout = "auto",
+    theme: Theme = "white",
     text_blocks: Sequence[tuple[str, float, float]] = (),
     overlays: Sequence[tuple[bytes, float, float, float]] = (),
     size: int = 512,
     max_bytes: int = 100 * 1024,
 ) -> bytes:
+    """`caption_top` fica em cima e `caption` embaixo; `layout` escolhe o estilo."""
     try:
         from PIL import Image, ImageDraw, ImageFilter, ImageFont
     except ImportError:
         raise StickerError("Instale o extra de midia com Pillow.") from None
+    top, bottom = _clean(caption_top), _clean(caption)
     try:
-        with Image.open(__import__("io").BytesIO(source)) as opened:
+        with Image.open(io.BytesIO(source)) as opened:
             image = opened.convert("RGBA")
             layered = bool(text_blocks or overlays)
             if layered:
                 image = _layered_sticker(
                     image, text_blocks, overlays, size, Image, ImageDraw, ImageFont
                 )
-            if caption and caption.strip():
-                # Legenda em faixa própria, abaixo das camadas, sem cobrir fotos.
-                canvas = _captioned_card(
-                    image, caption, size, Image, ImageDraw, ImageFont
-                )
+            if top or bottom:
+                canvas = _text_layout(image, top, bottom, layout, theme, size)
             elif layered:
                 canvas = image
             else:
@@ -43,7 +55,7 @@ def render_sticker(
     except Exception as error:
         raise StickerError("A imagem nao pode virar figurinha.") from error
     for quality in (None, 82, 70, 55, 40, 30, 20, 10):
-        output = __import__("io").BytesIO()
+        output = io.BytesIO()
         if quality is None:
             canvas.save(output, format="WEBP", lossless=True, method=6)
         else:
@@ -58,6 +70,164 @@ def render_sticker(
         if len(data) <= max_bytes:
             return data
     raise StickerError("A figurinha ficou acima do limite de tamanho.")
+
+
+def _clean(text: str | None) -> str | None:
+    return " ".join((text or "").split())[:120] or None
+
+
+def _text_layout(
+    image: Any,
+    top: str | None,
+    bottom: str | None,
+    layout: Layout,
+    theme: Theme,
+    size: int,
+) -> Any:
+    """Faixas da largura da foto, painel lateral ou texto de meme sobre a foto."""
+    from PIL import Image, ImageChops, ImageDraw
+
+    ratio = image.height / image.width
+    if layout == "auto":
+        layout = "side" if ratio > 1.25 and not top else "band"
+    if layout == "side":
+        card = _side_card(image, " ".join(t for t in (top, bottom) if t), theme, size)
+    elif layout == "meme":
+        card = _meme_card(image, top, bottom, size)
+    else:
+        card = _band_card(image, top, bottom, theme, size)
+    mask = Image.new("L", card.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        (0, 0, card.width - 1, card.height - 1), radius=18, fill=255
+    )
+    card.putalpha(ImageChops.multiply(card.getchannel("A"), mask))
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    canvas.alpha_composite(card, ((size - card.width) // 2, (size - card.height) // 2))
+    return canvas
+
+
+def _band_card(
+    image: Any, top: str | None, bottom: str | None, theme: Theme, size: int
+) -> Any:
+    from PIL import Image, ImageDraw
+
+    background, ink = _THEMES[theme]
+    draw = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    ratio = image.height / image.width
+    limit = int(size * (0.22 if top and bottom else 0.3))
+    width = min(size, round(size / ratio))
+    while True:
+        # A faixa tem a largura da foto; a foto encolhe até foto + faixas caberem.
+        blocks = [
+            _fit_text(draw, text, width - 2 * _PAD, limit - 2 * _PAD) if text else None
+            for text in (top, bottom)
+        ]
+        heights = [
+            block[2] * len(block[1]) + 2 * _PAD if block else 0 for block in blocks
+        ]
+        if width <= 96 or round(width * ratio) + sum(heights) <= size:
+            break
+        width -= 8
+    photo_height = max(1, min(size - sum(heights), round(width * ratio)))
+    card = Image.new("RGBA", (width, photo_height + sum(heights)), background)
+    card.alpha_composite(
+        image.resize((width, photo_height), Image.Resampling.LANCZOS), (0, heights[0])
+    )
+    draw = ImageDraw.Draw(card)
+    for block, y, height in zip(
+        blocks, (0, heights[0] + photo_height), heights, strict=True
+    ):
+        if block:
+            _draw_text(draw, block, (0, y, width, height), ink)
+    return card
+
+
+def _side_card(image: Any, text: str, theme: Theme, size: int) -> Any:
+    from PIL import Image, ImageDraw
+
+    background, ink = _THEMES[theme]
+    ratio = image.height / image.width
+    if size / ratio <= size * 0.6:
+        photo_width, photo_height = round(size / ratio), size
+    else:
+        photo_width = size - int(size * 0.4)
+        photo_height = round(photo_width * ratio)
+    panel = size - photo_width
+    card = Image.new("RGBA", (size, photo_height), background)
+    card.alpha_composite(
+        image.resize((photo_width, photo_height), Image.Resampling.LANCZOS), (0, 0)
+    )
+    draw = ImageDraw.Draw(card)
+    block = _fit_text(draw, text, panel - 2 * _PAD, photo_height - 2 * _PAD)
+    _draw_text(draw, block, (photo_width, 0, panel, photo_height), ink)
+    return card
+
+
+def _meme_card(image: Any, top: str | None, bottom: str | None, size: int) -> Any:
+    from PIL import Image, ImageDraw
+
+    scale = min(size / image.width, size / image.height)
+    card = image.resize(
+        (max(1, round(image.width * scale)), max(1, round(image.height * scale))),
+        Image.Resampling.LANCZOS,
+    )
+    draw = ImageDraw.Draw(card)
+    limit = int(card.height * 0.3)
+    for text, at_top in ((top, True), (bottom, False)):
+        if not text:
+            continue
+        block = _fit_text(draw, text, card.width - 2 * _PAD, limit, stroke=True)
+        height = block[2] * len(block[1])
+        y = _PAD if at_top else card.height - _PAD - height
+        _draw_text(draw, block, (0, y, card.width, height), (255, 255, 255, 255), True)
+    return card
+
+
+def _fit_text(
+    draw: Any, text: str, max_width: int, max_height: int, stroke: bool = False
+) -> tuple[Any, list[str], int]:
+    """Maior fonte em que o texto cabe na largura e na altura dadas."""
+    from PIL import ImageFont
+
+    for font_size in (64, 58, 52, 46, 40, 36, 32, 28, 24, 20, 16):
+        font = _load_font(ImageFont, font_size)
+        lines = _wrap_caption(draw, text, font, max_width)
+        line_height = round(font_size * 1.2)
+        widest = max(
+            draw.textbbox(
+                (0, 0), line, font=font, stroke_width=_stroke(font_size, stroke)
+            )[2]
+            for line in lines
+        )
+        if widest <= max_width and line_height * len(lines) <= max_height:
+            break
+    return font, lines, line_height
+
+
+def _draw_text(
+    draw: Any,
+    block: tuple[Any, list[str], int],
+    box: tuple[int, int, int, int],
+    ink: tuple[int, int, int, int],
+    stroke: bool = False,
+) -> None:
+    font, lines, line_height = block
+    left, top, width, height = box
+    first = top + (height - line_height * len(lines)) // 2 + line_height // 2
+    for index, line in enumerate(lines):
+        draw.text(
+            (left + width // 2, first + index * line_height),
+            line,
+            font=font,
+            fill=ink,
+            anchor="mm",
+            stroke_width=_stroke(font.size, stroke),
+            stroke_fill=(0, 0, 0, 255),
+        )
+
+
+def _stroke(font_size: int, stroke: bool) -> int:
+    return max(2, font_size // 12) if stroke else 0
 
 
 def _layered_sticker(
@@ -76,7 +246,7 @@ def _layered_sticker(
         image, ((size - image.width) // 2, (size - image.height) // 2)
     )
     for data, x, y, fraction in overlays:
-        with image_type.open(__import__("io").BytesIO(data)) as opened:
+        with image_type.open(io.BytesIO(data)) as opened:
             layer = opened.convert("RGBA")
         limit = max(24, int(size * fraction))
         layer.thumbnail((limit, limit), image_type.Resampling.LANCZOS)
@@ -85,33 +255,23 @@ def _layered_sticker(
         canvas.alpha_composite(layer, (left, top))
     draw = draw_type.Draw(canvas)
     for text, x, y in text_blocks:
-        clean = " ".join(text.split())[:80]
+        clean = _clean(text)
         if not clean:
             continue
-        font, lines, line_height = _fit_caption(draw, font_type, clean, size - 44)
-        width = min(
-            size - 12,
-            max(draw.textbbox((0, 0), line, font=font)[2] for line in lines) + 24,
+        # Texto de meme (branco com contorno), sem caixa que vaze da foto.
+        block = _fit_text(draw, clean, size - 2 * _PAD, int(size * 0.3), stroke=True)
+        font, lines, line_height = block
+        width = max(
+            draw.textbbox(
+                (0, 0), line, font=font, stroke_width=_stroke(font.size, True)
+            )[2]
+            for line in lines
         )
-        height = line_height * len(lines) + 16
-        if height > size - 12:
-            raise StickerError("Texto longo demais para a figurinha.")
-        left = min(size - width - 6, max(6, int(size * x) - width // 2))
-        top = min(size - height - 6, max(6, int(size * y) - height // 2))
-        draw.rounded_rectangle(
-            (left, top, left + width, top + height), radius=10, fill="white"
-        )
-        for index, line in enumerate(lines):
-            box = draw.textbbox((0, 0), line, font=font)
-            draw.text(
-                (
-                    left + (width - (box[2] - box[0])) // 2 - box[0],
-                    top + 8 + index * line_height - box[1],
-                ),
-                line,
-                font=font,
-                fill="black",
-            )
+        height = line_height * len(lines)
+        # O bloco inteiro fica dentro da figurinha, o mais perto possível de x,y.
+        left = min(size - _PAD - width, max(_PAD, int(size * x) - width // 2))
+        top = min(size - _PAD - height, max(_PAD, int(size * y) - height // 2))
+        _draw_text(draw, block, (left, top, width, height), (255, 255, 255, 255), True)
     return canvas
 
 
@@ -183,75 +343,6 @@ def _plain_sticker(image: Any, size: int, image_type: Any, filter_type: Any) -> 
     stroke = image_type.new("RGBA", canvas.size, (255, 255, 255, 0))
     stroke.putalpha(outline)
     return image_type.alpha_composite(stroke, canvas)
-
-
-def _captioned_card(
-    image: Any, caption: str, size: int, image_type: Any, draw_type: Any, font_type: Any
-) -> Any:
-    """Put text in a readable band outside the subject instead of over the photo."""
-    text = " ".join(caption.split())[:120]
-    probe = image_type.new("RGBA", (1, 1), (0, 0, 0, 0))
-    probe_draw = draw_type.Draw(probe)
-    font, lines, line_height = _fit_caption(probe_draw, font_type, text, size - 48)
-    band_height = line_height * len(lines) + 36
-    max_image_height = max(96, size - band_height - 32)
-    max_image_width = size - 32
-    scale = min(max_image_width / image.width, max_image_height / image.height)
-    dimensions = (
-        max(1, round(image.width * scale)),
-        max(1, round(image.height * scale)),
-    )
-    image = image.resize(dimensions, image_type.Resampling.LANCZOS)
-    line_widths = [
-        probe_draw.textbbox((0, 0), line, font=font, stroke_width=1)[2]
-        for line in lines
-    ]
-    card_width = max(image.width + 16, max(line_widths, default=0) + 32, 220)
-    card_height = image.height + band_height + 8
-    card = image_type.new("RGBA", (card_width, card_height), (0, 0, 0, 0))
-    card_draw = draw_type.Draw(card)
-    card_draw.rounded_rectangle(
-        (0, 0, card_width - 1, card_height - 1),
-        radius=18,
-        fill=(255, 255, 255, 255),
-    )
-    card.alpha_composite(image, ((card_width - image.width) // 2, 8))
-    text_top = 8 + image.height + (band_height - line_height * len(lines)) // 2
-    for line_number, line in enumerate(lines):
-        box = card_draw.textbbox((0, 0), line, font=font, stroke_width=1)
-        x = (card_width - (box[2] - box[0])) // 2 - box[0]
-        y = text_top + line_number * line_height - box[1]
-        card_draw.text(
-            (x, y),
-            line,
-            fill=(20, 20, 20, 255),
-            font=font,
-            stroke_width=1,
-            stroke_fill=(255, 255, 255, 255),
-        )
-    canvas = image_type.new("RGBA", (size, size), (0, 0, 0, 0))
-    canvas.alpha_composite(
-        card,
-        ((size - card_width) // 2, (size - card_height) // 2),
-    )
-    return canvas
-
-
-def _fit_caption(
-    draw: Any, font_type: Any, text: str, max_width: int
-) -> tuple[Any, list[str], int]:
-    for font_size in (64, 58, 52, 46, 40, 36, 32, 28, 24):
-        font = _load_font(font_type, font_size)
-        lines = _wrap_caption(draw, text, font, max_width)
-        heights = [
-            draw.textbbox((0, 0), line, font=font, stroke_width=1) for line in lines
-        ]
-        line_height = max(box[3] - box[1] for box in heights) + 8
-        if len(lines) <= 3:
-            return font, lines, line_height
-    font = _load_font(font_type, 20)
-    lines = _wrap_caption(draw, text, font, max_width)[:4]
-    return font, lines, 28
 
 
 def _wrap_caption(draw: Any, text: str, font: Any, max_width: int) -> list[str]:

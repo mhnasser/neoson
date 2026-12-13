@@ -10,28 +10,38 @@ imagem anexada quanto para uma criação sem imagem de referência.
 
 1. Identifique o tipo de pedido, o texto exato, a quantidade e o anexo disponível.
 2. Para uma imagem anexada, use `sticker_create` com o `asset_id` do anexo. Passe o
-   texto pedido em `caption`; use `remove_background` somente quando o dono pedir.
+   texto de baixo em `caption` e o de cima em `caption_top`; use `remove_background`
+   somente quando o dono pedir.
 3. Para um pedido sem anexo, ou para um lote de personagens/cenas, use
    `sticker_batch` com a quantidade solicitada. Não reduza a quantidade sem explicar
    o motivo.
 4. Preserve o assunto principal e escolha a composição conforme a imagem: retrato,
    paisagem ou quadrado são igualmente válidos. Nunca force uma imagem horizontal a
    virar retrato só para caber no sticker.
-5. Quando houver texto, mantenha-o fora do rosto e do corpo sempre que possível. O
-   renderizador deve usar uma faixa ou área livre dedicada, fonte sem serifa em negrito,
-   alto contraste, contorno/contraste suficiente e tamanho legível no celular. Quebre
-   frases longas em poucas linhas; não use texto minúsculo sobre a foto.
+5. Escolha o estilo do texto em `layout` conforme o pedido (veja "Estilos de texto").
+   Sem pedido de estilo, use `auto`. Não reduza nem reescreva o texto pedido.
 6. Aguarde o resultado da ferramenta antes de afirmar que a figurinha foi criada.
    O canal envia cada saída como uma mensagem individual do WhatsApp.
 
+## Estilos de texto
+
+- `auto` (padrão): painel ao lado em foto em pé; faixa nas demais.
+- `band`: faixas da largura da foto, em cima (`caption_top`) e/ou embaixo (`caption`).
+  Use para "texto em cima", "texto embaixo" ou "em cima e embaixo".
+- `side`: painel ao lado da foto com o texto. Use para "texto do lado".
+- `meme`: texto branco com contorno preto direto sobre a foto, sem faixa. Use para
+  "estilo meme" ou quando o dono quiser o texto na própria foto.
+- `theme`: `white` (fundo branco, letra preta) ou `black` (fundo preto, letra branca)
+  para `band` e `side`; use `black` quando o dono pedir fundo ou faixa preta.
+
 ## Composição personalizada
 
-`caption` aciona a composição e a revisão visual automáticas; é a opção padrão para
-texto. Use `text_blocks` (até três caixas, coordenadas relativas `x,y` entre 0 e 1)
-somente quando o dono indicar onde cada texto fica; não combine com `caption`. Use
-`overlays` para até três fotos adicionais com `asset_id`, posição e tamanho relativo.
-`edit_prompt` solicita uma edição visual ao provedor, como adicionar um objeto; não o
-use para desenhar texto exato. Figurinhas animadas não aceitam camadas nem edição.
+Use `text_blocks` (até três textos, coordenadas relativas `x,y` entre 0 e 1) somente
+quando o dono indicar onde cada texto fica; não combine com `caption`/`caption_top`.
+Use `overlays` para até três fotos adicionais com `asset_id`, posição e tamanho
+relativo. `edit_prompt` solicita uma edição visual ao provedor, como adicionar um
+objeto; não o use para desenhar texto exato. Figurinhas animadas não aceitam camadas
+nem edição.
 
 ## Restrições
 
@@ -51,7 +61,7 @@ tamanho; não declare sucesso parcial como sucesso completo.
 ## Validação
 
 - Uma foto com legenda gera uma figurinha com composição adaptada à proporção da foto.
-- A legenda fica grande, nítida e em uma área dedicada, sem sobrepor o assunto principal.
+- A legenda fica grande e nítida no estilo pedido; fora de `meme`, não cobre a foto.
 - Um pedido de lote chama `sticker_batch` com a quantidade pedida.
 - A resposta só confirma criação depois do retorno bem-sucedido da ferramenta.
 
