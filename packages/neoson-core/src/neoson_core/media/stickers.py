@@ -19,7 +19,7 @@ def render_sticker(
     *,
     caption: str | None = None,
     size: int = 512,
-    max_bytes: int = 1_000_000,
+    max_bytes: int = 100 * 1024,
 ) -> bytes:
     try:
         from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -40,18 +40,24 @@ def render_sticker(
             stroke = Image.new("RGBA", canvas.size, (255, 255, 255, 0))
             stroke.putalpha(outline)
             canvas = Image.alpha_composite(stroke, canvas)
-            output = __import__("io").BytesIO()
-            canvas.save(output, format="WEBP", lossless=True, method=6)
     except Exception as error:
         raise StickerError("A imagem não pôde virar figurinha.") from error
-    data = bytes(output.getvalue())
-    if len(data) > max_bytes:
+    for quality in (None, 82, 70, 55, 40, 30, 20, 10):
         output = __import__("io").BytesIO()
-        canvas.save(output, format="WEBP", quality=82, method=6)
+        if quality is None:
+            canvas.save(output, format="WEBP", lossless=True, method=6)
+        else:
+            canvas.save(
+                output,
+                format="WEBP",
+                lossless=False,
+                quality=quality,
+                method=6,
+            )
         data = bytes(output.getvalue())
-    if len(data) > max_bytes:
-        raise StickerError("A figurinha ficou acima do limite de tamanho.")
-    return data
+        if len(data) <= max_bytes:
+            return data
+    raise StickerError("A figurinha ficou acima do limite de tamanho.")
 
 
 def render_animated_sticker(
@@ -62,7 +68,7 @@ def render_animated_sticker(
     max_seconds: float = 6.0,
     fps: int = 12,
     size: int = 512,
-    max_bytes: int = 2_000_000,
+    max_bytes: int = 500 * 1024,
     ffmpeg: Sequence[str] = ("ffmpeg",),
 ) -> bytes:
     """Converte GIF ou vídeo usando FFmpeg e limita duração/quadros."""
