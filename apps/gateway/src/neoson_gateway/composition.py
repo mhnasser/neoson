@@ -5,8 +5,6 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
-from openai import AsyncOpenAI
-
 from neoson_core.engine import (
     AgentLoop,
     Budget,
@@ -587,11 +585,10 @@ def build_tools(
         tools.append(ScreenView())
     if media is not None:
         sticker_vision = (
-            OpenAIStickerVision(
-                AsyncOpenAI(
-                    api_key=settings.openai_api_key.get_secret_value(), timeout=20
-                ),
+            OpenAIStickerVision.from_api_key(
+                settings.openai_api_key.get_secret_value(),
                 settings.media_vision_model,
+                timeout_seconds=20,
             )
             if settings.media_provider == "openai" and settings.openai_api_key
             else None
