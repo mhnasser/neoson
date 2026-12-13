@@ -166,6 +166,37 @@ def test_sticker_preview_is_not_delivered_with_final_output(tmp_path: Path) -> N
     assert len(store.outputs_for_run(str(context.run_id))) == 1
 
 
+class FakeStickerVision:
+    def __init__(self) -> None:
+        self.reviewed: list[bytes] = []
+
+    async def place(self, source: bytes, caption: str) -> tuple[float, float]:
+        return 0.5, 0.4
+
+    async def review(self, preview: bytes, caption: str) -> tuple[bool, float, float]:
+        self.reviewed.append(preview)
+        return len(self.reviewed) == 2, 0.5, 0.85
+
+
+def test_sticker_auto_composition_reviews_and_repositions(tmp_path: Path) -> None:
+    store = MediaAssetStore(tmp_path / "db.sqlite", tmp_path / "media")
+    source = store.save(png_bytes(), mime_type="image/png", file_name="foto.png")
+    context = ToolContext(uuid4(), uuid4())
+    vision = FakeStickerVision()
+
+    result = asyncio.run(
+        StickerCreate(store, vision=vision).run(
+            StickerCreateArguments(asset_id=source.id, caption="Quer brigar?"), context
+        )
+    )
+
+    assert result.data["kind"] == "sticker"
+    assert len(vision.reviewed) == 2
+    assert vision.reviewed[0] != vision.reviewed[1]
+    assert len(store.outputs_for_run(str(context.run_id))) == 1
+    assert store.read(cast(str, result.data["asset_id"])) == vision.reviewed[1]
+
+
 class FakeImageProvider:
     async def generate(self, prompt: str, count: int) -> list[bytes]:
         return [png_bytes() for _ in range(count)]
