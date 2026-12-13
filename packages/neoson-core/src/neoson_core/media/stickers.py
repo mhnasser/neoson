@@ -112,9 +112,7 @@ def render_animated_sticker(
         return data
 
 
-def _caption(
-    canvas: Any, caption: str, draw_type: Any, font_type: Any
-) -> None:
+def _caption(canvas: Any, caption: str, draw_type: Any, font_type: Any) -> None:
     # Imports locais e tipos genéricos mantêm o pacote importável sem Pillow instalado.
     draw = draw_type.Draw(canvas)
     font = font_type.load_default()

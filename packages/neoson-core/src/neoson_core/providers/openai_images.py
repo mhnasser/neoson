@@ -46,9 +46,7 @@ class OpenAIImageProvider:
                 size="1024x1024",
                 response_format="b64_json",
             )
-            item = next(
-                (item for item in (response.data or []) if item.b64_json), None
-            )
+            item = next((item for item in (response.data or []) if item.b64_json), None)
             if item is None:
                 raise ImageProviderError("O provedor não devolveu uma imagem.")
             return _decode(item.b64_json)
