@@ -21,6 +21,9 @@ export class Store {
           PRIMARY KEY (owner, id)
         );
         CREATE TABLE IF NOT EXISTS awaiting (owner TEXT PRIMARY KEY, ids TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS media_delivery (
+          owner TEXT PRIMARY KEY, chat TEXT NOT NULL, outputs TEXT NOT NULL
+        );
         UPDATE inbox SET state = 'uncertain' WHERE state = 'working';
       `);
       try { this.db.exec('ALTER TABLE inbox ADD COLUMN media_json TEXT'); } catch (error) {
@@ -90,5 +93,18 @@ export class Store {
   action(owner, id) {
     const row = this.db.prepare('SELECT preview FROM actions WHERE owner=? AND id=?').get(owner, id);
     return row ? JSON.parse(row.preview) : undefined;
+  }
+
+  saveMedia(owner, chat, outputs) {
+    this.db.prepare(`INSERT INTO media_delivery (owner,chat,outputs) VALUES (?,?,?)
+      ON CONFLICT(owner) DO UPDATE SET chat=excluded.chat, outputs=excluded.outputs`)
+      .run(owner, chat, JSON.stringify(outputs));
+  }
+
+  lastMedia(owner) {
+    const row = this.db.prepare('SELECT chat, outputs FROM media_delivery WHERE owner=?').get(owner);
+    if (!row) return undefined;
+    const outputs = JSON.parse(row.outputs);
+    return Array.isArray(outputs) ? { chat: row.chat, outputs } : undefined;
   }
 }

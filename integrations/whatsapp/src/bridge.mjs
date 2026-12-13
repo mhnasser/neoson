@@ -18,6 +18,7 @@ const HEARD_NOT = 'Não consegui ouvir esse áudio. Pode mandar de novo?';
 const HEARING = new Set(['invalid_transcription', 'transcription_timeout', 'speech_unavailable',
   'voice_upload_timeout', 'voice_busy']);
 const PRESENCE_DELAY_MS = 750;
+const RESEND_MEDIA = /^\s*(?:me\s+mande|manda(?:r)?|envia(?:r)?|reenvia(?:r)?)(?:\s+(?:a\s+)?(?:figurinha|sticker|imagem|foto))?[!.?\s]*$/i;
 const hour = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const day = iso => new Date(iso).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' });
 // Single-line fields must not forge extra preview lines.
@@ -235,18 +236,35 @@ export class Bridge {
             item.chat,
             item.text === '' && !item.media ? 'recording' : 'composing',
           );
-          if (item.media) {
+          const saved = !item.media && RESEND_MEDIA.test(item.text)
+            ? this.store.lastMedia(this.owner)
+            : undefined;
+          if (saved) {
+            outputs = saved.outputs;
+          } else if (item.media) {
             stage = 'upload_input';
             const uploaded = await this.gateway.upload(
               await this.media.read(item.media.path), item.media,
             );
             item.media.asset_id = uploaded.id;
           }
-          stage = 'gateway_reply';
-          const reply = item.text === '' && !item.media
-            ? await this.answerVoice(item.id)
-            : await this.answer(item.text || 'Recebi um arquivo de mídia.', item.media ? [item.media] : []);
-          outputs = this.lastMedia.splice(0);
+          let reply;
+          if (saved) {
+            reply = 'Aqui está a figurinha.';
+          } else {
+            stage = 'gateway_reply';
+            reply = item.text === '' && !item.media
+              ? await this.answerVoice(item.id)
+              : await this.answer(item.text || 'Recebi um arquivo de mídia.', item.media ? [item.media] : []);
+          }
+          if (!saved) {
+            outputs = this.lastMedia.splice(0);
+            if (outputs.length) this.store.saveMedia(
+              this.owner,
+              item.chat,
+              outputs.map(output => ({ id: output.id, kind: output.kind })),
+            );
+          }
           this.store.ready(this.owner, item.id, reply, '3EB0' + randomBytes(16).toString('hex').toUpperCase());
           item = this.store.next(this.owner);
         }
