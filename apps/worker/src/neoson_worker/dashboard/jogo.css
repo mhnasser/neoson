@@ -80,7 +80,6 @@ body {
   text-decoration: none;
 }
 .menu a[aria-current="page"] { color: var(--ouro); }
-.menu small { font: 0.8125rem/1.6 var(--mono); color: var(--texto-2); margin-left: 0.4rem; }
 
 .topo {
   display: flex;

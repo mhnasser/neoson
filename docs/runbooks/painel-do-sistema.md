@@ -27,9 +27,8 @@ Este painel é separado do [painel web](painel.md) do gateway. Aquele mostra con
 aprovações, fica só em `127.0.0.1` e pede o token. Este mostra números do hardware e, em
 `/jogo`, o jogo pessoal, só para leitura.
 
-Um menu no topo das duas páginas troca entre **Sistema** (`/`), **Jogo** (`/jogo`) e
-**Painel web** (`http://127.0.0.1:8000/painel`). O Painel web continua no gateway: só abre no
-notebook, com o túnel SSH, e o menu avisa isso.
+Um menu no topo das duas páginas troca entre **Sistema** (`/`) e **Momo's quest** (`/jogo`).
+O Painel web continua no gateway, fora deste menu: só abre no notebook, com o túnel SSH.
 
 ## Página do jogo
 

@@ -426,8 +426,8 @@ def test_every_page_has_the_menu() -> None:
     for name in ("index.html", "jogo.html"):
         html = (files("neoson_worker") / "dashboard" / name).read_text(encoding="utf-8")
         assert 'href="/"' in html and 'href="/jogo"' in html
-        assert 'href="http://127.0.0.1:8000/painel"' in html
-        assert "só no notebook, com o túnel" in html
+        assert "Momo's quest</a>" in html
+        assert "8000/painel" not in html
 
 
 def test_game_page_has_no_inline_or_remote_code() -> None:
@@ -437,7 +437,7 @@ def test_game_page_has_no_inline_or_remote_code() -> None:
     style = (folder / "jogo.css").read_text(encoding="utf-8")
     assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", page)
     assert "style=" not in page and "onclick" not in page
-    assert page.replace('href="http://127.0.0.1:8000/painel"', "").count("http") == 0
+    assert "http" not in page
     assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|eval\(", script)
     assert "style:" not in script and ".style" not in script
     assert "http" not in script and "http" not in style and "@import" not in style

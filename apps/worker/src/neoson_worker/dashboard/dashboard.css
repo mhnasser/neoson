@@ -47,7 +47,6 @@ body {
 .menu a:hover { color: var(--texto); }
 .menu a[aria-current="page"] { color: var(--texto); border-bottom-color: var(--agua); }
 .menu a:focus-visible { outline: 2px solid var(--agua); outline-offset: 2px; }
-.menu small { font-size: 0.8rem; }
 
 .topo {
   display: flex;
