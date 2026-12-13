@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+import socket
 import threading
 from datetime import date, datetime, timedelta
 from http.server import ThreadingHTTPServer
@@ -433,10 +434,12 @@ def test_font_ships_as_truetype_with_its_license() -> None:
     assert "SIL OPEN FONT LICENSE" in license_text.upper()
 
 
-def test_main_serve_reads_the_game_from_the_configured_database(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def serve_main(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, url: str | None
+) -> tuple[list[tuple[object, ...]], list[Dashboard]]:
+    """Roda `main serve` sem rede nem /proc; devolve as chamadas e o painel montado."""
     seen: list[tuple[object, ...]] = []
+    boards: list[Dashboard] = []
 
     class Server:
         def __init__(self, *args: object) -> None:
@@ -449,14 +452,79 @@ def test_main_serve_reads_the_game_from_the_configured_database(
         seen.append(args)
         return lambda params: (200, {})
 
+    def handler(board: Dashboard) -> object:
+        boards.append(board)
+        return object()
+
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NEOSON_DASHBOARD_KEY", KEY)
     monkeypatch.setenv("NEOSON_DB_PATH", str(tmp_path / "jogo.db"))
     monkeypatch.setenv("NEOSON_TIMEZONE", "America/Sao_Paulo")
     monkeypatch.setenv("NEOSON_GAME_INTEREST_PCT", "10")
+    if url is None:
+        monkeypatch.delenv("NEOSON_DASHBOARD_URL", raising=False)
+    else:
+        monkeypatch.setenv("NEOSON_DASHBOARD_URL", url)
     monkeypatch.setattr(dashboard_module, "ThreadingHTTPServer", Server)
     monkeypatch.setattr(dashboard_module, "game_reader", reader)
+    monkeypatch.setattr(dashboard_module, "handler_for", handler)
     monkeypatch.setattr(dashboard_module, "configure_logging", lambda *a, **k: None)
     monkeypatch.setattr(dashboard_module, "StatsReader", lambda: Sampler())
+    monkeypatch.setattr(socket, "gethostname", lambda: "Neoson-Pi")
     assert main(["serve", "--port", "0"]) == 0
+    return seen, boards
+
+
+def test_main_serve_reads_the_game_from_the_configured_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen, _ = serve_main(tmp_path, monkeypatch, None)
     assert seen == [(tmp_path / "jogo.db", ZONE, 10)]
+
+
+def test_main_serve_answers_the_game_only_on_its_own_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, (board,) = serve_main(tmp_path, monkeypatch, "http://192.0.2.10:8090")
+    for host in ("192.0.2.10:8090", "neoson-pi", "neoson-pi.local:8090", "localhost"):
+        assert board.respond("GET", "/api/jogo", {"Host": host}, b"")[0] == 200
+    for host in ("evil.example", "evil.example:8090", ""):
+        assert board.respond("GET", "/api/jogo", {"Host": host}, b"")[0] == 421
+
+
+def test_main_serve_refuses_a_bad_dashboard_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(SystemExit, match="NEOSON_DASHBOARD_URL"):
+        serve_main(tmp_path, monkeypatch, "ftp://192.0.2.10")
+
+
+def test_game_only_answers_on_allowed_hosts(game_db: Path) -> None:
+    """Contra DNS rebinding: um site de fora apontado para a Pi não lê o jogo."""
+    board = Dashboard(
+        Sampler(),
+        KEY,
+        game=game_reader(game_db, ZONE, 10),
+        allowed_hosts=frozenset({"neoson-pi.local", "192.0.2.10", "::1"}),
+    )
+    for host in ("neoson-pi.local", "NEOSON-PI.local:8090", "192.0.2.10:8090", "[::1]"):
+        for path in ("/jogo", "/api/jogo"):
+            assert board.respond("GET", path, {"Host": host}, b"")[0] == 200, host
+    refused = (
+        "evil.example",
+        "evil.example:8090",
+        "neoson-pi.local.evil.example",
+        "evil.example@neoson-pi.local",
+        "neoson-pi.local/x",
+        "[::1",
+        "",
+    )
+    for host in refused:
+        for path in (*GAME_FILES, "/api/jogo"):
+            status, headers, body = board.respond("GET", path, {"host": host}, b"")
+            assert status == 421, (host, path)
+            assert json.loads(body) == {"erro": "Host não permitido."}
+            assert OBSIDIAN in headers["Content-Security-Policy"]
+    assert board.respond("GET", "/api/jogo", {}, b"")[0] == 421  # sem Host
+    # A página do sistema não muda: só números do hardware, por qualquer nome.
+    assert board.respond("GET", "/", {"Host": "evil.example"}, b"")[0] == 200

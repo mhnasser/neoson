@@ -8,6 +8,7 @@ import json
 import logging
 import re
 import secrets
+import socket
 import sqlite3
 import threading
 import time
@@ -62,7 +63,10 @@ GAME_HEADERS = {
         "frame-ancestors 'none'", "frame-ancestors app://obsidian.md"
     ),
 }
+GAME_ROUTES = {*GAME_FILES, "/api/jogo"}
 GAME_UNAVAILABLE = "Jogo indisponível."
+# Nome do cabeçalho Host: [IPv6] ou nome/IPv4, porta opcional; nada de @, / etc.
+HOST = re.compile(r"(?:\[([0-9a-f:.]+)\]|([a-z0-9._-]+))(?::[0-9]{1,5})?")
 Reply = tuple[int, dict[str, str], bytes]
 GameReader = Callable[[Mapping[str, str]], tuple[int, dict[str, object]]]
 
@@ -71,6 +75,21 @@ def view(stats: Stats, machine: str) -> dict[str, object]:
     """Números da máquina com os avisos e o limite de temperatura que a página pinta."""
     hot = HOT_C[machine]
     return {**stats.model_dump(), "alerts": alerts(stats, hot), "hot_c": hot}
+
+
+def _host_name(header: str) -> str:
+    """Nome no cabeçalho Host, sem porta nem colchetes; vazio se for inválido."""
+    match = HOST.fullmatch(header.strip().lower())
+    return (match.group(1) or match.group(2)).rstrip(".") if match else ""
+
+
+def allowed_hosts(url: str | None) -> frozenset[str]:
+    """Nomes pelos quais o jogo responde: o da Pi na rede, o local e o loopback."""
+    name = socket.gethostname().lower()
+    hosts = {"localhost", "127.0.0.1", "::1", name, f"{name}.local"}
+    if url:
+        hosts.add(urlsplit(url).hostname or "")
+    return frozenset(hosts - {""})
 
 
 def _day(text: str | None, default: date) -> date:
@@ -151,9 +170,10 @@ class Dashboard:
         key: str,
         clock: Callable[[], float] = time.monotonic,
         game: GameReader | None = None,
+        allowed_hosts: frozenset[str] | None = None,
     ) -> None:
         self._sample, self._key, self._clock = sample, key.encode(), clock
-        self._game = game
+        self._game, self._hosts = game, allowed_hosts
         self._lock = threading.Lock()
         self._pi: tuple[Stats, float] | None = None
         self._notebook: tuple[Stats, float] | None = None
@@ -163,17 +183,23 @@ class Dashboard:
     ) -> Reply:
         url = urlsplit(path)
         path = url.path
+        headers = {k.lower(): v for k, v in headers.items()}
         if method == "GET" and path in FILES:
             return self._file(*FILES[path], HEADERS)
         if method == "GET" and path == "/api/estado":
             return self._json(200, self.state())
         if method == "POST" and path == "/api/notebook":
-            return self._receive({k.lower(): v for k, v in headers.items()}, body)
-        if self._game is not None and method == "GET":
+            return self._receive(headers, body)
+        if self._game is not None and method == "GET" and path in GAME_ROUTES:
+            # DNS rebinding: um site aberto por uma visita, apontado para o IP da Pi,
+            # leria o jogo como se fosse daqui; só os nomes da própria Pi respondem.
+            if self._hosts is not None and (
+                _host_name(headers.get("host", "")) not in self._hosts
+            ):
+                return self._json(421, {"erro": "Host não permitido."}, GAME_HEADERS)
             if path in GAME_FILES:
                 return self._file(*GAME_FILES[path], GAME_HEADERS)
-            if path == "/api/jogo":
-                return self._json(*self._game(dict(parse_qsl(url.query))), GAME_HEADERS)
+            return self._json(*self._game(dict(parse_qsl(url.query))), GAME_HEADERS)
         return self._json(404, {"erro": "Não encontrado."})
 
     def state(self) -> dict[str, object]:
@@ -331,7 +357,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise ConfigError(
                 "NEOSON_DASHBOARD_KEY precisa de pelo menos 16 caracteres."
             )
-        url = dashboard_url(settings.dashboard_url) if args.command == "send" else ""
+        # Na Pi a URL é opcional: diz por qual endereço a página do jogo responde.
+        url = (
+            dashboard_url(settings.dashboard_url)
+            if args.command == "send" or settings.dashboard_url
+            else ""
+        )
     except ConfigError as error:
         raise SystemExit(str(error)) from None
     configure_logging(
@@ -351,7 +382,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         server = ThreadingHTTPServer(
             (args.host, args.port),
-            handler_for(Dashboard(reader.sample, key, game=game)),
+            handler_for(
+                Dashboard(
+                    reader.sample, key, game=game, allowed_hosts=allowed_hosts(url)
+                )
+            ),
         )
         logger.info("Painel do sistema em http://%s:%s", args.host, args.port)
         server.serve_forever()
