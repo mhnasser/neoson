@@ -549,6 +549,21 @@ def test_parent_timeout_and_model_change_mark_cost_incomplete(tmp_path: Path) ->
     assert outbox_payload(mixed)["usage_complete"] is False
 
 
+@pytest.mark.parametrize("unmetered", [False, True])
+def test_tool_with_unmetered_paid_calls_marks_cost_incomplete(
+    tmp_path: Path, unmetered: bool
+) -> None:
+    class Paid(Noop):
+        async def execute(self, call: ToolCall, context: ToolContext) -> ToolResult:
+            return ToolResult(call.id, ToolResultStatus.OK, "ok", unmetered=unmetered)
+
+    db = tmp_path / "paid.db"
+    provider = ScriptedProvider([call_tool("noop"), reply("Fim.")])
+    loop = delegating_loop(db, provider, tools=Paid())
+    assert asyncio.run(loop.run(UserMessage("P."))).status is RunStatus.COMPLETED
+    assert outbox_payload(db)["usage_complete"] is (not unmetered)
+
+
 def test_external_cancellation_records_measured_usage_and_propagates(
     tmp_path: Path,
 ) -> None:

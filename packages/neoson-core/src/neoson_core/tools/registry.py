@@ -23,6 +23,7 @@ class ToolOutput:
     summary: str
     data: Mapping[str, object] = field(default_factory=dict)
     status: ToolResultStatus = ToolResultStatus.OK
+    unmetered: bool = False
 
 
 class Tool[ArgsT: BaseModel](ABC):
@@ -80,6 +81,7 @@ class ToolRegistry:
             status=output.status,
             summary=output.summary,
             data=output.data,
+            unmetered=output.unmetered,
         )
 
     def _tool(self, call: ToolCall) -> Tool[Any]:

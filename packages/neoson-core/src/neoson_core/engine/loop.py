@@ -788,6 +788,8 @@ class _Run:
         except asyncio.CancelledError:
             self.span("tool_call", call.name, "cancelled", began)
             raise
+        if result.unmetered:
+            self.usage_complete = False
         self.span(
             "tool_call",
             call.name,

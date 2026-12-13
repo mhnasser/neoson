@@ -42,6 +42,8 @@ class ToolResult:
     status: ToolResultStatus
     summary: str
     data: Mapping[str, object] = field(default_factory=dict, hash=False)
+    # A ferramenta fez chamadas pagas que o uso da execução não mede.
+    unmetered: bool = False
 
     def __post_init__(self) -> None:
         require_text(self.call_id, "ToolResult.call_id")

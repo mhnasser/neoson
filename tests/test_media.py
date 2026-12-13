@@ -105,6 +105,7 @@ def test_sticker_tools_persist_outputs_for_the_run(tmp_path: Path) -> None:
 
     assert result.data["kind"] == "sticker"
     assert len(store.outputs_for_run(str(context.run_id))) == 1
+    assert not result.unmetered
 
 
 def test_sticker_layers_combine_photos_and_two_text_blocks(tmp_path: Path) -> None:
@@ -136,34 +137,57 @@ def test_sticker_layers_combine_photos_and_two_text_blocks(tmp_path: Path) -> No
     assert len(store.outputs_for_run(str(context.run_id))) == 1
 
 
-def test_sticker_preview_is_not_delivered_with_final_output(tmp_path: Path) -> None:
+def test_caption_with_overlay_goes_to_a_band_without_covering_photos(
+    tmp_path: Path,
+) -> None:
+    image_type = pytest.importorskip("PIL.Image")
     store = MediaAssetStore(tmp_path / "db.sqlite", tmp_path / "media")
-    primary = store.save(png_bytes(), mime_type="image/png", file_name="base.png")
-    context = ToolContext(uuid4(), uuid4())
-    tool = StickerCreate(store)
-    preview = asyncio.run(
-        tool.run(
+    base = image_type.new("RGBA", (512, 512), "blue")
+    overlay = image_type.new("RGBA", (120, 120), "red")
+    primary = store.save(_png(base), mime_type="image/png", file_name="base.png")
+    extra = store.save(_png(overlay), mime_type="image/png", file_name="extra.png")
+    result = asyncio.run(
+        StickerCreate(store).run(
             StickerCreateArguments(
                 asset_id=primary.id,
-                preview_only=True,
-                text_blocks=[StickerTextBlock(text="Oi!", x=0.5, y=0.8)],
+                caption="Bom dia grupo",
+                overlays=[StickerOverlay(asset_id=extra.id, x=0.5, y=0.9)],
             ),
-            context,
+            ToolContext(uuid4(), uuid4()),
         )
     )
-    assert preview.data["kind"] == "draft"
-    assert store.outputs_for_run(str(context.run_id)) == []
 
-    final = asyncio.run(
-        tool.run(
+    output = image_type.open(io.BytesIO(store.read(cast(str, result.data["asset_id"]))))
+    pixels = output.convert("RGB").getdata()
+    red = sum(1 for r, g, b in pixels if r > 200 and g < 60 and b < 60)
+    # A foto extra encolhe com o cartão, mas continua visível por inteiro.
+    assert red > 120 * 120 * 0.4
+    assert not result.unmetered
+
+
+def test_sticker_create_rejects_bad_layers_before_paid_edits(tmp_path: Path) -> None:
+    class CountingProvider(FakeImageProvider):
+        calls = 0
+
+        async def edit(self, source: bytes, prompt: str) -> bytes:
+            CountingProvider.calls += 1
+            return source
+
+    store = MediaAssetStore(tmp_path / "db.sqlite", tmp_path / "media")
+    primary = store.save(png_bytes(), mime_type="image/png", file_name="base.png")
+    result = asyncio.run(
+        StickerCreate(store, CountingProvider()).run(
             StickerCreateArguments(
-                asset_id=cast(str, preview.data["asset_id"]),
+                asset_id=primary.id,
+                edit_prompt="adicione um chapéu",
+                overlays=[StickerOverlay(asset_id="f" * 64, x=0.5, y=0.5)],
             ),
-            context,
+            ToolContext(uuid4(), uuid4()),
         )
     )
-    assert final.data["kind"] == "sticker"
-    assert len(store.outputs_for_run(str(context.run_id))) == 1
+
+    assert result.summary == "Não encontrei uma foto adicional."
+    assert CountingProvider.calls == 0
 
 
 class FakeStickerVision:
@@ -195,6 +219,7 @@ def test_sticker_auto_composition_reviews_and_repositions(tmp_path: Path) -> Non
     assert vision.reviewed[0] != vision.reviewed[1]
     assert len(store.outputs_for_run(str(context.run_id))) == 1
     assert store.read(cast(str, result.data["asset_id"])) == vision.reviewed[1]
+    assert result.unmetered
 
 
 class FakeImageProvider:
@@ -216,6 +241,7 @@ def test_sticker_batch_creates_exactly_requested_count(tmp_path: Path) -> None:
 
     assert len(cast(list[str], result.data["asset_ids"])) == 3
     assert len(store.outputs_for_run(str(context.run_id))) == 3
+    assert result.unmetered
 
 
 def test_media_upload_and_download_are_authenticated(tmp_path: Path) -> None:

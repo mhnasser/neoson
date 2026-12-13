@@ -41,7 +41,7 @@ class OpenAIStickerVision:
             review=True,
         )
         x, y = _coordinates(data)
-        return data["ok"] is True, x, y
+        return data.get("ok") is True, x, y
 
     async def _ask(
         self, source: bytes, prompt: str, *, review: bool = False

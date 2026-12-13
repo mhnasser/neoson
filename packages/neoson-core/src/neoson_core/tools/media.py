@@ -27,7 +27,6 @@ class StickerCreateArguments(BaseModel):
     text_blocks: list["StickerTextBlock"] = Field(default_factory=list, max_length=3)
     overlays: list["StickerOverlay"] = Field(default_factory=list, max_length=3)
     edit_prompt: str | None = Field(default=None, max_length=500)
-    preview_only: bool = False
     auto_compose: bool = True
 
 
@@ -100,131 +99,99 @@ class StickerCreate(Tool[StickerCreateArguments]):
                     "disponíveis em figurinhas animadas."
                 )
             )
+        if arguments.caption and arguments.text_blocks:
+            return ToolOutput(summary="Use caption ou text_blocks, não os dois.")
+        if any(self._store.get(o.asset_id) is None for o in arguments.overlays):
+            return ToolOutput(summary="Não encontrei uma foto adicional.")
+        if self._provider is None and arguments.remove_background:
+            return ToolOutput(
+                summary="A remoção de fundo está desativada na configuração."
+            )
+        if self._provider is None and arguments.edit_prompt:
+            return ToolOutput(summary="A edição de imagens está desativada.")
+        caption = arguments.caption
+        vision = (
+            self._vision
+            if caption and arguments.auto_compose and not arguments.animated
+            else None
+        )
+        unmetered = (
+            arguments.remove_background
+            or bool(arguments.edit_prompt)
+            or vision is not None
+        )
         try:
             source = self._store.read(asset.id)
-            if arguments.remove_background:
-                if self._provider is None:
-                    return ToolOutput(
-                        summary="A remoção de fundo está desativada na configuração."
-                    )
+            if arguments.remove_background and self._provider is not None:
                 source = await self._provider.edit(
                     source,
                     "Remova o fundo, preserve o sujeito principal e devolva PNG "
                     "com transparência.",
                 )
-            if arguments.edit_prompt:
-                if self._provider is None:
-                    return ToolOutput(summary="A edição de imagens está desativada.")
+            if arguments.edit_prompt and self._provider is not None:
                 source = await self._provider.edit(source, arguments.edit_prompt)
             if arguments.animated:
                 result = render_animated_sticker(
                     source,
                     input_suffix=_suffix(asset.file_name),
                 )
-                mime = "image/webp"
                 kind = "animated_sticker"
                 name = "sticker-animada.webp"
             else:
-                overlay_layers = []
-                for overlay in arguments.overlays:
-                    if self._store.get(overlay.asset_id) is None:
-                        return ToolOutput(summary="Não encontrei uma foto adicional.")
-                    overlay_layers.append(
-                        (
-                            self._store.read(overlay.asset_id),
-                            overlay.x,
-                            overlay.y,
-                            overlay.size,
-                        )
-                    )
-                blocks = [
-                    (block.text, block.x, block.y) for block in arguments.text_blocks
+                layers = [
+                    (self._store.read(o.asset_id), o.x, o.y, o.size)
+                    for o in arguments.overlays
                 ]
-                if arguments.caption and blocks:
-                    return ToolOutput(
-                        summary="Use caption ou text_blocks, não os dois."
-                    )
-                if (
-                    arguments.caption
-                    and not blocks
-                    and arguments.auto_compose
-                    and self._vision is not None
-                ):
-                    try:
-                        base_preview = render_sticker(source, overlays=overlay_layers)
-                        x, y = await self._vision.place(base_preview, arguments.caption)
-                        preview = render_sticker(
-                            source,
-                            text_blocks=[(arguments.caption, x, y)],
-                            overlays=overlay_layers,
-                        )
-                        ok, revised_x, revised_y = await self._vision.review(
-                            preview, arguments.caption
-                        )
-                        if not ok:
-                            preview = render_sticker(
-                                source,
-                                text_blocks=[(arguments.caption, revised_x, revised_y)],
-                                overlays=overlay_layers,
-                            )
-                            ok, _, _ = await self._vision.review(
-                                preview, arguments.caption
-                            )
-                        result = (
-                            preview
-                            if ok
-                            else _fallback_caption(
-                                source, arguments.caption, overlay_layers
-                            )
-                        )
-                    except (ImageProviderError, ValueError):
-                        result = _fallback_caption(
-                            source, arguments.caption, overlay_layers
-                        )
-                else:
-                    if arguments.caption and overlay_layers:
-                        blocks.append((arguments.caption, 0.5, 0.88))
-                    result = render_sticker(
-                        source,
-                        caption=arguments.caption if not blocks else None,
-                        text_blocks=blocks,
-                        overlays=overlay_layers,
-                    )
-                mime = "image/webp"
-                kind = "draft" if arguments.preview_only else "sticker"
+                composed = (
+                    await _compose(vision, source, caption, layers)
+                    if vision is not None and caption
+                    else None
+                )
+                result = composed or render_sticker(
+                    source,
+                    caption=caption,
+                    text_blocks=[(b.text, b.x, b.y) for b in arguments.text_blocks],
+                    overlays=layers,
+                )
+                kind = "sticker"
                 name = "sticker.webp"
             output = self._store.save(
                 result,
-                mime_type=mime,
+                mime_type="image/webp",
                 file_name=name,
                 kind=kind,
                 source="edited",
                 parent_id=asset.id,
-                run_id=None if arguments.preview_only else str(context.run_id),
+                run_id=str(context.run_id),
             )
         except (MediaRejected, StickerError, ImageProviderError) as error:
-            return ToolOutput(summary=str(error))
+            return ToolOutput(summary=str(error), unmetered=unmetered)
         return ToolOutput(
-            summary=(
-                "Prévia criada para revisão; ainda não enviada."
-                if arguments.preview_only
-                else "Figurinha criada e pronta para envio pelo WhatsApp."
-            ),
+            summary="Figurinha criada e pronta para envio pelo WhatsApp.",
             data={"asset_id": output.id, "kind": output.kind},
+            unmetered=unmetered,
         )
 
 
-def _fallback_caption(
+async def _compose(
+    vision: StickerVision,
     source: bytes,
     caption: str,
-    overlays: list[tuple[bytes, float, float, float]],
-) -> bytes:
-    return render_sticker(
-        source,
-        caption=caption if not overlays else None,
-        text_blocks=[(caption, 0.5, 0.88)] if overlays else [],
-        overlays=overlays,
-    )
+    layers: list[tuple[bytes, float, float, float]],
+) -> bytes | None:
+    """Posiciona a legenda pela visão, com até duas revisões; None se não aprovar."""
+    try:
+        x, y = await vision.place(render_sticker(source, overlays=layers), caption)
+        for _ in range(2):
+            preview = render_sticker(
+                source, text_blocks=[(caption, x, y)], overlays=layers
+            )
+            ok, x, y = await vision.review(preview, caption)
+            if ok:
+                return preview
+    except (ImageProviderError, ValueError):
+        pass
+    return None
 
 
 class StickerBatch(Tool[StickerBatchArguments]):
@@ -273,7 +240,8 @@ class StickerBatch(Tool[StickerBatchArguments]):
                 parent_id = None
             if len(generated) != arguments.count:
                 return ToolOutput(
-                    summary="O provedor não devolveu todas as figurinhas solicitadas."
+                    summary="O provedor não devolveu todas as figurinhas solicitadas.",
+                    unmetered=True,
                 )
             outputs = [
                 self._store.save(
@@ -288,12 +256,13 @@ class StickerBatch(Tool[StickerBatchArguments]):
                 for index, image in enumerate(generated, 1)
             ]
         except (MediaRejected, StickerError, ImageProviderError) as error:
-            return ToolOutput(summary=str(error))
+            return ToolOutput(summary=str(error), unmetered=True)
         return ToolOutput(
             summary=(
                 f"Criei {len(outputs)} figurinhas e deixei cada uma pronta para envio."
             ),
             data={"asset_ids": [asset.id for asset in outputs]},
+            unmetered=True,
         )
 
 

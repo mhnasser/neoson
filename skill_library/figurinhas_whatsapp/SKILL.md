@@ -24,16 +24,16 @@ imagem anexada quanto para uma criação sem imagem de referência.
 6. Aguarde o resultado da ferramenta antes de afirmar que a figurinha foi criada.
    O canal envia cada saída como uma mensagem individual do WhatsApp.
 
-## Restrições
+## Composição personalizada
 
-Para composições personalizadas, use `text_blocks` com até três caixas de texto e
-coordenadas relativas `x,y` entre 0 e 1. Use `overlays` para até três fotos adicionais
-com `asset_id`, posição e tamanho relativo. `edit_prompt` solicita uma edição visual
-ao provedor, como adicionar um objeto; não o use para desenhar texto exato.
-`caption` aciona a composição e revisão visual automáticas. Para uma revisão manual
-pedida pelo dono, `preview_only=true` guarda um rascunho sem enviá-lo; a chamada
-final, sem `preview_only`, produz o sticker entregue. Se não tiver informação visual
-suficiente para posicionar camadas, prefira `caption`.
+`caption` aciona a composição e a revisão visual automáticas; é a opção padrão para
+texto. Use `text_blocks` (até três caixas, coordenadas relativas `x,y` entre 0 e 1)
+somente quando o dono indicar onde cada texto fica; não combine com `caption`. Use
+`overlays` para até três fotos adicionais com `asset_id`, posição e tamanho relativo.
+`edit_prompt` solicita uma edição visual ao provedor, como adicionar um objeto; não o
+use para desenhar texto exato. Figurinhas animadas não aceitam camadas nem edição.
+
+## Restrições
 
 - Não invente `asset_id`; use o identificador fornecido pelo anexo atual.
 - Não cubra uma pessoa ou o elemento principal com texto se houver espaço alternativo.

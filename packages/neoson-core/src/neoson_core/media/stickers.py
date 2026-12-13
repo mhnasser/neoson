@@ -26,14 +26,18 @@ def render_sticker(
     try:
         with Image.open(__import__("io").BytesIO(source)) as opened:
             image = opened.convert("RGBA")
-            if text_blocks or overlays:
-                canvas = _layered_sticker(
+            layered = bool(text_blocks or overlays)
+            if layered:
+                image = _layered_sticker(
                     image, text_blocks, overlays, size, Image, ImageDraw, ImageFont
                 )
-            elif caption and caption.strip():
+            if caption and caption.strip():
+                # Legenda em faixa própria, abaixo das camadas, sem cobrir fotos.
                 canvas = _captioned_card(
                     image, caption, size, Image, ImageDraw, ImageFont
                 )
+            elif layered:
+                canvas = image
             else:
                 canvas = _plain_sticker(image, size, Image, ImageFilter)
     except Exception as error:
