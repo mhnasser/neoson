@@ -531,7 +531,7 @@ def test_game_only_answers_on_allowed_hosts(game_db: Path) -> None:
         "evil.example",
         "evil.example:8090",
         "neoson-pi.local.evil.example",
-        "evil.example@neoson-pi.local",
+        "evil.example@localhost",
         "neoson-pi.local/x",
         "[::1",
         "",
