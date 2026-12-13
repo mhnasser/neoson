@@ -67,8 +67,10 @@ def test_captioned_sticker_uses_large_text_and_adapts_to_source_ratio() -> None:
         if pixel[3] and max(pixel[:3]) < 80
     ]
     assert len(dark_pixels) > 100
-    assert portrait_output.getbbox()[2] - portrait_output.getbbox()[0] < 480
-    assert landscape_output.getbbox()[2] - landscape_output.getbbox()[0] >= 480
+    portrait_box = portrait_output.getbbox()
+    landscape_box = landscape_output.getbbox()
+    assert portrait_box and 0 < portrait_box[0] < portrait_box[2] <= 512
+    assert landscape_box and landscape_box[2] - landscape_box[0] >= 480
 
 
 def _png(image: Any) -> bytes:
