@@ -5,6 +5,8 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
+from openai import AsyncOpenAI
+
 from neoson_core.engine import (
     AgentLoop,
     Budget,
@@ -54,7 +56,7 @@ from neoson_core.memory.search import SqliteHistorySearch
 from neoson_core.memory.session_store import SqliteConversationStore
 from neoson_core.memory.tasks import SqliteTaskStore
 from neoson_core.providers.fake_speech import FakeSpeech
-from neoson_core.providers.openai_images import OpenAIImageProvider
+from neoson_core.providers.openai_images import OpenAIImageProvider, OpenAIStickerVision
 from neoson_core.providers.openai_provider import OpenAIProvider
 from neoson_core.providers.openai_speech import OpenAISpeech
 from neoson_core.providers.piper_speech import PiperError, PiperSpeech
@@ -584,8 +586,21 @@ def build_tools(
         )
         tools.append(ScreenView())
     if media is not None:
+        sticker_vision = (
+            OpenAIStickerVision(
+                AsyncOpenAI(
+                    api_key=settings.openai_api_key.get_secret_value(), timeout=20
+                ),
+                settings.media_vision_model,
+            )
+            if settings.media_provider == "openai" and settings.openai_api_key
+            else None
+        )
         tools.extend(
-            [StickerCreate(media, image_provider), StickerBatch(media, image_provider)]
+            [
+                StickerCreate(media, image_provider, sticker_vision),
+                StickerBatch(media, image_provider),
+            ]
         )
     if settings.web_fetch_enabled:
         tools.append(

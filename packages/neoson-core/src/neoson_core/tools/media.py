@@ -4,7 +4,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from neoson_core.engine.tools import RiskLevel, ToolContext
 from neoson_core.media.assets import MediaAssetStore, MediaRejected
-from neoson_core.media.generation import ImageProvider, ImageProviderError
+from neoson_core.media.generation import (
+    ImageProvider,
+    ImageProviderError,
+    StickerVision,
+)
 from neoson_core.media.stickers import (
     StickerError,
     render_animated_sticker,
@@ -24,6 +28,7 @@ class StickerCreateArguments(BaseModel):
     overlays: list["StickerOverlay"] = Field(default_factory=list, max_length=3)
     edit_prompt: str | None = Field(default=None, max_length=500)
     preview_only: bool = False
+    auto_compose: bool = True
 
 
 class StickerTextBlock(BaseModel):
@@ -68,10 +73,14 @@ class StickerCreate(Tool[StickerCreateArguments]):
     arguments = StickerCreateArguments
 
     def __init__(
-        self, store: MediaAssetStore, provider: ImageProvider | None = None
+        self,
+        store: MediaAssetStore,
+        provider: ImageProvider | None = None,
+        vision: StickerVision | None = None,
     ) -> None:
         self._store = store
         self._provider = provider
+        self._vision = vision
 
     async def run(
         self, arguments: StickerCreateArguments, context: ToolContext
@@ -79,6 +88,18 @@ class StickerCreate(Tool[StickerCreateArguments]):
         asset = self._store.get(arguments.asset_id)
         if asset is None:
             return ToolOutput(summary="Não encontrei esse arquivo recebido.")
+        if arguments.animated and (
+            arguments.text_blocks
+            or arguments.overlays
+            or arguments.edit_prompt
+            or arguments.remove_background
+        ):
+            return ToolOutput(
+                summary=(
+                    "Camadas, remoção de fundo e edição por prompt ainda não estão "
+                    "disponíveis em figurinhas animadas."
+                )
+            )
         try:
             source = self._store.read(asset.id)
             if arguments.remove_background:
@@ -123,14 +144,52 @@ class StickerCreate(Tool[StickerCreateArguments]):
                     return ToolOutput(
                         summary="Use caption ou text_blocks, não os dois."
                     )
-                if arguments.caption and overlay_layers:
-                    blocks.append((arguments.caption, 0.5, 0.88))
-                result = render_sticker(
-                    source,
-                    caption=arguments.caption,
-                    text_blocks=blocks,
-                    overlays=overlay_layers,
-                )
+                if (
+                    arguments.caption
+                    and not blocks
+                    and arguments.auto_compose
+                    and self._vision is not None
+                ):
+                    try:
+                        base_preview = render_sticker(source, overlays=overlay_layers)
+                        x, y = await self._vision.place(base_preview, arguments.caption)
+                        preview = render_sticker(
+                            source,
+                            text_blocks=[(arguments.caption, x, y)],
+                            overlays=overlay_layers,
+                        )
+                        ok, revised_x, revised_y = await self._vision.review(
+                            preview, arguments.caption
+                        )
+                        if not ok:
+                            preview = render_sticker(
+                                source,
+                                text_blocks=[(arguments.caption, revised_x, revised_y)],
+                                overlays=overlay_layers,
+                            )
+                            ok, _, _ = await self._vision.review(
+                                preview, arguments.caption
+                            )
+                        result = (
+                            preview
+                            if ok
+                            else _fallback_caption(
+                                source, arguments.caption, overlay_layers
+                            )
+                        )
+                    except (ImageProviderError, ValueError):
+                        result = _fallback_caption(
+                            source, arguments.caption, overlay_layers
+                        )
+                else:
+                    if arguments.caption and overlay_layers:
+                        blocks.append((arguments.caption, 0.5, 0.88))
+                    result = render_sticker(
+                        source,
+                        caption=arguments.caption if not blocks else None,
+                        text_blocks=blocks,
+                        overlays=overlay_layers,
+                    )
                 mime = "image/webp"
                 kind = "draft" if arguments.preview_only else "sticker"
                 name = "sticker.webp"
@@ -153,6 +212,19 @@ class StickerCreate(Tool[StickerCreateArguments]):
             ),
             data={"asset_id": output.id, "kind": output.kind},
         )
+
+
+def _fallback_caption(
+    source: bytes,
+    caption: str,
+    overlays: list[tuple[bytes, float, float, float]],
+) -> bytes:
+    return render_sticker(
+        source,
+        caption=caption if not overlays else None,
+        text_blocks=[(caption, 0.5, 0.88)] if overlays else [],
+        overlays=overlays,
+    )
 
 
 class StickerBatch(Tool[StickerBatchArguments]):
