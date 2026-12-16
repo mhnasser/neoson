@@ -29,7 +29,7 @@ SERVICES = {
     "dashboard": ("neoson-worker", "neoson_worker.dashboard", "serve"),
     # Notebook: envia os números ao painel da Pi; não abre porta.
     "dashboard-send": ("neoson-worker", "neoson_worker.dashboard", "send"),
-    # Pi: backup local verificado (opcional; a implantação atual usa `backup-pull`).
+    # Pi: backup local verificado, guarda os 7 mais novos (implantação atual).
     "backup": ("neoson-worker", "neoson_worker.backup_main", "create", "--keep", "7"),
     # Notebook: recebe o backup gerado na hora pela Pi e guarda só o mais novo. O alias
     # SSH usa a chave presa ao `export` na Pi (runbook de backup).

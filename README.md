@@ -4,11 +4,12 @@ Assistente pessoal de IA com interface física, motor Python próprio, memória,
 contínua. A especificação técnica e os diagramas estão em [`docs/architecture/`](docs/architecture/);
 as decisões de arquitetura, em [`docs/decisions/`](docs/decisions/).
 
-> **Estado:** em uso diário numa Raspberry Pi 5, com um notebook como nó de processamento
+> **Estado:** em uso diário numa Raspberry Pi 5, que roda tudo sozinha; um notebook pode
+> entrar como nó de processamento opcional
 > ([ADR-022](docs/decisions/ADR-022-Pi-Core-Compute-Node.md)). Hoje o NeoSon:
 >
-> - conversa por voz no robô: wake word "Ei NeoSon", transcrição pela OpenAI ou por Whisper no
->   notebook e fala local com Piper em streaming. Tem rosto animado na tela de 7", aprovação de
+> - conversa por voz no robô: wake word "Ei NeoSon", transcrição pela OpenAI ou por Whisper
+>   local e fala local com Piper em streaming. Tem rosto animado na tela de 7", aprovação de
 >   ações pelo toque, status no display do peito e descrição da câmera quando pedida;
 > - conversa pelo WhatsApp, por texto e áudio, através de uma ponte local;
 > - lê a agenda e o e-mail do Outlook, cria, altera ou exclui compromissos (inclusive
@@ -101,7 +102,7 @@ por I2C; veja o [runbook do display do peito](docs/runbooks/display-do-peito.md)
 o `neoson-face` mostra o rosto animado do robô em tela cheia; veja o
 [runbook do rosto](docs/runbooks/rosto-do-robo.md).
 Na rede de casa, um [painel do sistema](docs/runbooks/painel-do-sistema.md) sem senha mostra
-CPU, memória, disco, temperatura e serviços da Pi e do notebook, só para leitura.
+CPU, memória, disco, temperatura e serviços da Pi (e do notebook, quando houver), só para leitura.
 Para responder a pedidos de observação do entorno, o gateway pode analisar uma foto
 da câmera da Pi sob demanda; a função vem desligada. Veja o
 [runbook de visão pela câmera](docs/runbooks/camera-look.md).

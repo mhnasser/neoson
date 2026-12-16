@@ -31,7 +31,7 @@ pastas `neoson-backup-AAAAMMDD-HHMMSS` do mesmo destino; outras pastas nunca sã
 recém-criado nunca é apagado, mesmo que a Pi (sem relógio de hardware) ligue com a hora atrasada.
 Sem `--keep`, nada é apagado.
 
-## Backup diário no notebook, sem cópias na Pi (implantação atual)
+## Backup diário no notebook, sem cópias na Pi (modo anterior)
 
 A Pi não guarda backups. Todo dia às 03:30 o notebook pede um backup novo, a Pi o gera numa
 pasta temporária, envia como tar pelo SSH e apaga a pasta. O notebook confere a cópia
@@ -71,7 +71,7 @@ Com uma só cópia, um problema só percebido dias depois já estará nela: rest
 do último backup. Para restaurar na Pi, copie a pasta do notebook para a Pi e use `restore`
 (seção abaixo).
 
-## Backup diário na Pi e cópia no PC (modo anterior)
+## Backup diário na Pi e cópia no PC (implantação atual)
 
 Na Pi, o instalador cria o serviço e o timer (`neoson-backup.timer`, todo dia às 03:30 com
 atraso aleatório de até 10 min; `Persistent=true` executa depois do boot se a Pi estava

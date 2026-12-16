@@ -87,3 +87,11 @@ fonte esquecida, rede indisponível, limite de recursos e restauração de backu
 em destino descartável. O aceite operacional exige uma semana sem intervenção
 manual no núcleo, com filas/erros registrados e recuperação de serviços. Essa
 validação ainda não foi executada.
+
+## Emenda (2026-12-16): Pi sem notebook
+
+O notebook deixou a instalação. A Pi processa PDFs e imagens com o worker local
+`neoson-docs process` (serviço `documents`, com prioridade baixa e um núcleo para o
+OCR, para não disputar CPU com a voz), gera o backup diário e o PC copia dela. A API
+de processamento fica desligada (`NEOSON_COMPUTE_ENABLED=false`); o desenho acima
+continua válido para um nó futuro.
