@@ -208,7 +208,11 @@ export class Gateway {
       signal: AbortSignal.timeout(150_000), redirect: 'error',
     });
     if (!response.ok) throw Object.assign(new Error('media_download_failed'), { status: response.status });
-    return { data: Buffer.from(await response.arrayBuffer()), kind: response.headers.get('x-neoson-media-kind') };
+    return {
+      data: Buffer.from(await response.arrayBuffer()),
+      kind: response.headers.get('x-neoson-media-kind'),
+      mimeType: response.headers.get('content-type')?.split(';', 1)[0],
+    };
   }
 }
 
@@ -353,8 +357,8 @@ export class Bridge {
             : downloaded.kind === 'sticker'
               ? { sticker: downloaded.data, mimetype: 'image/webp', isAnimated: false }
               : downloaded.kind === 'video'
-                ? { video: downloaded.data, gifPlayback: true }
-                : { image: downloaded.data };
+                ? { video: downloaded.data, mimetype: downloaded.mimeType || 'video/mp4', gifPlayback: true }
+                : { image: downloaded.data, mimetype: downloaded.mimeType || 'image/png' };
           stage = `send_output:${downloaded.kind}`;
           await send(content);
         }

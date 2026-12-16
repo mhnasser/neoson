@@ -47,6 +47,7 @@ from neoson_core.infrastructure.speech_usage import SqliteSpeechUsage
 from neoson_core.media.assets import MediaAssetStore
 from neoson_core.media.cutout import BiRefNetCutout
 from neoson_core.media.generation import ImageProvider
+from neoson_core.media.studio import StudioDraftStore
 from neoson_core.memory.autonomy import SqliteAutonomy
 from neoson_core.memory.background_budget import SqliteBackgroundBudget
 from neoson_core.memory.curated import SqliteCuratedMemory
@@ -95,6 +96,7 @@ from neoson_core.tools.game import (
 from neoson_core.tools.goals import GoalCreate, GoalList, GoalUpdate
 from neoson_core.tools.mail_triage import EmailFlag, EmailMove, EmailReplyDraft
 from neoson_core.tools.media import StickerBatch, StickerCreate
+from neoson_core.tools.media_studio import PhotoStudio
 from neoson_core.tools.memory_facts import MemoryForget, MemorySave
 from neoson_core.tools.memory_search import MemorySearch
 from neoson_core.tools.microsoft_oauth import MicrosoftOAuth
@@ -209,6 +211,7 @@ OPTIONAL_TOOL_NAMES = (
     BrowserFill.name,
     BrowserSubmit.name,
     CodeCheck.name,
+    PhotoStudio.name,
 )
 SKILL_TOOL_NAMES = TOOL_NAMES + OPTIONAL_TOOL_NAMES
 
@@ -825,6 +828,13 @@ def build_tools(
                     media,
                     document_store(settings),
                     extract=settings.memory_graph_enabled,
+                ),
+                PhotoStudio(
+                    media,
+                    StudioDraftStore(settings.db_path),
+                    image_provider,
+                    sticker_vision,
+                    cutout,
                 ),
             ]
         )

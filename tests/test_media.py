@@ -9,7 +9,9 @@ from fastapi.testclient import TestClient
 
 from neoson_core.engine.tools import ToolContext
 from neoson_core.media.assets import MediaAssetStore
+from neoson_core.media.generation import TextRegion
 from neoson_core.media.stickers import render_sticker
+from neoson_core.media.studio import StudioDraftStore
 from neoson_core.tools.media import (
     StickerBatch,
     StickerBatchArguments,
@@ -18,6 +20,7 @@ from neoson_core.tools.media import (
     StickerOverlay,
     StickerTextBlock,
 )
+from neoson_core.tools.media_studio import PhotoStudio, PhotoStudioArguments
 from neoson_gateway.app import create_app
 
 TOKEN = "media-token"
@@ -109,7 +112,9 @@ def test_band_theme_colors_the_band(theme: str, light: bool) -> None:
 def test_auto_layout_puts_portrait_text_in_a_side_panel() -> None:
     image_type = pytest.importorskip("PIL.Image")
     data = render_sticker(
-        _png(image_type.new("RGBA", (900, 1600), PHOTO)), caption="quero Tete neça"
+        _png(image_type.new("RGBA", (900, 1600), PHOTO)),
+        caption="quero Tete neça",
+        layout="auto",
     )
 
     card, photo, dark = _regions(data)
@@ -372,6 +377,154 @@ def test_birefnet_cutout_masks_and_crops_to_the_subject() -> None:
     assert image.mode == "RGBA"
     assert abs(image.width - 200) <= 4 and abs(image.height - 100) <= 4
     assert image.getpixel((image.width // 2, image.height // 2))[3] == 255
+
+
+class Studio:
+    """Studio com recorte falso: o sujeito é o retângulo central da foto."""
+
+    def __init__(self, tmp_path: Path, vision: Any = None, cutout: bool = True) -> None:
+        self.db = tmp_path / "db.sqlite"
+        self.store = MediaAssetStore(self.db, tmp_path / "media")
+        self.session = uuid4()
+        self.vision = vision
+        self.cuts = 0
+        self.cutout = self._cut if cutout else None
+
+    def _cut(self, data: bytes, *, crop: bool = True) -> bytes:
+        image_type = pytest.importorskip("PIL.Image")
+        assert not crop
+        self.cuts += 1
+        with image_type.open(io.BytesIO(data)) as opened:
+            image = opened.convert("RGB")
+        mask = image_type.new("L", image.size, 0)
+        w, h = image.size
+        mask.paste(255, (w // 4, h // 4, 3 * w // 4, 3 * h // 4))
+        image.putalpha(mask)
+        return _png(image)
+
+    def photo(self, size: tuple[int, int], color: Any = PHOTO) -> str:
+        image_type = pytest.importorskip("PIL.Image")
+        output = io.BytesIO()
+        image_type.new("RGB", size, color).save(output, format="JPEG")
+        return self.store.save(
+            output.getvalue(), mime_type="image/jpeg", file_name="foto.jpg"
+        ).id
+
+    def do(self, run_id: Any = None, **arguments: Any) -> Any:
+        # Ferramenta e rascunho novos a cada passo, como depois de um reinício.
+        studio = PhotoStudio(
+            self.store, StudioDraftStore(self.db), None, self.vision, self.cutout
+        )
+        return asyncio.run(
+            studio.run(
+                PhotoStudioArguments(**arguments),
+                ToolContext(run_id or uuid4(), self.session),
+            )
+        )
+
+    def image(self, result: Any) -> Any:
+        image_type = pytest.importorskip("PIL.Image")
+        image = image_type.open(io.BytesIO(self.store.read(result.data["asset_id"])))
+        assert image.format in ("PNG", "WEBP")
+        return image.convert("RGBA")
+
+
+def test_studio_keeps_the_draft_across_restarts_and_undoes(tmp_path: Path) -> None:
+    studio = Studio(tmp_path)
+    studio.do(operation="start", asset_id=studio.photo((300, 600), "blue"))
+    layered = studio.image(
+        studio.do(operation="add_layer", asset_id=studio.photo((80, 80), "red"))
+    )
+    assert layered.size == (512, 1024)
+    assert layered.getpixel((256, 512))[0] > 200
+
+    undone = studio.do(operation="undo")
+    assert studio.image(undone).getpixel((256, 512))[2] > 200
+    assert "Desfiz" in undone.summary
+    assert "Não há alteração" in studio.do(operation="undo").summary
+
+
+def test_studio_survives_a_broken_layer(tmp_path: Path) -> None:
+    studio = Studio(tmp_path)
+    studio.do(operation="start", asset_id=studio.photo((200, 200)))
+    broken = studio.store.save(b"nada", mime_type="image/png", file_name="x.png")
+    assert not studio.do(operation="add_layer", asset_id=broken.id).data
+    assert studio.do(operation="add_layer", asset_id=studio.photo((50, 50))).data
+
+
+def test_studio_background_cuts_the_subject_and_keeps_the_framing(
+    tmp_path: Path,
+) -> None:
+    studio = Studio(tmp_path)
+    studio.do(operation="start", asset_id=studio.photo((600, 300)))
+    result = studio.do(operation="replace_background", background="#00FF00")
+    image = studio.image(result)
+    assert studio.cuts == 1 and not result.unmetered
+    assert image.size == (1024, 512)
+    assert image.getpixel((5, 5)) == (0, 255, 0, 255)
+    assert image.getpixel((512, 256))[1] < 250
+
+
+def test_studio_without_cutout_refuses_and_keeps_the_draft(tmp_path: Path) -> None:
+    studio = Studio(tmp_path, cutout=False)
+    studio.do(operation="start", asset_id=studio.photo((200, 200)))
+    refused = studio.do(operation="remove_background")
+    assert refused.summary == "A remoção de fundo está desativada na configuração."
+    assert studio.do(operation="preview").data["kind"] == "image"
+
+
+def test_studio_run_delivers_only_the_last_version(tmp_path: Path) -> None:
+    studio = Studio(tmp_path)
+    run = uuid4()
+    studio.do(run, operation="start", asset_id=studio.photo((200, 200)))
+    cut = studio.do(run, operation="remove_background")
+    outputs = studio.store.outputs_for_run(str(run))
+    assert [asset.id for asset in outputs] == [cut.data["asset_id"]]
+
+    final = studio.do(run, operation="finalize", output="sticker")
+    outputs = studio.store.outputs_for_run(str(run))
+    assert [asset.id for asset in outputs] == [final.data["asset_id"]]
+    assert final.data["kind"] == "sticker"
+    # O sujeito enche a figurinha, sem a margem transparente do recorte.
+    assert studio.image(final).getbbox()[0] < 40
+    assert "Não há um studio ativo" in studio.do(operation="preview").summary
+
+
+class FakeRegionFinder:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def analyze(self, source: bytes, caption: str) -> tuple[TextRegion, ...]:
+        self.calls += 1
+        return (TextRegion(0, 0, 0.2, 0.1), TextRegion(0.1, 0.05, 0.8, 0.2))
+
+
+@pytest.mark.parametrize("size", [(300, 600), (600, 300), (400, 400)])
+def test_studio_text_stays_inside_the_safe_region(
+    tmp_path: Path, size: tuple[int, int]
+) -> None:
+    chops = pytest.importorskip("PIL.ImageChops")
+    vision = FakeRegionFinder()
+    studio = Studio(tmp_path, vision)
+    before = studio.image(studio.do(operation="start", asset_id=studio.photo(size)))
+    after = studio.image(studio.do(operation="text", text="boa noite"))
+    left, top, right, bottom = chops.difference(
+        before.convert("RGB"), after.convert("RGB")
+    ).getbbox()
+    w, h = after.size
+    assert vision.calls == 1 and max(w, h) == 1024
+    assert left >= 0.1 * w - 1 and right <= 0.9 * w + 1
+    assert top >= 0.05 * h - 1 and bottom <= 0.25 * h + 1
+    assert bottom - top > 30
+
+
+def test_studio_band_text_is_honored_without_vision(tmp_path: Path) -> None:
+    vision = FakeRegionFinder()
+    studio = Studio(tmp_path, vision)
+    studio.do(operation="start", asset_id=studio.photo((600, 300)))
+    result = studio.do(operation="text", text="oi", layout="band", theme="black")
+    assert vision.calls == 0 and not result.unmetered
+    assert studio.image(result).height > 512
 
 
 class FakeImageProvider:

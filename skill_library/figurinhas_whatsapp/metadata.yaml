@@ -1,6 +1,6 @@
 id: figurinhas_whatsapp
-version: 1.3.0
-description: Cria figurinhas do WhatsApp com composição adaptativa e texto legível.
+version: 1.4.0
+description: Edita fotos e cria figurinhas do WhatsApp com composição adaptativa e texto legível.
 triggers:
   - criar figurinha
   - fazer figurinha
@@ -8,7 +8,10 @@ triggers:
   - figurinhas de
   - sticker para whatsapp
   - transformar em figurinha
-allowed_tools: [sticker_create, sticker_batch]
+  - editar esta foto
+  - trocar o fundo da foto
+  - montagem com fotos
+allowed_tools: [photo_studio, sticker_create, sticker_batch]
 requires_approval: false
 risk_level: low
 owner: neoson

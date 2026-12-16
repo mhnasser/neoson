@@ -39,10 +39,11 @@ CAMERA_PHOTO = "camera_photo"
 # Tiram foto: o robô solta a prévia ao vivo, porque a câmera atende um programa por vez.
 CAMERA_TOOLS = frozenset({CAMERA_LOOK, CAMERA_PHOTO})
 VOICE_REPLY = "voice_reply"
+PHOTO_STUDIO = "photo_studio"
 # A foto volta como anexo da resposta, e só a ponte do WhatsApp envia anexos e
 # notas de voz.
 # shortcut: voz e tarefas não pedem foto; liberar quando a notificação levar mídia.
-WHATSAPP_ONLY_TOOLS = frozenset({CAMERA_PHOTO, VOICE_REPLY})
+WHATSAPP_ONLY_TOOLS = frozenset({CAMERA_PHOTO, VOICE_REPLY, PHOTO_STUDIO})
 # Ferramentas de servidores MCP declarados pelo dono: `mcp_<servidor>_<ferramenta>`.
 MCP_PREFIX = "mcp_"
 # Ferramentas cuja saída vem de fora (e-mails, páginas, documentos, conversas antigas).
@@ -77,7 +78,8 @@ def offered(name: str, channel: str) -> bool:
     if name in VOICE_ONLY_TOOLS:
         return channel == "voice"
     if name in WHATSAPP_ONLY_TOOLS:
-        return channel == "whatsapp"
+        # A avaliação de skills só tem ferramentas simuladas pelas fixtures.
+        return channel in ("whatsapp", "skill_eval")
     if name in NOT_IN_TASKS and channel == "task":
         return False
     return name not in NO_VOICE_TOOLS or channel != "voice"

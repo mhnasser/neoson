@@ -7,7 +7,7 @@ from typing import Any
 
 from openai import AsyncOpenAI
 
-from neoson_core.media.generation import ImageProviderError
+from neoson_core.media.generation import ImageProviderError, TextRegion
 
 
 class OpenAIStickerVision:
@@ -32,7 +32,59 @@ class OpenAIStickerVision:
         )
         return _coordinates(data)
 
-    async def _ask(self, source: bytes, prompt: str) -> dict[str, Any]:
+    async def analyze(self, source: bytes, caption: str) -> tuple[TextRegion, ...]:
+        """Encontra regiões seguras e limita a largura da legenda localmente."""
+        data = await self._ask(
+            source,
+            "Analyze the image for a short white meme caption. Return up to four "
+            "safe rectangular regions that do not overlap faces or the main subject. "
+            "Coordinates and sizes must be between 0 and 1. Prefer the largest "
+            "high-contrast region. The exact caption is: "
+            f"{caption[:80]!r}.",
+            schema_name="sticker_regions",
+            schema={
+                "type": "object",
+                "properties": {
+                    "safe_regions": {
+                        "type": "array",
+                        "maxItems": 4,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "x": {"type": "number"},
+                                "y": {"type": "number"},
+                                "width": {"type": "number"},
+                                "height": {"type": "number"},
+                            },
+                            "required": ["x", "y", "width", "height"],
+                            "additionalProperties": False,
+                        },
+                    }
+                },
+                "required": ["safe_regions"],
+                "additionalProperties": False,
+            },
+        )
+        raw = data.get("safe_regions")
+        if not isinstance(raw, list):
+            raise ImageProviderError(
+                "A inspeção visual não encontrou uma região segura."
+            )
+        regions = tuple(_region(item) for item in raw if isinstance(item, dict))
+        if not regions:
+            raise ImageProviderError(
+                "A inspeção visual não encontrou uma região segura."
+            )
+        return regions
+
+    async def _ask(
+        self,
+        source: bytes,
+        prompt: str,
+        *,
+        schema_name: str = "sticker_place",
+        schema: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         mime = (
             "image/png"
             if source.startswith(b"\x89PNG")
@@ -44,6 +96,15 @@ class OpenAIStickerVision:
         )
         if mime is None:
             raise ImageProviderError("Formato de imagem não aceito para inspeção.")
+        response_schema = schema or {
+            "type": "object",
+            "properties": {
+                "x": {"type": "number"},
+                "y": {"type": "number"},
+            },
+            "required": ["x", "y"],
+            "additionalProperties": False,
+        }
         try:
             response = await self._client.responses.create(
                 model=self._model,
@@ -70,17 +131,9 @@ class OpenAIStickerVision:
                 text={
                     "format": {
                         "type": "json_schema",
-                        "name": "sticker_place",
+                        "name": schema_name,
                         "strict": True,
-                        "schema": {
-                            "type": "object",
-                            "properties": {
-                                "x": {"type": "number"},
-                                "y": {"type": "number"},
-                            },
-                            "required": ["x", "y"],
-                            "additionalProperties": False,
-                        },
+                        "schema": response_schema,
                     }
                 },
             )
@@ -101,6 +154,23 @@ def _coordinates(data: dict[str, Any]) -> tuple[float, float]:
     if not 0 <= x <= 1 or not 0 <= y <= 1:
         raise ImageProviderError("A inspeção visual devolveu posição fora da foto.")
     return float(x), float(y)
+
+
+def _region(data: dict[str, Any]) -> TextRegion:
+    values = tuple(data.get(key) for key in ("x", "y", "width", "height"))
+    if not all(isinstance(value, (int, float)) for value in values):
+        raise ImageProviderError("A inspeção visual retornou uma região inválida.")
+    x, y, width, height = values
+    assert isinstance(x, (int, float))
+    assert isinstance(y, (int, float))
+    assert isinstance(width, (int, float))
+    assert isinstance(height, (int, float))
+    x, y, width, height = map(float, (x, y, width, height))
+    if min(x, y, width, height) < 0 or x + width > 1 or y + height > 1:
+        raise ImageProviderError("A inspeção visual retornou uma região fora da foto.")
+    if width < 0.15 or height < 0.08:
+        raise ImageProviderError("A região segura é pequena demais para o texto.")
+    return TextRegion(x, y, width, height)
 
 
 class OpenAIImageProvider:
@@ -137,9 +207,11 @@ class OpenAIImageProvider:
 
     async def edit(self, source: bytes, prompt: str) -> bytes:
         try:
+            image = io.BytesIO(source)
+            image.name = _image_name(source)
             response = await self._client.images.edit(
                 model=self._model,
-                image=io.BytesIO(source),
+                image=image,
                 prompt=prompt,
                 size="1024x1024",
             )
@@ -151,6 +223,16 @@ class OpenAIImageProvider:
             raise
         except Exception as error:
             raise ImageProviderError("O provedor não editou a imagem.") from error
+
+
+def _image_name(source: bytes) -> str:
+    if source.startswith(b"\x89PNG"):
+        return "input.png"
+    if source.startswith(b"\xff\xd8"):
+        return "input.jpg"
+    if source.startswith(b"RIFF") and source[8:12] == b"WEBP":
+        return "input.webp"
+    return "input.png"
 
 
 def _decode(value: Any) -> bytes:

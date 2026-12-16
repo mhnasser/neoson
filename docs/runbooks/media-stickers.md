@@ -21,8 +21,8 @@ NEOSON_MEDIA_CUTOUT_MODEL=./data/models/birefnet-lite.onnx
 
 O provedor de imagens usa a mesma `OPENAI_API_KEY` do modelo de conversa. Se o
 provedor estiver `disabled`, renderização determinística de uma imagem recebida
-continua disponível, mas geração de novas imagens e edição por prompt ficam
-desativadas.
+continua disponível, mas geração de novas imagens, edição por prompt e troca do
+ambiente por descrição ficam desativadas.
 
 ### Remoção de fundo local (BiRefNet Lite)
 
@@ -72,6 +72,16 @@ ativos no SQLite; os bytes ficam em `NEOSON_MEDIA_PATH`, fora do vault.
   largura da foto), `texto do lado` ou `caixa vertical` (painel ao lado), ou
   `faixa preta`.
 - Peça `mantenha o fundo` (ou `sem recortar`) para não remover o fundo.
+- Para editar uma foto em etapas, envie a foto e peça `abra o studio` ou já descreva
+  a alteração. Cada resposta traz a prévia atual, e o rascunho fica ativo, mesmo
+  depois de reiniciar o gateway, até `finalizar` ou `cancelar`. `desfazer` volta uma
+  etapa.
+- No studio, use `remova o fundo` (recorte local, como na figurinha), `troque o fundo
+  por uma praia ao pôr do sol` ou `adicione esta foto à montagem`. Fundos locais:
+  cor `#RRGGBB`, `gradient`, `sunset` e `neon`; descrições livres enviam a foto ao
+  provedor de imagens.
+- Termine com `finalizar como foto` ou `finalizar como figurinha`. Sem formato, sai
+  uma figurinha.
 - Peça `crie 10 figurinhas de macacos em poses diferentes`.
 - Envie um GIF ou vídeo curto e peça `transforme em figurinha animada`.
 

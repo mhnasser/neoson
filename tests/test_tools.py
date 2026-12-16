@@ -24,7 +24,7 @@ from neoson_core.engine import (
     Verdict,
 )
 from neoson_core.engine.loop import TOOL_DENIED
-from neoson_core.engine.tools import ApprovalMode, fingerprint
+from neoson_core.engine.tools import ApprovalMode, fingerprint, offered
 from neoson_core.providers.fake import ScriptedProvider, call_tool, reply
 from neoson_core.routing.rules import RulesRouter
 from neoson_core.tools.calendar_fake import CalendarEvent, FakeCalendar
@@ -183,6 +183,14 @@ def test_voice_reply_is_offered_and_kept_only_in_whatsapp(channel: str) -> None:
     result = asyncio.run(agent.run(UserMessage("Manda um áudio", channel=channel)))
     offered = "voice_reply" in {s.name for s in provider.requests[0].tools}
     assert offered is result.voice_reply is (channel == "whatsapp")
+
+
+@pytest.mark.parametrize(
+    "channel,expected",
+    [("whatsapp", True), ("skill_eval", True), ("voice", False), ("http", False)],
+)
+def test_photo_studio_is_offered_only_in_whatsapp(channel: str, expected: bool) -> None:
+    assert offered("photo_studio", channel) is expected
 
 
 @pytest.mark.parametrize(

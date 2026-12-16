@@ -9,20 +9,27 @@ imagem anexada quanto para uma criação sem imagem de referência.
 ## Passos
 
 1. Identifique o tipo de pedido, o texto exato, a quantidade e o anexo disponível.
-2. Para uma imagem anexada, use `sticker_create` com o `asset_id` do anexo. Passe o
-   texto de baixo em `caption` e o de cima em `caption_top`. O fundo sai removido por
-   padrão: omita `remove_background` e passe `false` só quando o dono pedir para
-   manter o fundo (ex.: "com o fundo", "sem recortar", "não remova o fundo").
-3. Para um pedido sem anexo, ou para um lote de personagens/cenas, use
+2. Para editar uma foto em etapas (studio, montagem, trocar o fundo, prévia), use
+   `photo_studio`: `start` abre o rascunho com o `asset_id`, `add_layer` põe outra
+   foto por cima, `remove_background` recorta o sujeito, `replace_background` troca o
+   fundo, `edit` aplica uma descrição livre e `text` escreve na foto. Se já houver um
+   rascunho, continue nele. Use `undo`, `preview` e `cancel` conforme o pedido e
+   `finalize` só quando o dono disser que terminou.
+3. Para uma figurinha direta de uma imagem anexada, use `sticker_create` com o
+   `asset_id` do anexo. Passe o texto de baixo em `caption` e o de cima em
+   `caption_top`. O fundo sai removido por padrão: omita `remove_background` e passe
+   `false` só quando o dono pedir para manter o fundo (ex.: "com o fundo", "sem
+   recortar", "não remova o fundo").
+4. Para um pedido sem anexo, ou para um lote de personagens/cenas, use
    `sticker_batch` com a quantidade solicitada. Não reduza a quantidade sem explicar
    o motivo.
-4. Preserve o assunto principal e escolha a composição conforme a imagem: retrato,
+5. Preserve o assunto principal e escolha a composição conforme a imagem: retrato,
    paisagem ou quadrado são igualmente válidos. Nunca force uma imagem horizontal a
    virar retrato só para caber no sticker.
-5. Escolha o estilo do texto em `layout` conforme o pedido (veja "Estilos de texto").
+6. Escolha o estilo do texto em `layout` conforme o pedido (veja "Estilos de texto").
    Sem pedido de estilo, omita `layout` (o padrão é `meme`). Não reduza nem reescreva
    o texto pedido.
-6. Aguarde o resultado da ferramenta antes de afirmar que a figurinha foi criada.
+7. Aguarde o resultado da ferramenta antes de afirmar que a figurinha foi criada.
    O canal envia cada saída como uma mensagem individual do WhatsApp.
 
 ## Estilos de texto
@@ -47,6 +54,16 @@ Use `overlays` para até três fotos adicionais com `asset_id`, posição e tama
 relativo. `edit_prompt` solicita uma edição visual ao provedor, como adicionar um
 objeto; não o use para desenhar texto exato. Figurinhas animadas não aceitam camadas
 nem edição.
+
+## Studio conversacional
+
+- A primeira foto abre um rascunho por sessão; fotos seguintes podem entrar como
+  camadas com `add_layer`.
+- “Troque o fundo por …” aceita em `background` uma cor `#RRGGBB`, `gradient`,
+  `sunset` ou `neon`; para qualquer outro ambiente, descreva-o em `prompt`.
+- “Faça uma montagem …” usa `edit` e preserva as fotos já compostas como referência.
+- `finalize` entrega `photo` quando o dono pedir foto/imagem e `sticker` quando pedir
+  figurinha; `finalizar` sem formato usa sticker.
 
 ## Restrições
 

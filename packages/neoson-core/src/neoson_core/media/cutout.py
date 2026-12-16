@@ -12,6 +12,13 @@ _MEAN = (0.485, 0.456, 0.406)
 _STD = (0.229, 0.224, 0.225)
 
 
+def subject_box(image: Any) -> tuple[int, int, int, int] | None:
+    """Onde o sujeito está numa imagem RGBA, sem contar a névoa quase transparente."""
+    alpha = image.getchannel("A").point(lambda a: 255 if a > 24 else 0)
+    box: tuple[int, int, int, int] | None = alpha.getbbox()
+    return box
+
+
 class BiRefNetCutout:
     """Carrega o modelo no primeiro uso e faz um recorte por vez (memória da Pi)."""
 
@@ -20,8 +27,8 @@ class BiRefNetCutout:
         self._session: Any = None
         self._lock = threading.Lock()
 
-    def __call__(self, source: bytes) -> bytes:
-        """PNG do sujeito com fundo transparente, cortado rente ao sujeito."""
+    def __call__(self, source: bytes, *, crop: bool = True) -> bytes:
+        """PNG do sujeito com fundo transparente; `crop` corta rente ao sujeito."""
         try:
             import numpy as np
             from PIL import Image, ImageChops
@@ -48,12 +55,11 @@ class BiRefNetCutout:
             image.size, Image.Resampling.LANCZOS
         )
         image.putalpha(ImageChops.multiply(image.getchannel("A"), mask))
-        # Ignora a névoa quase transparente ao medir onde o sujeito está.
-        box = image.getchannel("A").point(lambda a: 255 if a > 24 else 0).getbbox()
+        box = subject_box(image)
         if box is None:
             raise StickerError("Não encontrei um sujeito para recortar nessa foto.")
         output = io.BytesIO()
-        image.crop(box).save(output, format="PNG")
+        (image.crop(box) if crop else image).save(output, format="PNG")
         return output.getvalue()
 
     def _load(self) -> Any:

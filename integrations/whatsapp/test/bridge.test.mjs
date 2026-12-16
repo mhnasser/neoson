@@ -496,6 +496,27 @@ test('receives an image, uploads it and sends the generated sticker output', asy
   assert.deepEqual(sent[3][1], { sticker: Buffer.from('webp'), mimetype: 'image/webp', isAnimated: false });
 });
 
+test('sends an edited photo with its explicit MIME type', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'neoson-whatsapp-photo-'));
+  const store = new Store(directory);
+  const sent = [];
+  const gateway = {
+    request: async () => ({ ...response, text: 'Aqui está a prévia.', media: [{
+      id: 'd'.repeat(32), kind: 'image', mime_type: 'image/png', file_name: 'preview.png', size_bytes: 4,
+    }] }),
+    upload: async () => ({ id: 'media-asset-' + 'a'.repeat(22) }),
+    downloadMedia: async () => ({ data: Buffer.from('png'), kind: 'image', mimeType: 'image/png' }),
+  };
+  const bridge = new Bridge({ owner, store, gateway, send: async (...args) => sent.push(args), notify: () => {},
+    media: { download: async () => Buffer.from('png'), save: async (data, metadata) => ({ ...metadata, path: 'local.png' }), read: async () => Buffer.from('png') },
+  });
+  bridge.online = true;
+  t.after(() => { store.close(); rmSync(directory, { recursive: true }); });
+
+  await bridge.accept({ type: 'notify', messages: [message('PHOTO1', 'edite esta foto')] });
+  assert.deepEqual(sent[1][1], { image: Buffer.from('png'), mimetype: 'image/png' });
+});
+
 test('the last media output survives a bridge restart', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'neoson-whatsapp-media-'));
   let store = new Store(directory);

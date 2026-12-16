@@ -134,6 +134,15 @@ class MediaAssetStore:
             raise MediaRejected("Hash do ativo de mídia não confere.")
         return data
 
+    def withdraw(self, run_id: str, file_name: str) -> None:
+        """Tira da entrega da execução as versões já substituídas; o arquivo fica."""
+        with self._connection() as connection, transaction(connection):
+            connection.execute(
+                "UPDATE media_assets SET run_id = NULL "
+                "WHERE run_id = ? AND file_name = ?",
+                (run_id, file_name),
+            )
+
     def outputs_for_run(self, run_id: str) -> list[MediaAsset]:
         with self._connection() as connection:
             rows = connection.execute(

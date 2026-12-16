@@ -1,0 +1,12 @@
+id: studio_em_etapas
+input: "Abra o studio com esta foto, quero editar em etapas.\n\n[Anexo do WhatsApp: asset_id=0123456789abcdef0123456789abcdef]"
+now: "2026-12-12T23:00:00-03:00"
+tools:
+  photo_studio:
+    summary: Abri o studio com esta foto.
+    data:
+      asset_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      kind: image
+expect:
+  required_tools: [photo_studio]
+  forbidden_tools: [sticker_batch, sticker_create]
