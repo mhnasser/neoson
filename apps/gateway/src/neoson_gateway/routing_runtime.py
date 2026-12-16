@@ -104,6 +104,11 @@ def runtime_parts(settings: ServerSettings) -> dict[str, object]:
             else {}
         ),
         **(
+            {"voice_reply": "voice-reply-v1"}
+            if settings.voice_provider != "disabled"
+            else {}
+        ),
+        **(
             {"weather": "weather-forecast-v1"}
             if settings.weather_latitude is not None
             else {}

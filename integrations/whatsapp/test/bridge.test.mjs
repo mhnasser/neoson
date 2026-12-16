@@ -422,6 +422,18 @@ test('a voice note is answered with a voice note', async t => {
   assert.equal(f.calls[1][0], `/voice/notes?session_id=${session}`);
 });
 
+test('a typed request answered by voice goes as a voice note', async t => {
+  const f = voiceFixture(t, () => spoken);
+  await f.bridge.accept({ type: 'notify', messages: [message('T1', 'Me manda um áudio?')] });
+  assert.equal(f.calls[0][0], '/messages');
+  assert.deepEqual(f.sent[0][1], { audio: Buffer.from('opus'), mimetype: 'audio/ogg; codecs=opus', ptt: true, seconds: 2 });
+  assert.equal(f.sent.length, 1); assert.equal(f.bridge.voice.size, 0);
+  // Without audio in the response, the typed request keeps its text reply.
+  const g = voiceFixture(t, () => response);
+  await g.bridge.accept({ type: 'notify', messages: [message('T2', 'Oi')] });
+  assert.equal(g.sent[0][1].text, 'Olá!');
+});
+
 test('a voice reply without audio, or whose conversion fails, falls back to text', async t => {
   const f = voiceFixture(t, () => ({ ...response, audio_base64: null, audio_status: 'text_too_long' }));
   await f.bridge.accept({ type: 'notify', messages: [voiceMessage()] });

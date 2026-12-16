@@ -33,3 +33,6 @@ class MessageResponse(BaseModel):
     # Acrescentado depois da v1 inicial: opcional, para clientes antigos (ADR-005).
     session_id: UUID | None = None
     media: list[MediaOutput] = Field(default_factory=list, max_length=32)
+    # Resposta falada (WAV), quando o modelo escolheu responder por áudio.
+    audio_base64: str | None = None
+    audio_seconds: float | None = Field(default=None, gt=0)

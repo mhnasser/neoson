@@ -18,6 +18,8 @@ class UserMessage:
     session_id: UUID | None = None
     channel: str = "http"
     principal: str | None = None
+    # Chegou como áudio e foi transcrita (robô ou nota de voz do WhatsApp).
+    spoken: bool = False
     on_activity: ActivityObserver | None = field(
         default=None, repr=False, compare=False
     )
@@ -40,6 +42,8 @@ class RunResult:
     session_id: UUID | None = None
     end_conversation: bool = False
     screen: ScreenChoice | None = None
+    # A resposta deve ir como nota de voz (pedido digitado no WhatsApp).
+    voice_reply: bool = False
 
 
 class Engine(Protocol):

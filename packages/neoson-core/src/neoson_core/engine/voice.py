@@ -623,6 +623,7 @@ class VoicePipeline:
                             session_id,
                             channel=self.channel,
                             principal=principal,
+                            spoken=True,
                             on_activity=on_activity,
                             on_text=None if streamer is None else streamer.text,
                         )

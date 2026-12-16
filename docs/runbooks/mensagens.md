@@ -62,8 +62,11 @@ modelo com contexto.
 ## Áudios
 
 O áudio do proprietário é convertido para WAV pela ponte, transcrito pelo gateway e
-tratado como texto na mesma conversa e memória. Só um áudio de entrada recebe
-resposta em voz; respostas longas, prévias de aprovação e falhas seguem em texto.
+tratado como texto na mesma conversa e memória. O modelo é avisado, naquele turno,
+de que a mensagem veio de um áudio e de que a resposta volta em voz. Um áudio de
+entrada recebe resposta em voz; uma mensagem digitada também, quando o dono pede um
+áudio e o modelo usa `voice_reply` (oferecida só no WhatsApp e com a voz habilitada).
+Respostas longas, prévias de aprovação e falhas seguem em texto.
 
 - Limites: 3 minutos e 5 MiB. Acima disso: `Mande áudios de até 3 minutos.`
 - Áudio perdido após reinício, ilegível ou silencioso:

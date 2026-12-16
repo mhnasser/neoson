@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import hmac
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
@@ -80,7 +81,10 @@ def require_token(
 
 
 def messages_router(
-    engine: Engine, api_token: str, media_store: MediaAssetStore | None = None
+    engine: Engine,
+    api_token: str,
+    media_store: MediaAssetStore | None = None,
+    speech: VoicePipeline | None = None,
 ) -> APIRouter:
     router = APIRouter(
         prefix="/api/v1",
@@ -117,11 +121,23 @@ def messages_router(
                     code="session_not_found", message="Sessão não encontrada."
                 ),
             )
+        spoken = (
+            await speech.say(result.text)
+            if speech is not None
+            and result.voice_reply
+            and result.status is RunStatus.COMPLETED
+            else None
+        )
         return MessageResponse(
             run_id=result.run_id,
             text=result.text,
             status=_STATUS[result.status],
             session_id=result.session_id,
+            # Sem áudio (síntese falhou ou texto longo), a ponte manda o texto.
+            audio_base64=None
+            if spoken is None
+            else base64.b64encode(spoken.wav).decode("ascii"),
+            audio_seconds=None if spoken is None else spoken.seconds,
             media=(
                 []
                 if media_store is None
@@ -188,7 +204,7 @@ def create_app(
 
     app = FastAPI(title="NeoSon Gateway", version=__version__, lifespan=lifespan)
     app.include_router(health)
-    app.include_router(messages_router(engine, api_token, media_store))
+    app.include_router(messages_router(engine, api_token, media_store, voice_notes))
     if media_store is not None:
         app.include_router(media_router(media_store, require_token(api_token)))
     if compute is not None and compute_api_token is not None:

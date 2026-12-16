@@ -203,7 +203,9 @@ def test_http_roundtrip_preserves_identity_session_and_audio(
     assert value.protocol_version == 1 and not value.simulated
     assert response.headers["cache-control"] == "no-store"
     assert value.audio_base64 and base64.b64decode(value.audio_base64) == WAV
-    assert engine.received == [UserMessage(PRIVATE, session, "voice", "http-owner")]
+    assert engine.received == [
+        UserMessage(PRIVATE, session, "voice", "http-owner", spoken=True)
+    ]
     assert speech.outputs == [engine.result.text]
 
 
@@ -714,8 +716,32 @@ def test_voice_note_route_answers_with_joined_audio(
     value = VoiceResponse.model_validate(response.json())
     assert value.audio_seconds == pytest.approx(0.2)
     assert value.audio_base64 and base64.b64decode(value.audio_base64)[:4] == b"RIFF"
-    assert engine.received[0].channel == "http"
+    assert engine.received[0].channel == "http" and engine.received[0].spoken
     assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize("voice_reply", [True, False])
+def test_typed_message_goes_as_audio_only_when_the_model_chose_it(
+    parts: tuple[Engine, Speech, VoicePipeline], voice_reply: bool
+) -> None:
+    engine, _, voice = parts
+    engine.result = replace(
+        engine.result, text="Olá, pessoal!", voice_reply=voice_reply
+    )
+    http, _ = notes_client(voice)
+    response = http.post(
+        "/api/v1/messages",
+        json={"text": "Me manda um áudio", "channel": "whatsapp"},
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["text"] == "Olá, pessoal!" and not engine.received[0].spoken
+    if voice_reply:
+        assert base64.b64decode(body["audio_base64"])[:4] == b"RIFF"
+        assert body["audio_seconds"] == pytest.approx(0.1)
+    else:
+        assert body["audio_base64"] is None and body["audio_seconds"] is None
 
 
 def test_voice_note_long_text_returns_text_only(

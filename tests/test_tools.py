@@ -28,7 +28,7 @@ from neoson_core.engine.tools import ApprovalMode, fingerprint
 from neoson_core.providers.fake import ScriptedProvider, call_tool, reply
 from neoson_core.routing.rules import RulesRouter
 from neoson_core.tools.calendar_fake import CalendarEvent, FakeCalendar
-from neoson_core.tools.conversation import EndConversation, ScreenView
+from neoson_core.tools.conversation import EndConversation, ScreenView, VoiceReply
 from neoson_core.tools.registry import TOOL_FAILED, Tool, ToolOutput, ToolRegistry
 
 DAY = date(2026, 10, 21)
@@ -169,6 +169,36 @@ def test_screen_view_reaches_the_result_only_in_voice(
     assert result.screen == screen and result.status is RunStatus.COMPLETED
     offered = "screen_view" in {s.name for s in provider.requests[0].tools}
     assert offered is (channel == "voice")
+
+
+@pytest.mark.parametrize("channel", ["whatsapp", "voice", "http", "task"])
+def test_voice_reply_is_offered_and_kept_only_in_whatsapp(channel: str) -> None:
+    provider = ScriptedProvider([call_tool("voice_reply", {}), reply("Oi, gente!")])
+    agent = AgentLoop(
+        provider,
+        RulesRouter("balanced"),
+        Budget(3, 5),
+        tools=ToolRegistry([VoiceReply()]),
+    )
+    result = asyncio.run(agent.run(UserMessage("Manda um áudio", channel=channel)))
+    offered = "voice_reply" in {s.name for s in provider.requests[0].tools}
+    assert offered is result.voice_reply is (channel == "whatsapp")
+
+
+@pytest.mark.parametrize(
+    "channel,spoken,noted",
+    [("whatsapp", True, True), ("whatsapp", False, False), ("voice", True, False)],
+)
+def test_whatsapp_audio_note_comes_with_the_turn(
+    channel: str, spoken: bool, noted: bool
+) -> None:
+    provider = ScriptedProvider([reply("Oi!")])
+    agent = AgentLoop(provider, RulesRouter("balanced"), Budget(3, 5))
+    asyncio.run(agent.run(UserMessage("oi", channel=channel, spoken=spoken)))
+    messages = provider.requests[0].messages
+    # No início do prompt (cache) nunca muda; vai junto da hora, antes da mensagem.
+    assert "chegou como áudio" not in messages[0].content
+    assert ("chegou como áudio do WhatsApp" in messages[-2].content) is noted
 
 
 def test_policy_follows_the_risk_level() -> None:

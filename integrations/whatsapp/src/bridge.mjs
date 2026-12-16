@@ -255,7 +255,7 @@ export class Bridge {
             stage = 'gateway_reply';
             reply = item.text === '' && !item.media
               ? await this.answerVoice(item.id)
-              : await this.answer(item.text || 'Recebi um arquivo de mídia.', item.media ? [item.media] : []);
+              : await this.answer(item.text || 'Recebi um arquivo de mídia.', item.media ? [item.media] : [], item.id);
           }
           if (!saved) {
             outputs = this.lastMedia.splice(0);
@@ -342,7 +342,7 @@ export class Bridge {
     };
   }
 
-  async answer(text, media = []) {
+  async answer(text, media = [], id = undefined) {
     if (text.length > 8000) return 'Envie até 8.000 caracteres por mensagem.';
     const awaiting = this.store.awaiting(this.owner), verb = SHORT[plain(text)];
     if (awaiting && verb) {
@@ -361,9 +361,13 @@ export class Bridge {
     const note = media.length
       ? `${text}\n\n[Anexo do WhatsApp: ${media.map(item => `asset_id=${item.asset_id}`).join(', ')}]`
       : text;
-    return this.settle(await this.gateway.request('/messages', {
+    const response = await this.gateway.request('/messages', {
       protocol_version: 1, channel: 'whatsapp', text: note, ...(session ? { session_id: session } : {}),
-    }));
+    });
+    const reply = await this.settle(response);
+    // The model may choose to answer a typed message by voice.
+    if (id !== undefined) await this.keepVoice(id, response);
+    return reply;
   }
 
   async answerVoice(id) {
@@ -390,6 +394,11 @@ export class Bridge {
     const response = await this.beforeModel(() => this.gateway.request('/voice/notes' + query, wav));
     if (!response) return HEARD_NOT;
     const reply = await this.settle(response);
+    await this.keepVoice(id, response);
+    return reply;
+  }
+
+  async keepVoice(id, response) {
     if (response.status === 'completed' && typeof response.audio_base64 === 'string' && response.audio_base64
         // Baileys writes the reply to /tmp to measure it when seconds is missing, so require it.
         && Number.isFinite(response.audio_seconds) && response.audio_seconds > 0
@@ -399,7 +408,6 @@ export class Bridge {
         this.voice.set(id, { audio: opus, seconds: Math.ceil(response.audio_seconds) });
       } catch { /* the text reply goes instead */ }
     }
-    return reply;
   }
 
   // Failures known to happen before any model run get the plain "could not hear" reply.

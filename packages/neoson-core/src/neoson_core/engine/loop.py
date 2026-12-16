@@ -60,6 +60,7 @@ from neoson_core.engine.tools import (
     CAMERA_TOOLS,
     END_CONVERSATION,
     SCREEN_VIEW,
+    VOICE_REPLY,
     PolicyEngine,
     RiskLevel,
     ToolCatalog,
@@ -100,9 +101,9 @@ CHANNEL_NOTES = {"voice": VOICE_NOTE}
 CHANNEL_NOTES.update(
     {
         "whatsapp": (
-            "Canal desta conversa: WhatsApp. Responda em texto curto e natural, "
-            "usando markdown simples quando ajudar. Não dependa de recursos visuais "
-            "ou de links para transmitir o essencial."
+            "Canal desta conversa: WhatsApp. Responda de forma curta e natural; em "
+            "texto, use markdown simples quando ajudar. Não dependa de recursos "
+            "visuais ou de links para transmitir o essencial."
         ),
         "task": (
             "Canal desta execução: tarefa de fundo. Trabalhe com objetividade, não "
@@ -110,6 +111,12 @@ CHANNEL_NOTES.update(
             "sem a aprovação prevista pela política."
         ),
     }
+)
+# Por turno, fora do início do prompt (cache): áudio e texto se alternam no WhatsApp.
+WHATSAPP_AUDIO_NOTE = (
+    "A mensagem atual chegou como áudio do WhatsApp e foi transcrita automaticamente "
+    "(pode ter erros). Sua resposta será enviada como áudio: escreva como quem fala, "
+    "em frases curtas, sem markdown, listas ou links."
 )
 TOOL_UNAVAILABLE = "Ferramenta indisponível no momento."
 TOOL_DENIED = "Ação não permitida pela política de segurança."
@@ -380,7 +387,15 @@ class AgentLoop:
             await self._system_message(run.skills.system_index(), message.channel, run),
             *history,
             # Hora só aqui, fora do histórico: o início do prompt segue igual (cache).
-            Message(role=Role.SYSTEM, content=f"Hora atual: {now:%H:%M (UTC%:z)}."),
+            Message(
+                role=Role.SYSTEM,
+                content=f"Hora atual: {now:%H:%M (UTC%:z)}."
+                + (
+                    f" {WHATSAPP_AUDIO_NOTE}"
+                    if message.spoken and message.channel == "whatsapp"
+                    else ""
+                ),
+            ),
             user,
         ]
         run.transcript.append(user)
@@ -572,6 +587,8 @@ class AgentLoop:
                         run.screen = (
                             "camera" if call.arguments["view"] == "camera" else "face"
                         )
+                    elif call.name == VOICE_REPLY:
+                        run.voice_reply = True
                 text = result.summary
             replies.append(_tool_message(call, text))
         return replies
@@ -653,6 +670,7 @@ class _Run:
         self.channel = ""
         self.end_conversation = False
         self.screen: ScreenChoice | None = None
+        self.voice_reply = False
         self.spans: list[Span] = []
         self.error_code: str | None = None
         self.external_seen = False
@@ -698,6 +716,7 @@ class _Run:
             session_id=self.context.session_id,
             end_conversation=self.end_conversation,
             screen=self.screen,
+            voice_reply=self.voice_reply,
         )
 
     def check_limits(self) -> None:

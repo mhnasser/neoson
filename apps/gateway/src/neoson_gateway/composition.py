@@ -65,7 +65,7 @@ from neoson_core.routing.policy_registry import PolicyRegistry
 from neoson_core.routing.session_router import SessionRouter
 from neoson_core.skills.registry import SqliteSkillRegistry
 from neoson_core.telemetry.pricing import Price, price_for
-from neoson_core.tools.conversation import EndConversation, ScreenView
+from neoson_core.tools.conversation import EndConversation, ScreenView, VoiceReply
 from neoson_core.tools.game import (
     GameCorrect,
     GameLog,
@@ -142,6 +142,7 @@ OPTIONAL_TOOL_NAMES = (
     CameraLook.name,
     CameraPhoto.name,
     ScreenView.name,
+    VoiceReply.name,
     StickerCreate.name,
     StickerBatch.name,
 )
@@ -572,6 +573,9 @@ def build_tools(
         GameReport(game, clock, settings.game_interest_pct),
         GameSetup(game, clock),
     ]
+    if settings.voice_provider != "disabled":
+        # A nota de voz usa a mesma síntese das respostas a áudios.
+        tools.append(VoiceReply())
     if settings.camera_look_enabled:
         if settings.openai_api_key is None or not (
             settings.camera_look_model or settings.llm_model
