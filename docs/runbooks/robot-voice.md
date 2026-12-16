@@ -60,7 +60,7 @@ como chuva ou ventilador, vira fundo. Som que dura o pedido inteiro sem nenhuma 
 (até `--seconds`) não é tratado como pedido: nada vai para a transcrição e o robô
 volta ao repouso. Em repouso, o rosto fica
 30 min acordado e 1 h dormindo, e recomeça acordado depois de cada conversa.
-O peito mostra `Escutando...`, `Pensando...`, `Consultando...` e `Falando...` e volta
+O peito mostra `Escutando...`, `Pensando...`, `Consultando...`, `Olhando...` e `Falando...` e volta
 para CPU/RAM no fim; avisos curtos (`Nao consegui`, `Aprove na tela`, `Sem servidor`)
 somem sozinhos. O rosto não mostra texto, exceto o painel de aprovação. Esfregar a tela
 é carinho; três toques rápidos abrem a câmera e dois voltam; segurar 3 s com o dedo

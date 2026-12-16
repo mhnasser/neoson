@@ -13,6 +13,7 @@ class RobotState(StrEnum):
     TRANSCRIBING = "transcribing"
     THINKING = "thinking"
     USING_TOOL = "using_tool"
+    USING_CAMERA = "using_camera"
     SPEAKING = "speaking"
     ERROR = "error"
     OFFLINE = "offline"
@@ -21,7 +22,8 @@ class RobotState(StrEnum):
 class VoiceProgress(BaseModel):
     protocol_version: Literal[1] = 1
     type: Literal["progress"] = "progress"
-    state: Literal["transcribing", "thinking", "using_tool"]
+    # using_camera: o servidor vai tirar foto; o robô solta a prévia ao vivo antes.
+    state: Literal["transcribing", "thinking", "using_tool", "using_camera"]
 
 
 # Expressão do rosto pedida por um emoji da resposta (o emoji não é falado).

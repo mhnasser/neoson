@@ -57,6 +57,7 @@ from neoson_core.engine.skill_context import (
 )
 from neoson_core.engine.skills import SkillIntegrityError, SkillRef, SkillRegistry
 from neoson_core.engine.tools import (
+    CAMERA_TOOLS,
     END_CONVERSATION,
     SCREEN_VIEW,
     PolicyEngine,
@@ -552,7 +553,9 @@ class AgentLoop:
                 text = await self._delegate(run, call)
             else:
                 if run.on_activity:
-                    run.on_activity("using_tool")
+                    run.on_activity(
+                        "using_camera" if call.name in CAMERA_TOOLS else "using_tool"
+                    )
                 if self._tools is None:
                     raise _Stop("no_catalog", TOOL_UNAVAILABLE)
                 result = await run.execute(self._tools, call)

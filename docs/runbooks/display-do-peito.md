@@ -27,7 +27,7 @@ NeoSon
 Escutando...
 ```
 
-Depois vêm `Pensando...`, `Consultando...` e `Falando...`; no fim, o uso volta na hora.
+Depois vêm `Pensando...`, `Consultando...`, `Olhando...` (foto da câmera) e `Falando...`; no fim, o uso volta na hora.
 O Robot grava o estado em `$XDG_RUNTIME_DIR/neoson-robot-status` (texto e validade) e o
 `neoson-chest` confere o arquivo a cada 250 ms, medindo a CPU/RAM no intervalo normal.
 Estado vencido, vazio ou malformado é ignorado, então um Robot parado no meio de um turno

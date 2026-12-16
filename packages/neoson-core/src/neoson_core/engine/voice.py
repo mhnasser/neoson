@@ -27,7 +27,7 @@ PRONUNCIATIONS = ((re.compile(r"\bneo ?son\b", re.IGNORECASE), "Néusson"),)
 AudioStatus = Literal[
     "ready", "streamed", "synthesis_timeout", "synthesis_failed", "text_too_long"
 ]
-VoiceActivity = Literal["transcribing", "thinking", "using_tool"]
+VoiceActivity = Literal["transcribing", "thinking", "using_tool", "using_camera"]
 # Recebe cada frase sintetizada (WAV 16 kHz), na ordem, com índice crescente, e a
 # expressão do rosto pedida pelo primeiro emoji conhecido da frase.
 SpeechSink = Callable[[int, bytes, str | None], Awaitable[None]]

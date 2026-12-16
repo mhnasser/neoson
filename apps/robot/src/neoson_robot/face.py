@@ -306,6 +306,7 @@ STATE_FACES = {
     "transcribing": "carregando",
     "thinking": "carregando",
     "using_tool": "carregando",
+    "using_camera": "carregando",
     "speaking": "falando",
     "error": "triste",
     "offline": "sonolento",
@@ -1040,9 +1041,11 @@ class ScreenControl:
         self.showing_camera = False
         self._resume = False
 
-    def thinking(self) -> None:
-        """A câmera atende um programa por vez: libera para a foto do servidor."""
-        if self.showing_camera:
+    def follow(self, state: str) -> None:
+        """Estado do turno. Só a foto do servidor (`using_camera`) tira a prévia da
+        tela, porque a câmera atende um programa por vez; ela volta no fim do turno.
+        Escutar, pensar e falar não mexem na câmera."""
+        if state == "using_camera" and self.showing_camera:
             self.requests.put("rosto")
             self._resume = True
 

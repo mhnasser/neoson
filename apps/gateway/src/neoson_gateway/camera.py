@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 
 from pydantic import BaseModel, ConfigDict
 
-from neoson_core.engine.tools import CAMERA_PHOTO, RiskLevel, ToolContext
+from neoson_core.engine.tools import CAMERA_LOOK, CAMERA_PHOTO, RiskLevel, ToolContext
 from neoson_core.media.assets import MediaAssetStore
 from neoson_core.providers.openai_provider import fresh_client
 from neoson_core.tools.registry import Tool, ToolOutput
@@ -28,7 +28,20 @@ CAMERA_COMMAND = (
 )
 
 
-async def capture_photo() -> bytes:
+async def capture_photo(attempts: int = 3, pause: float = 1.0) -> bytes:
+    # O robô só solta a prévia ao vivo quando a foto já foi pedida: a câmera pode
+    # estar ocupada nos primeiros instantes.
+    for attempt in range(attempts):
+        try:
+            return await _capture_once()
+        except ValueError:
+            if attempt == attempts - 1:
+                raise
+            await asyncio.sleep(pause)
+    raise ValueError("Foto inválida.")
+
+
+async def _capture_once() -> bytes:
     process = await asyncio.create_subprocess_exec(
         *CAMERA_COMMAND,
         stdout=asyncio.subprocess.PIPE,
@@ -61,7 +74,7 @@ class CameraArguments(BaseModel):
 
 
 class CameraLook(Tool[CameraArguments]):
-    name = "camera_look"
+    name = CAMERA_LOOK
     description = (
         "Captura uma foto atual da câmera do robô e descreve o que está visível. "
         "Use sempre que a resposta depender de ver: quando o usuário perguntar o que "

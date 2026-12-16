@@ -18,6 +18,7 @@ from neoson_core.media.assets import MediaAssetStore
 from neoson_core.memory.curated import SqliteCuratedMemory
 from neoson_core.providers.fake import ScriptedProvider, call_tool, reply
 from neoson_core.routing.rules import RulesRouter
+from neoson_core.tools.conversation import ScreenView
 from neoson_core.tools.registry import ToolRegistry
 from neoson_gateway.camera import (
     MAX_JPEG_BYTES,
@@ -81,6 +82,34 @@ def test_camera_photo_is_offered_only_in_whatsapp(
     result = asyncio.run(loop.run(UserMessage("Me manda uma foto", channel=channel)))
     assert ("camera_photo" in {s.name for s in provider.requests[0].tools}) is offered
     assert bool(store.outputs_for_run(str(result.run_id))) is offered
+
+
+def test_only_camera_tools_ask_the_robot_for_its_camera() -> None:
+    async def describe(data: bytes) -> str:
+        return "Vejo uma mesa."
+
+    seen: list[str] = []
+    provider = ScriptedProvider(
+        [
+            call_tool("screen_view", {"view": "face"}),
+            call_tool("camera_look", {}),
+            reply("Uma mesa."),
+        ]
+    )
+    loop = AgentLoop(
+        provider,
+        RulesRouter("balanced"),
+        Budget(4, 5),
+        tools=ToolRegistry(
+            [ScreenView(), CameraLook("fake", "vision-model", capture, describe)]
+        ),
+    )
+    asyncio.run(
+        loop.run(
+            UserMessage("O que você vê?", channel="voice", on_activity=seen.append)
+        )
+    )
+    assert [s for s in seen if s != "thinking"] == ["using_tool", "using_camera"]
 
 
 def test_camera_look_describes_one_photo_and_handles_failures() -> None:
@@ -178,10 +207,39 @@ def test_capture_rejects_oversize_and_stops_process(
             "neoson_gateway.camera.asyncio.create_subprocess_exec", spawn
         )
         with pytest.raises(ValueError, match="limite"):
-            await capture_photo()
+            await capture_photo(attempts=1)
         return process.killed
 
     assert asyncio.run(run())
+
+
+def test_capture_retries_while_the_robot_releases_the_camera(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Process:
+        def __init__(self, data: bytes, code: int) -> None:
+            self.stdout = asyncio.StreamReader()
+            self.stdout.feed_data(data)
+            self.stdout.feed_eof()
+            self.returncode: int | None = code
+
+        async def wait(self) -> int:
+            return self.returncode or 0
+
+    # Prévia ainda aberta: a 1ª tentativa falha; a 2ª pega a câmera livre.
+    outcomes = [(b"", 1), (PHOTO, 0), (b"", 1), (b"", 1)]
+
+    async def spawn(*args: object, **kwargs: object) -> Process:
+        return Process(*outcomes.pop(0))
+
+    async def run() -> None:
+        assert await capture_photo(pause=0) == PHOTO
+        with pytest.raises(ValueError, match="inválida"):
+            await capture_photo(attempts=2, pause=0)
+
+    monkeypatch.setattr("neoson_gateway.camera.asyncio.create_subprocess_exec", spawn)
+    asyncio.run(run())
+    assert not outcomes
 
 
 def test_camera_tool_is_opt_in(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

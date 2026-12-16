@@ -12,7 +12,7 @@ O NeoSon pode responder a pedidos como “Olhe pela câmera e diga o que há ao 
 
 Com a câmera ligada, o gateway também oferece ao modelo a ferramenta `screen_view`, só no canal de voz: pedidos como “mostra o que você está vendo” abrem a imagem ao vivo na tela de 7 polegadas, e “volta ao normal” traz o rosto de volta. Quem decide é o modelo; a resposta leva a escolha em `screen` e o robô abre ou fecha a mesma prévia dos 3 toques (limite de 5 minutos). A prévia não é gravada nem enviada.
 
-A câmera atende um programa por vez. Com a prévia aberta, o robô a fecha quando começa a pensar, para o gateway poder tirar a foto, e a reabre depois da resposta, a menos que ela peça o rosto. Por isso a imagem some por alguns segundos a cada pergunta. Com o painel de aprovação na tela, a prévia não abre. Reinicie também o serviço de voz do robô ao atualizar.
+A câmera atende um programa por vez. Com a prévia aberta, escutar, pensar e falar não tiram a imagem da tela; o robô só a fecha quando o gateway vai tirar uma foto (`camera_look`), e a reabre depois da resposta, a menos que ela peça o rosto. A foto tenta de novo por até 2 s enquanto a prévia solta a câmera. Com o painel de aprovação na tela, a prévia não abre. Reinicie também o serviço de voz do robô ao atualizar.
 
 ## Mandar foto pelo WhatsApp
 

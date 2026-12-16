@@ -619,7 +619,7 @@ def test_voice_requests_use_the_same_camera_actions_as_taps() -> None:
     assert on.request("tv") is None
 
 
-def test_screen_control_pauses_while_thinking_and_follows_the_answer() -> None:
+def test_screen_control_lends_the_camera_only_for_a_photo() -> None:
     def drained(screen: ScreenControl) -> list[str]:
         views = []
         while not screen.requests.empty():
@@ -627,14 +627,21 @@ def test_screen_control_pauses_while_thinking_and_follows_the_answer() -> None:
         return views
 
     screen = ScreenControl()
-    screen.thinking()  # nada aberto: nada a liberar
+    screen.follow("using_camera")  # nada aberto: nada a liberar
     screen.answered("camera")
     assert drained(screen) == ["camera"]
 
-    # A câmera é de um programa por vez: libera ao pensar e volta depois,
-    # inclusive quando o turno falha sem resposta.
+    # Com a câmera na tela, escutar, pensar e falar não trazem o rosto de volta,
+    # nem num turno que termina sem escolha (ruído ouvido na janela de conversa).
     screen.showing_camera = True
-    screen.thinking()
+    for state in ("listening", "transcribing", "thinking", "using_tool", "speaking"):
+        screen.follow(state)
+    screen.answered(None)
+    assert drained(screen) == []
+
+    # A câmera é de um programa por vez: libera para a foto e volta depois,
+    # inclusive quando o turno falha sem resposta.
+    screen.follow("using_camera")
     assert drained(screen) == ["rosto"]
     screen.showing_camera = False
     screen.answered(None)
@@ -642,7 +649,7 @@ def test_screen_control_pauses_while_thinking_and_follows_the_answer() -> None:
 
     # Pedido de voltar ao rosto vence a volta automática.
     screen.showing_camera = True
-    screen.thinking()
+    screen.follow("using_camera")
     screen.showing_camera = False
     screen.answered("face")
     assert drained(screen) == ["rosto", "rosto"]

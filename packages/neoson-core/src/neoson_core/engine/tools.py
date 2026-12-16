@@ -21,7 +21,10 @@ GAME_TOOLS = frozenset(
 # shortcut: sem reconhecer o dono pela voz, o jogo fica fora dela; liberar quando
 # houver reconhecimento.
 NO_VOICE_TOOLS = GAME_TOOLS
+CAMERA_LOOK = "camera_look"
 CAMERA_PHOTO = "camera_photo"
+# Tiram foto: o robô solta a prévia ao vivo, porque a câmera atende um programa por vez.
+CAMERA_TOOLS = frozenset({CAMERA_LOOK, CAMERA_PHOTO})
 # A foto volta como anexo da resposta, e só a ponte do WhatsApp envia anexos.
 # shortcut: voz e tarefas não pedem foto; liberar quando a notificação levar mídia.
 WHATSAPP_ONLY_TOOLS = frozenset({CAMERA_PHOTO})

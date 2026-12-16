@@ -55,6 +55,7 @@ LABELS = {
     RobotState.TRANSCRIBING: ("Pensando...", ACTIVE),
     RobotState.THINKING: ("Pensando...", ACTIVE),
     RobotState.USING_TOOL: ("Consultando...", ACTIVE),
+    RobotState.USING_CAMERA: ("Olhando...", ACTIVE),
     RobotState.SPEAKING: ("Falando...", ACTIVE),
     RobotState.ERROR: ("Nao consegui", NOTICE),
     RobotState.OFFLINE: ("Sem servidor", OFFLINE_SECONDS),
@@ -453,8 +454,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         def follow(state: str, seconds: float) -> None:
             animator.follow(state, seconds)
-            if state == RobotState.THINKING:
-                screen.thinking()
+            screen.follow(state)
 
         display = StatusDisplay(args.status_file, face=follow)
         token = api_token()
