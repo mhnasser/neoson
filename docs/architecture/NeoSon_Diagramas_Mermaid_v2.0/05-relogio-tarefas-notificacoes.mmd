@@ -1,0 +1,15 @@
+flowchart TB
+    CHAT[Conversa: task_create] --> TASKS[(Tarefas)]
+    PANEL[Painel web: criar, pausar e cancelar] --> TASKS
+    CLOCK[Relógio no gateway] -->|reserva as vencidas com lease| TASKS
+    CLOCK -->|lembrete| NOTIF[(Notificações)]
+    CLOCK -->|tarefa agent| BUDGET{Orçamento do mês comporta?}
+    BUDGET -->|não| STOP[Aviso no WhatsApp, lembretes continuam]
+    BUDGET -->|sim| BG[Motor de fundo: canal task, sem principal]
+    BG -->|resultado| NOTIF
+    GAME[Relógio do jogo: lembretes e fechamento] --> NOTIF
+    ROBOT[Robô com alguém por perto] -->|claim voice, só lembretes| NOTIF
+    BRIDGE[Ponte do WhatsApp a cada 30 s] -->|claim whatsapp| NOTIF
+    ROBOT -->|fala com o Piper e confirma| ACK[Mensagem gravada na sessão do canal]
+    BRIDGE -->|envia e confirma| ACK
+    NOTIF -.->|voz sem confirmação em 2 min| BRIDGE

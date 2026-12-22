@@ -29,11 +29,11 @@ novo pareamento ou restringir a conta. Use uma conta dedicada.
 Anexos futuros devem reutilizar o [ADR-021](../decisions/ADR-021-Multimodal-Ingestion.md),
 com confirmação, limites e sanitização. A voz do Robot independe deste canal.
 
-Enquanto uma mensagem estÃ¡ sendo processada, a ponte mostra `digitando...`
-(`composing`) para texto ou `gravando Ã¡udio...` (`recording`) para Ã¡udio depois
-de 750 ms. Respostas mais rÃ¡pidas nÃ£o mostram a indicaÃ§Ã£o. Antes de enviar a
-resposta, ou em falha/desconexÃ£o, a ponte envia `paused`; a presenÃ§a Ã© apenas
-best-effort e nÃ£o entra no histÃ³rico.
+Enquanto uma mensagem está sendo processada, a ponte mostra `digitando...`
+(`composing`) para texto ou `gravando áudio...` (`recording`) para áudio depois
+de 750 ms. Respostas mais rápidas não mostram a indicação. Antes de enviar a
+resposta, ou em falha/desconexão, a ponte envia `paused`; a presença é apenas
+best-effort e não entra no histórico.
 
 ## Mensagens proativas
 

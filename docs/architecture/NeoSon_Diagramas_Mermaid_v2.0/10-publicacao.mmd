@@ -1,0 +1,11 @@
+flowchart LR
+    BRANCH[Branch de trabalho] --> PR[Pull request]
+    PR --> CI[CI: Ruff, mypy, Import Linter e pytest]
+    CI -->|falha| BRANCH
+    CI -->|verde| MAIN[main por fast-forward]
+    MAIN -->|com migração| BACKUP[Backup verificado]
+    BACKUP --> PI[Pi: checkout do commit]
+    MAIN -->|sem migração| PI
+    PI --> RESTART[Reinício só dos serviços afetados]
+    RESTART --> CHECK[Readiness e conferência real]
+    CHECK -->|problema| REVERT[Revert por novo PR]

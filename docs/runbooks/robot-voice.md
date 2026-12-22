@@ -268,21 +268,21 @@ rota real recusa captura simulada; a rota simulada aceita captura real, mas só 
 silêncio, sem reconhecer a fala.
 
 O dispositivo usado é o padrão do PipeWire; confira com `wpctl status` se é o microfone
-USB do inventário. Ainda não há detecção de fala nem botão físico: a ativação é o
-`--activate` da linha de comando.
+USB do inventário. Este comando não detecta fala: a ativação é o `--activate`. No robô
+instalado, o `neoson-robot-touch` acorda com a wake word ou com o toque (seção "Rosto com
+wake word" acima).
 
-## O que ainda não foi validado fisicamente
+## Validação física
 
-Os testes acima não substituem estas verificações, que dependem de hardware, contas e
-escolhas ainda não feitas:
+Desde a implantação na Raspberry Pi 5, a jornada roda com o hardware real:
 
-| Item | Situação | O que falta |
-|---|---|---|
-| Captura e reprodução na Pi | Adaptadores PipeWire prontos e testados com processos simulados | Rodar na Pi com o microfone e a saída USB do [inventário](../raspberry-pi-os.md) e ouvir o resultado. O ganho do microfone medido é baixo para reconhecimento |
-| Display | Tela touch funciona no sistema; LCD 1602 não conectado e I2C do GPIO desligado | Escolher o display e ligar o LCD só depois de resolver a tensão do backpack (alerta no inventário) |
-| STT e TTS reais | Adaptador OpenAI opcional, validado ao vivo sem microfone ([voz](voice.md)) | Decidir se usa esse fornecedor (custo e privacidade) ou outro |
-| NeoSon Robot na Pi | Não instalado | Instalar o cliente e apontá-lo para o gateway na rede confiável |
-| Conta Microsoft | Nenhum consentimento de escrita | Consentimento local `login-write` ([runbook de escrita](personal-writes.md)); efeitos reais só com aprovação de cada ação |
+- captura e reprodução pelo PipeWire com o microfone e a saída USB do
+  [inventário](../raspberry-pi-os.md);
+- rosto na tela touch de 7" e estado no [LCD do peito](display-do-peito.md);
+- transcrição pela OpenAI (ou Whisper local, opcional) e fala local com o Piper ([voz](voice.md));
+- agenda e e-mail reais pelo [outlook-mcp](outlook-mcp.md), com cada escrita aprovada na tela
+  ou no WhatsApp.
 
-Até essas validações, a jornada da F6 está comprovada somente com adaptadores
-simulados. Nenhuma mensagem foi enviada e nenhum efeito real foi executado.
+Os serviços e a atualização da Pi estão em [serviços contínuos](servicos-continuos.md).
+Continua pendente reconhecer a voz do dono: hoje qualquer voz perto do robô usa as
+ferramentas pessoais (ver acima).

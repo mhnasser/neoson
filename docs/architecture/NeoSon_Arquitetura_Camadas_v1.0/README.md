@@ -1,5 +1,8 @@
 # NeoSon — Arquitetura em camadas v1.0
 
+> **2026-12-22:** substituída pela [v2.0](../NeoSon_Arquitetura_Camadas_v2.0/), que mostra o estado
+> atual. Esta versão fica como o retrato de 2026-11-27.
+
 Visão de uma página do que o NeoSon tem hoje: componentes por camada, as trocas entre eles em
 execução e onde cada parte roda.
 

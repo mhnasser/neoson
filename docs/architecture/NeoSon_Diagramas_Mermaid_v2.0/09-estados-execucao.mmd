@@ -1,0 +1,13 @@
+stateDiagram-v2
+    [*] --> received
+    received --> routing
+    routing --> context_ready
+    context_ready --> running
+    running --> waiting_approval
+    waiting_approval --> running
+    running --> completed
+    running --> failed
+    running --> cancelled
+    completed --> [*]
+    failed --> [*]
+    cancelled --> [*]

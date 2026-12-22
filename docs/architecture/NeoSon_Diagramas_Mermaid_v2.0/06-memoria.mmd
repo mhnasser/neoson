@@ -1,0 +1,30 @@
+flowchart LR
+    subgraph PROMPT[Em todo pedido]
+      PERSONA[Persona e nota do canal]
+      HOUR[Hora local]
+      PROFILE[Perfil do dono]
+      FACTS[Fatos curados recentes]
+      SKILL[Skill ativa]
+      HIST[Histórico da sessão]
+    end
+    subgraph TOOLS[Ferramentas de memória]
+      SEARCH[memory_search]
+      SAVE[memory_save e profile_save]
+      FORGET[memory_forget e profile_forget]
+    end
+    DB[(SQLite)]
+    FTS[Histórico com FTS5]
+    DOCS[Trechos de documentos]
+    GRAPH[Grafo, opcional]
+    LOCK{Conteúdo externo já entrou nesta execução?}
+    DB --> PROFILE
+    DB --> FACTS
+    DB --> HIST
+    SEARCH --> FTS
+    SEARCH --> DOCS
+    SEARCH --> GRAPH
+    SAVE --> LOCK
+    FORGET --> DB
+    LOCK -->|não| DB
+    LOCK -->|sim| DENY[Escrita recusada]
+    WORKER[Worker: extração opcional] -->|fatos pendentes de revisão| GRAPH

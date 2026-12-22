@@ -1,0 +1,15 @@
+flowchart LR
+    subgraph PI[Raspberry Pi 5 - 8 GB, roda tudo]
+      ROBOT[Robô: microfone, câmera, tela touch e LCD do peito]
+      BRIDGE[Ponte do WhatsApp]
+      CORE[Gateway, relógio, motor e Piper]
+      DATA[(SQLite, vault, documentos e mídia)]
+      SUPPORT[Worker, OCR, backup diário e painel do sistema]
+      ROBOT <--> CORE
+      BRIDGE <--> CORE
+      CORE <--> DATA
+      DATA <--> SUPPORT
+    end
+    WHATS[WhatsApp] <--> BRIDGE
+    CORE <--> EXTERNAL["<b>Serviços externos</b><br/>OpenAI: chat, transcrição, imagens e visão<br/>Outlook · Open-Meteo · web"]
+    DATA -.->|cópia por SSH iniciada no PC| PC[PC: desenvolvimento e cópia do backup]

@@ -1,5 +1,10 @@
 # NeoSon — Diagramas Mermaid v1.0
 
+> **2026-12-22:** estes 19 diagramas são a proposta da especificação técnica v1.0 e misturam o
+> que foi feito com o que nunca existiu. O sistema implementado está nos
+> [diagramas Mermaid v2.0](../NeoSon_Diagramas_Mermaid_v2.0/) e no
+> [diagrama de camadas v2.0](../NeoSon_Arquitetura_Camadas_v2.0/).
+
 Todos os 19 diagramas reunidos para visualização. Abra o preview com `Ctrl+Shift+V`.
 
 Os arquivos `.mmd` desta pasta continuam sendo a fonte: se alterar algum deles, atualize também o bloco correspondente aqui.

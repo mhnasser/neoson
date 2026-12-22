@@ -10,20 +10,29 @@ as decisões de arquitetura, em [`docs/decisions/`](docs/decisions/).
 >
 > - conversa por voz no robô: wake word "Ei NeoSon", transcrição pela OpenAI ou por Whisper
 >   local e fala local com Piper em streaming. Tem rosto animado na tela de 7", aprovação de
->   ações pelo toque, status no display do peito e descrição da câmera quando pedida;
-> - conversa pelo WhatsApp, por texto e áudio, através de uma ponte local;
+>   ações pelo toque, status no display do peito e a câmera, que mostra ao vivo ou descreve o
+>   que vê quando pedido. Com alguém por perto, fala sozinho os lembretes;
+> - conversa pelo WhatsApp, por texto e áudio (e responde em áudio quando pedido), através de
+>   uma ponte local; cria figurinhas e imagens e manda a foto da câmera;
 > - lê a agenda e o e-mail do Outlook, cria, altera ou exclui compromissos (inclusive
->   séries) e cria rascunhos, sempre com
->   aprovação concreta de cada ação ([ADR-003](docs/decisions/ADR-003-Seguranca-Tools.md));
+>   séries) e cria rascunhos, sempre com aprovação concreta de cada ação
+>   ([ADR-003](docs/decisions/ADR-003-Seguranca-Tools.md));
+> - guarda tarefas e lembretes que sobrevivem a reinícios: um relógio próprio os executa no
+>   horário e o NeoSon inicia a conversa pelo WhatsApp ou pela voz, com orçamento mensal
+>   para o trabalho de fundo ([ADR-023](docs/decisions/ADR-023-Companion.md));
 > - lembra conversas e fatos com a fonte, mantém o perfil do dono e um grafo de conhecimento e lê
->   textos, PDFs e imagens;
+>   textos, PDFs e imagens (OCR local);
 > - usa skills versionadas e avaliadas por fixtures, e propõe melhorias sem ativá-las sozinho;
-> - registra custo, uso e o trace de cada execução, com painéis no Obsidian.
+> - registra custo, uso e o trace de cada execução, com um painel web autenticado, painéis no
+>   Obsidian e um painel do sistema na rede de casa; ali também fica a página do jogo pessoal
+>   de missões e moedas ([ADR-025](docs/decisions/ADR-025-Jogo-Pessoal.md)).
 >
 > Por baixo há um Agent Loop próprio, com limites de passos, tempo e tokens, Policy Engine,
 > outbox com worker, SQLite com migrações e CI com Ruff, mypy estrito, Import Linter e pytest.
-> Próximos passos: reconhecer a voz do dono, tarefas e lembretes persistentes, iniciativa própria
-> e memória em camadas ([ADR-023](docs/decisions/ADR-023-Companion.md)).
+> Próximos passos: servidores MCP por configuração, briefing diário, subagentes em paralelo
+> com verificação do resultado, reconhecer a voz do dono, presença pela câmera e memória em
+> camadas com consolidação noturna. A arquitetura atual está desenhada em
+> [`docs/architecture/`](docs/architecture/README.md).
 
 ## Requisitos
 
@@ -147,6 +156,16 @@ transcrever e falar. Decisão no [ADR-010](docs/decisions/ADR-010-Voice.md).
 | `GET /api/v1/actions/{id}` | Consulta a ação concreta e seu estado |
 | `POST /api/v1/actions/{id}/decision` | Aprova ou nega com `{"approve": true/false}` |
 | `POST /api/v1/actions/{id}/resume` | Executa somente a ação aprovada e ainda válida |
+| `GET /api/v1/tasks`, `POST /api/v1/tasks` | Lista e cria tarefas e lembretes (mesmas regras das ferramentas de conversa) |
+| `POST /api/v1/tasks/{id}/status` | Pausa, retoma ou cancela uma tarefa |
+| `GET /api/v1/notifications` | Histórico das notificações, com o estado de cada entrega |
+| `POST /api/v1/notifications/claim` e `/voice/claim` | A ponte do WhatsApp ou o robô reserva as próximas notificações do canal |
+| `POST /api/v1/notifications/{id}/ack` | Confirma a entrega; a mensagem entra na sessão do canal |
+| `POST /api/v1/voice` e `/voice/stream` | Voz do robô: WAV de entrada, resposta falada (inteira ou em partes NDJSON) |
+| `POST /api/v1/voice/notes` e `/voice/transcriptions` | Nota de voz do WhatsApp respondida pelo motor, ou só transcrita |
+| `POST /api/v1/media/assets`, `GET /api/v1/media/assets/{id}` | Envia e baixa mídia (figurinhas, imagens, fotos) entre ponte e gateway |
+| `GET /painel` | [Painel web](docs/runbooks/painel.md), só em `127.0.0.1`, com o mesmo token |
+| `/api/v1/compute/*` | Fila de um nó de processamento remoto; desligada (`NEOSON_COMPUTE_ENABLED=false`) |
 
 As rotas de ações exigem o mesmo bearer e estão disponíveis com o motor configurado
 para OpenAI. Aprovações sobrevivem a reinícios e não autorizam outros argumentos ou

@@ -1,0 +1,12 @@
+flowchart LR
+    DRAFT[SKILL.md com metadados e fixtures] --> LOAD[Loader e validador]
+    LOAD --> EVAL[Avaliação com fixtures em banco descartável]
+    EVAL --> REVIEW{Dono aprova?}
+    REVIEW -->|não| KEEP[Versão anterior continua]
+    REVIEW -->|sim| ACTIVE[Versão ativa no registro]
+    ACTIVE --> RUN[Agent Loop usa a skill com as permissões declaradas]
+    RUN --> METRICS[Execuções e custo por versão]
+    ACTIVE --> NOTE[Nota da skill no vault]
+    ACTIVE -->|rollback| PREV[Versão aprovada anterior]
+    CUR[Curadoria, opcional] -->|proposta| EVAL
+    METRICS --> CUR

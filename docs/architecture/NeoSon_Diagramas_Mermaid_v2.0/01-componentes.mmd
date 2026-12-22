@@ -1,0 +1,16 @@
+flowchart TB
+    CANAIS["<b>Canais</b><br/>NeoSon Robot · ponte do WhatsApp · navegador"]
+    GW["<b>Gateway</b><br/>API v1 · voz em stream · aprovação de ações · relógio de tarefas"]
+    CORE["<b>Motor</b><br/>Router · Agent Loop · persona e contexto · skills<br/>Tool Registry e Policy Engine"]
+    DATA[("<b>Memória e armazenamento</b><br/>SQLite · documentos e mídia · vault do Obsidian")]
+    SUPPORT["<b>Serviços de apoio</b><br/>worker · painel do sistema e jogo"]
+    EXT["<b>Integrações</b><br/>Outlook via MCP · Open-Meteo · web"]
+    AI["<b>Provedores de IA</b><br/>OpenAI · Piper"]
+    CANAIS <--> GW
+    GW --> CORE
+    GW <--> DATA
+    CORE <--> DATA
+    DATA <--> SUPPORT
+    CANAIS -.->|painel do sistema| SUPPORT
+    CORE <-->|ferramentas| EXT
+    CORE <-->|modelos| AI

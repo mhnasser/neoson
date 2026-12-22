@@ -12,10 +12,16 @@ substitui unidades existentes. Use a conta que vai executar o NeoSon.
 | `graph` | `python -m neoson_worker.graph_main run` | extração contínua, exige configuração do grafo |
 | `robot` | `python -m neoson_robot.voice_main --device pipewire --activate` | uma captura por início manual |
 | `robot-touch` | `python -m neoson_robot.touch_voice` | rosto contínuo, acorda com "Ei NeoSon" |
+| `dashboard` | `python -m neoson_worker.dashboard serve` | [painel do sistema](painel-do-sistema.md) na rede de casa (porta 8090) |
+| `backup` | `python -m neoson_worker.backup_main create --keep 7` | backup diário por timer ([backup](backup-restauracao.md)) |
 
 O serviço `robot` faz um pedido por ativação: sua unidade é `oneshot`, sem reinício
 automático ou instalação no boot. Não habilite um laço de captura por reinício.
-Rosto e display já têm unidades próprias; o instalador não as altera. Ele também não
+`compute` e `backup-pull` são para uma máquina auxiliar que busca trabalhos ou cópias na Pi;
+não há nenhuma desde 2026-12-16 ([ADR-022](../decisions/ADR-022-Pi-Core-Compute-Node.md)).
+Rosto, display do peito (`neoson-chest`), ponte do WhatsApp (`neoson-whatsapp`, em
+[mensagens](mensagens.md)) e chaveiro do Outlook (`neoson-chaveiro`, em
+[outlook-mcp](outlook-mcp.md)) têm unidades próprias; o instalador não as altera. Ele também não
 instala Piper ou modelos de voz. Veja [voz do Robot](robot-voice.md).
 
 ## Preparar e revisar

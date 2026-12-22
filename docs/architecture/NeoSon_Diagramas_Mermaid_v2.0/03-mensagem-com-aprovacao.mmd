@@ -1,0 +1,26 @@
+sequenceDiagram
+    actor Dono
+    participant Ponte as Ponte do WhatsApp
+    participant GW as Gateway
+    participant AL as Agent Loop
+    participant LLM as OpenAI
+    participant Tools as Tool Registry e Policy Engine
+    participant DB as SQLite
+    Dono->>Ponte: pedido em texto ou áudio
+    Ponte->>GW: POST /api/v1/messages
+    GW->>AL: executa no canal whatsapp
+    AL->>DB: histórico, fatos e perfil
+    AL->>LLM: prompt e ferramentas oferecidas
+    LLM-->>AL: chamada de calendar_create
+    AL->>Tools: valida argumentos e risco
+    Tools-->>AL: escrita externa pede aprovação
+    AL->>DB: ação pendente e execução em waiting_approval
+    GW-->>Ponte: resposta com a prévia da ação
+    Ponte-->>Dono: ferramenta, argumentos e validade
+    Dono->>Ponte: sim
+    Ponte->>GW: POST actions/ID/decision
+    Ponte->>GW: POST actions/ID/resume
+    GW->>Tools: executa a ação aprovada uma vez
+    Tools->>DB: resultado e evento na outbox
+    GW-->>Ponte: resultado
+    Ponte-->>Dono: confirmação

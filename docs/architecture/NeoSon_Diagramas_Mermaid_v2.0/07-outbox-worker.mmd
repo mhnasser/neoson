@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant Core as Gateway e motor
+    participant DB as SQLite
+    participant W as Worker
+    Core->>DB: transação com a execução e o evento na outbox
+    loop enquanto houver eventos
+      W->>DB: reserva um evento com lease
+      W->>DB: aplica o efeito uma vez, em worker_effects
+      alt efeito concluído
+        W->>DB: marca o evento como entregue
+      else falha
+        W->>DB: nova tentativa com backoff exponencial
+        W->>DB: tentativas esgotadas vão para dead_letter
+      end
+    end
+    Note over W,DB: Efeitos: uso e custo, painéis do vault e jobs agendados

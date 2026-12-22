@@ -130,7 +130,7 @@ class OpenAIImageProvider:
                     if item.b64_json
                 )
             if len(images) != count:
-                raise ImageProviderError("O provedor nÃ£o devolveu todas as imagens.")
+                raise ImageProviderError("O provedor não devolveu todas as imagens.")
             return images
         except Exception as error:
             raise ImageProviderError("O provedor não gerou as imagens.") from error

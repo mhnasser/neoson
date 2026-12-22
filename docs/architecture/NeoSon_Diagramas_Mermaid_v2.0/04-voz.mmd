@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant Robo as Robô na Pi
+    participant GW as Gateway
+    participant STT as Transcrição
+    participant AL as Agent Loop
+    participant Piper
+    Robo->>Robo: wake word Ei NeoSon ou toque
+    Robo->>Robo: grava até o silêncio, rosto escutando
+    Robo->>GW: POST /api/v1/voice/stream com o WAV
+    GW-->>Robo: progresso sem conteúdo
+    GW->>STT: áudio
+    STT-->>GW: texto
+    GW->>AL: executa no canal voice
+    loop cada trecho da resposta
+      AL-->>GW: trecho do texto
+      GW->>Piper: sintetiza o trecho
+      GW-->>Robo: parte com áudio e expressão do rosto
+      Robo->>Robo: toca e mexe a boca
+    end
+    GW-->>Robo: evento final com o resultado
+    Robo->>Robo: janela curta sem wake word, depois repouso
