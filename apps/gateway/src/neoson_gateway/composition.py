@@ -41,6 +41,7 @@ from neoson_core.infrastructure.config import ConfigError, ServerSettings
 from neoson_core.infrastructure.config_changes import record_config_change
 from neoson_core.infrastructure.speech_usage import SqliteSpeechUsage
 from neoson_core.media.assets import MediaAssetStore
+from neoson_core.media.cutout import BiRefNetCutout
 from neoson_core.media.generation import ImageProvider
 from neoson_core.memory.background_budget import SqliteBackgroundBudget
 from neoson_core.memory.curated import SqliteCuratedMemory
@@ -601,9 +602,13 @@ def build_tools(
             if settings.media_provider == "openai" and settings.openai_api_key
             else None
         )
+        cutout_model = settings.media_cutout_model
+        if cutout_model is not None and not cutout_model.is_file():
+            raise ConfigError("NEOSON_MEDIA_CUTOUT_MODEL não aponta para um arquivo.")
+        cutout = BiRefNetCutout(cutout_model) if cutout_model else None
         tools.extend(
             [
-                StickerCreate(media, image_provider, sticker_vision),
+                StickerCreate(media, image_provider, sticker_vision, cutout),
                 StickerBatch(media, image_provider),
             ]
         )

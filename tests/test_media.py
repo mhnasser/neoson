@@ -207,6 +207,7 @@ def test_caption_with_overlay_goes_to_a_band_without_covering_photos(
             StickerCreateArguments(
                 asset_id=primary.id,
                 caption="Bom dia grupo",
+                layout="band",
                 overlays=[StickerOverlay(asset_id=extra.id, x=0.5, y=0.9)],
             ),
             ToolContext(uuid4(), uuid4()),
@@ -290,13 +291,87 @@ def test_band_caption_does_not_call_vision(tmp_path: Path) -> None:
 
     result = asyncio.run(
         StickerCreate(store, vision=vision).run(
-            StickerCreateArguments(asset_id=source.id, caption="Quer brigar?"),
+            StickerCreateArguments(
+                asset_id=source.id, caption="Quer brigar?", layout="band"
+            ),
             ToolContext(uuid4(), uuid4()),
         )
     )
 
     assert result.data["kind"] == "sticker"
     assert vision.calls == 0 and not result.unmetered
+
+
+@pytest.mark.parametrize("remove, cuts", [(None, 1), (False, 0), (True, 1)])
+def test_sticker_create_cuts_out_by_default_and_keeps_background_on_request(
+    tmp_path: Path, remove: bool | None, cuts: int
+) -> None:
+    store = MediaAssetStore(tmp_path / "db.sqlite", tmp_path / "media")
+    source = store.save(png_bytes(), mime_type="image/png", file_name="foto.png")
+    calls: list[bytes] = []
+
+    def cutout(data: bytes) -> bytes:
+        calls.append(data)
+        return data
+
+    result = asyncio.run(
+        StickerCreate(store, cutout=cutout).run(
+            StickerCreateArguments(
+                asset_id=source.id, caption="caba safado", remove_background=remove
+            ),
+            ToolContext(uuid4(), uuid4()),
+        )
+    )
+
+    assert result.data["kind"] == "sticker"
+    assert len(calls) == cuts and not result.unmetered
+
+
+def test_sticker_create_without_cutout_keeps_default_and_refuses_explicit_request(
+    tmp_path: Path,
+) -> None:
+    store = MediaAssetStore(tmp_path / "db.sqlite", tmp_path / "media")
+    source = store.save(png_bytes(), mime_type="image/png", file_name="foto.png")
+    tool, context = StickerCreate(store), ToolContext(uuid4(), uuid4())
+
+    plain = asyncio.run(tool.run(StickerCreateArguments(asset_id=source.id), context))
+    asked = asyncio.run(
+        tool.run(
+            StickerCreateArguments(asset_id=source.id, remove_background=True),
+            context,
+        )
+    )
+
+    assert plain.data["kind"] == "sticker"
+    assert asked.summary == "A remoção de fundo está desativada na configuração."
+
+
+def test_birefnet_cutout_masks_and_crops_to_the_subject() -> None:
+    np = pytest.importorskip("numpy")
+    image_type = pytest.importorskip("PIL.Image")
+    from neoson_core.media.cutout import BiRefNetCutout
+
+    class FakeSession:
+        def get_inputs(self) -> list[Any]:
+            entry = {"name": "input_image", "shape": [1, 3, 512, 512]}
+            return [type("Input", (), entry)()]
+
+        def run(self, _: object, feed: dict[str, Any]) -> list[Any]:
+            assert feed["input_image"].shape == (1, 3, 512, 512)
+            assert feed["input_image"].dtype == np.float32
+            logits = np.full((1, 1, 512, 512), -20.0, dtype=np.float32)
+            logits[0, 0, 128:384, 128:384] = 20.0
+            return [logits]
+
+    cutout = BiRefNetCutout(Path("modelo.onnx"))
+    cutout._session = FakeSession()
+    image = image_type.open(
+        io.BytesIO(cutout(_png(image_type.new("RGB", (400, 200), PHOTO))))
+    )
+
+    assert image.mode == "RGBA"
+    assert abs(image.width - 200) <= 4 and abs(image.height - 100) <= 4
+    assert image.getpixel((image.width // 2, image.height // 2))[3] == 255
 
 
 class FakeImageProvider:

@@ -16,12 +16,49 @@ NEOSON_MEDIA_MAX_BYTES=20000000
 NEOSON_MEDIA_PROVIDER=openai
 NEOSON_MEDIA_MODEL=gpt-image-2.5-sunburst
 NEOSON_MEDIA_TIMEOUT_SECONDS=180
+NEOSON_MEDIA_CUTOUT_MODEL=./data/models/birefnet-lite.onnx
 ```
 
 O provedor de imagens usa a mesma `OPENAI_API_KEY` do modelo de conversa. Se o
 provedor estiver `disabled`, renderização determinística de uma imagem recebida
-continua disponível, mas geração de novas imagens e remoção de fundo ficam
+continua disponível, mas geração de novas imagens e edição por prompt ficam
 desativadas.
+
+### Remoção de fundo local (BiRefNet Lite)
+
+A figurinha sai com o fundo removido por padrão, recortado na própria máquina pelo
+BiRefNet Lite em ONNX; a foto não vai para o provedor. O gateway usa `onnxruntime`
+com o operador `DeformConv` (a versão travada no `uv.lock` tem), `numpy` e Pillow
+do mesmo ambiente.
+
+O ONNX publicado pelo rembg emula o `DeformConv` e chega a ~6 GB de pico na Pi 5.
+Gere o modelo com o operador nativo uma vez, em qualquer computador com Python
+3.12 (a exportação não roda no NeoSon):
+
+```bash
+git clone https://github.com/ZhengPeng7/BiRefNet
+git -C BiRefNet checkout 0dcc78392cd6f4b4f67d0d144a8459e1e2060223
+curl -fLO https://github.com/ZhengPeng7/BiRefNet/releases/download/v1/BiRefNet-general-bb_swin_v1_tiny-epoch_232.pth
+sha256sum BiRefNet-general-bb_swin_v1_tiny-epoch_232.pth
+# 6a1e050c6ec2697e5ed268455df544782b023acf8643ab771250979094875ab1
+python3.12 -m venv export-venv
+export-venv/bin/pip install torch==2.5.1 torchvision==0.20.1 \
+  --index-url https://download.pytorch.org/whl/cpu
+export-venv/bin/pip install onnx==1.17.0 timm kornia einops scipy tqdm \
+  opencv-python-headless "huggingface_hub>0.25" pillow
+export-venv/bin/python infra/export_birefnet_lite.py BiRefNet \
+  BiRefNet-general-bb_swin_v1_tiny-epoch_232.pth birefnet-lite.onnx
+sha256sum birefnet-lite.onnx
+# c9f852a6c8cc262faea9308d9cff77ec869092364645327516b077144d9cc67a
+```
+
+Com essas versões a exportação se repete byte a byte. Copie o `birefnet-lite.onnx`
+(181 MB) para `data/models/` no servidor.
+
+Sem `NEOSON_MEDIA_CUTOUT_MODEL`, a figurinha padrão sai com o fundo e um pedido
+explícito de remoção é recusado. O modelo carrega no primeiro recorte e fica na
+memória (~0,6 GB); um recorte por vez. Na Pi 5, cada recorte leva ~20 s, com pico
+de ~2,6 GB, e deixa um núcleo livre.
 
 Reinicie o gateway depois de mudar a configuração. A migração cria a tabela de
 ativos no SQLite; os bytes ficam em `NEOSON_MEDIA_PATH`, fora do vault.
@@ -29,10 +66,12 @@ ativos no SQLite; os bytes ficam em `NEOSON_MEDIA_PATH`, fora do vault.
 ## Exemplos
 
 - Envie uma foto com a legenda `faça uma figurinha com a frase oi`.
-- Peça o estilo do texto: `texto em cima e embaixo`, `texto do lado`,
-  `estilo meme` ou `faixa preta`. Sem pedido, foto em pé recebe o texto ao lado
-  e as demais uma faixa da largura da foto.
-- Envie uma foto e peça `remova o fundo e faça uma figurinha`.
+- Sem pedido de estilo, a figurinha sai com o fundo removido e o texto de meme
+  (branco com contorno) sobre a foto.
+- Peça outra caixa de texto: `faixa embaixo` ou `caixa horizontal` (faixa da
+  largura da foto), `texto do lado` ou `caixa vertical` (painel ao lado), ou
+  `faixa preta`.
+- Peça `mantenha o fundo` (ou `sem recortar`) para não remover o fundo.
 - Peça `crie 10 figurinhas de macacos em poses diferentes`.
 - Envie um GIF ou vídeo curto e peça `transforme em figurinha animada`.
 

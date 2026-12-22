@@ -81,6 +81,8 @@ class ServerSettings(BaseSettings):
     media_model: str = "gpt-image-2.5-sunburst"
     media_vision_model: str = "gpt-4.1-mini"
     media_timeout_seconds: float = Field(default=180, gt=1, le=600)
+    # Modelo ONNX do BiRefNet Lite para remover o fundo na própria máquina.
+    media_cutout_model: Path | None = None
     compute_enabled: bool = False
     compute_api_token: SecretStr | None = None
     # Só num nó remoto: gateway da Pi que o worker remoto consulta (HTTPS ou loopback).

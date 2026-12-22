@@ -1,5 +1,8 @@
 """Ferramentas do dono para criar e editar figurinhas."""
 
+import asyncio
+from collections.abc import Callable
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from neoson_core.engine.tools import RiskLevel, ToolContext
@@ -25,10 +28,11 @@ class StickerCreateArguments(BaseModel):
     asset_id: str = Field(min_length=32, max_length=64, pattern=r"^[a-f0-9]+$")
     caption: str | None = Field(default=None, max_length=120)
     caption_top: str | None = Field(default=None, max_length=120)
-    layout: Layout = "auto"
+    layout: Layout = "meme"
     theme: Theme = "white"
     animated: bool = False
-    remove_background: bool = False
+    # Omitido: recorta o sujeito se o recorte local estiver configurado.
+    remove_background: bool | None = None
     text_blocks: list["StickerTextBlock"] = Field(default_factory=list, max_length=3)
     overlays: list["StickerOverlay"] = Field(default_factory=list, max_length=3)
     edit_prompt: str | None = Field(default=None, max_length=500)
@@ -67,12 +71,15 @@ class StickerCreate(Tool[StickerCreateArguments]):
     description = (
         "Transforma uma imagem ou GIF recebido em figurinha do WhatsApp. Use o "
         "asset_id indicado no anexo; animated deve ser true para GIF/vídeo. "
-        "caption é o texto de baixo e caption_top o de cima. layout: band "
-        "(faixas da largura da foto), side (painel ao lado da foto), meme (texto "
-        "branco com contorno sobre a foto) ou auto (escolhe pelo formato). theme: "
-        "white ou black, para band e side. A remoção de fundo e edit_prompt usam "
-        "o provedor de imagens. text_blocks põe até três textos em posições x,y "
-        "entre 0 e 1; overlays compõe até três fotos adicionais."
+        "caption é o texto de baixo e caption_top o de cima. layout: meme "
+        "(padrão: texto branco com contorno sobre a foto), band (faixa horizontal "
+        "da largura da foto), side (painel vertical ao lado da foto) ou auto "
+        "(escolhe pelo formato); use band/side só quando o dono pedir. theme: "
+        "white ou black, para band e side. Por padrão o fundo é removido no "
+        "próprio servidor; remove_background=false só quando o dono pedir para "
+        "manter o fundo. edit_prompt usa o provedor de imagens. text_blocks põe "
+        "até três textos em posições x,y entre 0 e 1; overlays compõe até três "
+        "fotos adicionais."
     )
     risk = RiskLevel.READ
     arguments = StickerCreateArguments
@@ -82,10 +89,12 @@ class StickerCreate(Tool[StickerCreateArguments]):
         store: MediaAssetStore,
         provider: ImageProvider | None = None,
         vision: StickerVision | None = None,
+        cutout: Callable[[bytes], bytes] | None = None,
     ) -> None:
         self._store = store
         self._provider = provider
         self._vision = vision
+        self._cutout = cutout
 
     async def run(
         self, arguments: StickerCreateArguments, context: ToolContext
@@ -97,7 +106,7 @@ class StickerCreate(Tool[StickerCreateArguments]):
             arguments.text_blocks
             or arguments.overlays
             or arguments.edit_prompt
-            or arguments.remove_background
+            or arguments.remove_background is True
         ):
             return ToolOutput(
                 summary=(
@@ -112,7 +121,7 @@ class StickerCreate(Tool[StickerCreateArguments]):
             )
         if any(self._store.get(o.asset_id) is None for o in arguments.overlays):
             return ToolOutput(summary="Não encontrei uma foto adicional.")
-        if self._provider is None and arguments.remove_background:
+        if self._cutout is None and arguments.remove_background is True:
             return ToolOutput(
                 summary="A remoção de fundo está desativada na configuração."
             )
@@ -127,19 +136,16 @@ class StickerCreate(Tool[StickerCreateArguments]):
             and not arguments.animated
             else None
         )
-        unmetered = (
-            arguments.remove_background
-            or bool(arguments.edit_prompt)
-            or vision is not None
-        )
+        unmetered = bool(arguments.edit_prompt) or vision is not None
         try:
             source = self._store.read(asset.id)
-            if arguments.remove_background and self._provider is not None:
-                source = await self._provider.edit(
-                    source,
-                    "Remova o fundo, preserve o sujeito principal e devolva PNG "
-                    "com transparência.",
-                )
+            if (
+                self._cutout is not None
+                and arguments.remove_background is not False
+                and not arguments.animated
+            ):
+                # Inferência local de alguns segundos: fora do laço de eventos.
+                source = await asyncio.to_thread(self._cutout, source)
             if arguments.edit_prompt and self._provider is not None:
                 source = await self._provider.edit(source, arguments.edit_prompt)
             if arguments.animated:
