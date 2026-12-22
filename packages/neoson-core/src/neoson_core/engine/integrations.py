@@ -22,7 +22,9 @@ class CalendarItem:
     end: datetime
     series: bool = False  # ocorrência de compromisso que se repete
     all_day: bool = False
-    busy: bool = True  # recusado ou marcado como livre: não ocupa o dono
+    # Ocupa o dono: ele organizou ou aceitou, e não está como "livre". Convite sem
+    # resposta (qualquer um manda) não conta.
+    busy: bool = True
 
 
 @dataclass(frozen=True, slots=True)

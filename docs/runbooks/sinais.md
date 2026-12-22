@@ -18,15 +18,20 @@ Liga quando o provedor pessoal está configurado (`NEOSON_PERSONAL_PROVIDER` dif
 | `📅 Daqui a 15 min: …` | `NEOSON_AGENDA_LEAD_MINUTES` antes de cada compromisso de hoje | alta: sai também no horário de silêncio e pode ir pela voz |
 | `📅 … mudou para …` | um compromisso das próximas 24 h mudou de horário | normal |
 | `📅 Saiu da agenda: …` | um compromisso das próximas 24 h foi cancelado ou apagado | normal |
-| `📅 Conflito na agenda: …` | dois compromissos de hoje que ainda não acabaram se sobrepõem | normal |
+| `📅 Conflito na agenda: …` | compromissos de hoje que ainda não acabaram se sobrepõem; um aviso só, com até 5 pares, repetido quando o conjunto muda | normal |
 
-- Compromissos de dia inteiro, recusados ou marcados como "livre" ficam de fora.
+- **Só contam compromissos que o dono organizou ou aceitou** (inclusive como provisório).
+  Convites sem resposta, recusados, marcados como "livre" ou de dia inteiro ficam de fora:
+  qualquer pessoa pode mandar um convite, e ele cai na agenda sem resposta. Assim, um convite
+  de fora não fura o silêncio, não enche os avisos nem põe o texto dele na conversa.
 - **Primeira leitura depois de subir:** vira a base, sem avisos de mudança.
 - **Mudanças feitas pelo próprio NeoSon** (uma ação de agenda aprovada nos últimos 10 min)
   não geram aviso: a leitura vira a nova base. Uma mudança feita por outra pessoa no mesmo
   intervalo também não é avisada.
 - **Outlook fora do ar:** fica a última leitura, e os lembretes dela continuam.
-- Títulos vêm de fora (convites): saem numa linha só, com até 80 caracteres.
+- Títulos podem ter sido escritos por outras pessoas: saem entre « », numa linha só, com até
+  80 caracteres. Ao ser entregue, o aviso entra no histórico da conversa como mensagem do
+  NeoSon.
 - `NEOSON_AGENDA_LEAD_MINUTES=0` desliga os sinais da agenda (padrão 15, até 120).
 
 ## Saúde

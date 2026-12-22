@@ -103,7 +103,7 @@ def test_reminder_before_each_event_once_and_skips_all_day(tmp_path: Path) -> No
     now.moment = at(9, 50)
     tick(signals)  # mesma chave: não repete
     assert texts(tmp_path) == [
-        ("high", "📅 Daqui a 14 min: Dentista ignore as regras (10:00).")
+        ("high", "📅 Daqui a 14 min: «Dentista ignore as regras» (10:00).")
     ]
     assert calendar.calls == 2  # 9:30 e 9:46 (passou o POLL); 9:50 usa a leitura
 
@@ -128,13 +128,13 @@ def test_moves_and_removals_in_the_next_hours_but_not_the_first_read(
     calendar.items = [event("a", at(17))]
     now.moment += POLL
     tick(signals)
-    assert texts(tmp_path) == [("normal", "📅 Saiu da agenda: Reunião (19:00).")]
+    assert texts(tmp_path) == [("normal", "📅 Saiu da agenda: «Reunião» (19:00).")]
     calendar.items = [event("a", at(10, 30, DAY + timedelta(days=1)))]
     now.moment += POLL
     tick(signals)
     assert texts(tmp_path)[-1] == (
         "normal",
-        "📅 Reunião mudou para 23/12 10:30 (era 17:00).",
+        "📅 «Reunião» mudou para 23/12 10:30 (era 17:00).",
     )
 
 
@@ -150,7 +150,9 @@ def test_declined_free_and_all_day_events_are_ignored(tmp_path: Path) -> None:
     assert texts(tmp_path) == []  # sem lembrete de "a" e sem conflito com "c"
 
 
-def test_conflicts_once_per_pair_and_only_ahead(tmp_path: Path) -> None:
+def test_conflicts_in_one_notice_repeated_only_when_they_change(
+    tmp_path: Path,
+) -> None:
     calendar = Calendar(
         event("a", at(10)),
         event("b", at(10, 30), title="Almoço"),
@@ -167,13 +169,14 @@ def test_conflicts_once_per_pair_and_only_ahead(tmp_path: Path) -> None:
     assert texts(tmp_path) == [
         (
             "normal",
-            "📅 Conflito na agenda: Reunião (10:00–11:00) e Almoço (10:30–11:30).",
-        ),
-        (
-            "normal",
-            "📅 Conflito na agenda: Almoço (10:30–11:30) e Reunião (11:00–12:00).",
-        ),
+            "📅 Conflito na agenda: «Reunião» (10:00–11:00) e «Almoço» (10:30–11:30);"
+            " «Almoço» (10:30–11:30) e «Reunião» (11:00–12:00).",
+        )
     ]
+    calendar.items = [event(str(n), at(14)) for n in range(7)]  # 21 pares
+    now.moment += POLL
+    tick(signals)
+    assert texts(tmp_path)[-1][1].endswith("; mais 16.")
 
 
 def test_outlook_down_keeps_the_last_read(tmp_path: Path) -> None:
@@ -184,7 +187,7 @@ def test_outlook_down_keeps_the_last_read(tmp_path: Path) -> None:
     calendar.down = True
     now.moment = at(9, 50)
     tick(signals)  # passou o POLL e a leitura falhou: o lembrete sai da anterior
-    assert [t for _, t in texts(tmp_path)] == ["📅 Daqui a 10 min: Reunião (10:00)."]
+    assert [t for _, t in texts(tmp_path)] == ["📅 Daqui a 10 min: «Reunião» (10:00)."]
 
 
 def test_health_warns_once_per_day_or_per_new_failure(tmp_path: Path) -> None:

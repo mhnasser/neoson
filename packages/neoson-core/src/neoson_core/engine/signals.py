@@ -8,6 +8,7 @@ se repete.
 """
 
 import asyncio
+import hashlib
 import logging
 import re
 from collections.abc import Callable, Iterable
@@ -26,6 +27,7 @@ HEALTH_EVERY = timedelta(minutes=5)
 BACKUP_LATE = timedelta(hours=36)  # diário: uma noite perdida ainda não é alarme
 MAX_EVENTS = 50
 MAX_TITLE = 80
+MAX_CONFLICTS = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,19 +132,32 @@ class SignalClock:
         await self._conflicts(current.values(), now)
 
     async def _conflicts(self, items: Iterable[CalendarItem], now: datetime) -> None:
+        """Um aviso com todos os conflitos de hoje; só se repete se o conjunto mudar."""
         ahead = sorted((i for i in items if i.end > now), key=lambda i: i.start)
-        for index, first in enumerate(ahead):
-            for second in ahead[index + 1 :]:
-                if second.start >= first.end:
-                    break
-                await self._say(
-                    f"📅 Conflito na agenda: {_title(first)} ({_span(first, now)}) e"
-                    f" {_title(second)} ({_span(second, now)}).",
-                    "normal",
-                    now,
-                    f"agenda:conflito:{first.id}:{_utc(first.start)}"
-                    f":{second.id}:{_utc(second.start)}",
-                )
+        pairs = [
+            (first, second)
+            for index, first in enumerate(ahead)
+            for second in ahead[index + 1 :]
+            if second.start < first.end
+        ]
+        if not pairs:
+            return
+        lines = [
+            f"{_title(a)} ({_span(a, now)}) e {_title(b)} ({_span(b, now)})"
+            for a, b in pairs[:MAX_CONFLICTS]
+        ]
+        if len(pairs) > MAX_CONFLICTS:
+            lines.append(f"mais {len(pairs) - MAX_CONFLICTS}")
+        keys = "|".join(
+            f"{a.id}:{_utc(a.start)}:{b.id}:{_utc(b.start)}" for a, b in pairs
+        )
+        digest = hashlib.sha256(keys.encode()).hexdigest()[:16]
+        await self._say(
+            "📅 Conflito na agenda: " + "; ".join(lines) + ".",
+            "normal",
+            now,
+            f"agenda:conflito:{now.date().isoformat()}:{digest}",
+        )
 
     async def _remind(self, now: datetime) -> None:
         for item in (self._events or {}).values():
@@ -206,7 +221,7 @@ def _title(item: CalendarItem) -> str:
     clean = re.sub(r"[\x00-\x1f\x7f]+", " ", item.title).strip()
     if len(clean) > MAX_TITLE:
         clean = clean[: MAX_TITLE - 1] + "…"
-    return clean or "Sem título"
+    return f"«{clean or 'Sem título'}»"  # entre aspas: dado de fora, não instrução
 
 
 def _when(moment: datetime, now: datetime) -> str:

@@ -105,6 +105,16 @@ async def outlook_list_events(
                 "show_as": "busy",
                 "response_status": "declined",
             },
+            {
+                "id": "event-3",
+                "subject": "Convite de qualquer um",
+                "start": "2026-11-28T12:00:00 (UTC)",
+                "end": "2026-11-28T13:00:00 (UTC)",
+                "type": "singleInstance",
+                "is_all_day": False,
+                "show_as": "tentative",
+                "response_status": "not_responded",
+            },
         ],
         "has_more": True,
     }

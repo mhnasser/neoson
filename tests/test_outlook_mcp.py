@@ -53,6 +53,7 @@ def test_stdio_reads_project_metadata_and_preserve_timezones(
     assert events.items[0].series  # ocorrência de série
     assert events.items[0].busy and not events.items[0].all_day
     assert events.items[1].all_day and not events.items[1].busy  # recusado
+    assert not events.items[2].busy  # convite sem resposta: qualquer um manda
     calls = json.loads((tmp_path / "calls.json").read_text(encoding="utf-8"))["calls"]
     assert next(c["payload"] for c in calls if c["name"] == "calendar")[
         "after"

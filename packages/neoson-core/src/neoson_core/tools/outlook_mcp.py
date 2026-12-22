@@ -70,6 +70,7 @@ def event_time(value: object) -> datetime:
 
 
 SERIES_ITEMS = ("occurrence", "exception")
+ACCEPTED = ("organizer", "accepted", "tentativelyaccepted")
 
 
 def graph_recurrence(rule: Recurrence, first: date) -> dict[str, object]:
@@ -190,7 +191,8 @@ class OutlookMCP:
                 row.get("type") in SERIES_ITEMS,
                 row.get("is_all_day") is True,
                 row.get("show_as") != "free"
-                and row.get("response_status") != "declined",
+                and str(row.get("response_status")).replace("_", "").lower()
+                in ACCEPTED,
             )
             for row in items
         )
