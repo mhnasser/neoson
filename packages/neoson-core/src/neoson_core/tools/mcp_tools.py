@@ -105,9 +105,20 @@ SERVERS = TypeAdapter(list[MCPServerConfig])
 def load_servers(path: Path) -> list[MCPServerConfig]:
     """Lê e valida o arquivo do dono; `ValueError` com o motivo se algo falhar."""
     try:
-        servers = SERVERS.validate_json(path.read_bytes())
-    except (OSError, ValidationError) as error:
-        raise ValueError(f"arquivo de servidores MCP inválido: {error}") from None
+        raw = path.read_bytes()
+    except OSError:
+        raise ValueError("arquivo de servidores MCP ilegível") from None
+    try:
+        servers = SERVERS.validate_json(raw)
+    except ValidationError as error:
+        # Só campo e motivo: a mensagem vai para o log e o valor pode ser um segredo.
+        problems = "; ".join(
+            f"{'.'.join(str(p) for p in d['loc']) or 'arquivo'}: {d['msg']}"
+            for d in error.errors(
+                include_input=False, include_url=False, include_context=False
+            )
+        )
+        raise ValueError(f"arquivo de servidores MCP inválido: {problems}") from None
     names = [server.name for server in servers]
     if len(set(names)) != len(names):
         raise ValueError("servidor MCP declarado duas vezes")

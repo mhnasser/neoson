@@ -228,3 +228,14 @@ def test_mcp_answers_count_as_external_content(tmp_path: Path) -> None:
     assert result.status is RunStatus.COMPLETED
     assert asyncio.run(store.open_tasks()) == []
     assert any(MEMORY_LOCKED in m.content for m in provider.requests[-1].messages)
+
+
+def test_config_errors_never_echo_the_values(tmp_path: Path) -> None:
+    path = tmp_path / "mcp.json"
+    server = config(tmp_path, command=["relativo", "--token=SEGREDO-123"])
+    path.write_text(json.dumps([server]), encoding="utf-8")
+    with pytest.raises(ValueError) as error:
+        load_servers(path)
+    assert "command" in str(error.value) and "SEGREDO" not in str(error.value)
+    with pytest.raises(ValueError, match="ilegível"):
+        load_servers(tmp_path / "nao-existe.json")
