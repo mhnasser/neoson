@@ -31,7 +31,10 @@ Sem cadastro, nada muda: a câmera não é usada e vale a regra antiga dos
   direito do rosto.
 - **Desligar:** um toque nesse canto desliga a captura (o ponto fica cinza e riscado); outro
   toque liga de novo. A escolha sobrevive a reinícios (arquivo `~/neoson-presence/off`).
-  Desligada, vale a regra antiga dos lembretes.
+  Desligada, nenhum lembrete é falado: todos vão pelo WhatsApp. Tocar na tela ou falar com o
+  robô não substitui a câmera enquanto há cadastro.
+- **Falha:** se o cadastro existe mas não carrega (modelo ausente, arquivo corrompido,
+  OpenCV quebrado), o robô avisa no log e também não fala lembretes. A voz continua normal.
 
 ## Instalar os modelos
 

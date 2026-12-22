@@ -22,7 +22,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-import cv2
 import numpy as np
 import numpy.typing as npt
 
@@ -95,6 +94,8 @@ class OpenCVFaces:
     """Um embedding normalizado por rosto encontrado na foto."""
 
     def __init__(self, folder: Path) -> None:
+        import cv2  # só aqui: um OpenCV quebrado não pode derrubar a voz do robô
+
         cv2.setNumThreads(1)  # a voz e o rosto animado têm prioridade na CPU
         self._detector = cv2.FaceDetectorYN.create(
             str(folder / DETECTOR), "", (640, 480), DETECT_SCORE
@@ -102,6 +103,8 @@ class OpenCVFaces:
         self._recognizer = cv2.FaceRecognizerSF.create(str(folder / RECOGNIZER), "")
 
     def embeddings(self, jpeg: bytes) -> list[Vector]:
+        import cv2
+
         image = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
         if image is None:
             return []
@@ -222,6 +225,13 @@ class Presence:
                 self._failing = False
 
 
+class Blind:
+    """Cadastro que não carregou: nunca vê o dono, e nenhum lembrete é falado."""
+
+    def owner_alone(self) -> bool:
+        return False
+
+
 def load_presence(folder: Path = FOLDER) -> Presence | None:
     """None sem cadastro: o robô usa a regra antiga (pedido respondido ou toque)."""
     owner = folder / OWNER_FILE
@@ -288,7 +298,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("limiar entre 0 e 1")
     try:
         faces = OpenCVFaces(folder)
-    except cv2.error:
+    except Exception:
         print(f"Modelos ausentes em {folder}: {DETECTOR} e {RECOGNIZER}.")
         return 1
     if args.command == "check":

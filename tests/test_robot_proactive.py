@@ -20,6 +20,7 @@ from neoson_core.providers.fake_speech import FakeSpeech
 from neoson_gateway.app import create_app
 from neoson_robot.client import GatewayError
 from neoson_robot.fake_devices import FakeCapture, FakeDisplay, FakePlayback, silent_wav
+from neoson_robot.presence import Blind
 from neoson_robot.session_state import FileSessionState
 from neoson_robot.touch_voice import PRESENCE_SECONDS, ContinuousRobot
 from neoson_robot.voice_client import HttpNotifications
@@ -221,7 +222,7 @@ def test_wake_word_keeps_running_while_the_robot_speaks(tmp_path: Path) -> None:
 
 class Camera:
     def __init__(self) -> None:
-        self.enabled, self.alone = True, False
+        self.alone = False
 
     def owner_alone(self) -> bool:
         return self.alone
@@ -237,7 +238,16 @@ def test_with_the_camera_only_the_owner_alone_hears_reminders(tmp_path: Path) ->
     camera.alone = True
     robot.check()
     assert notices.acked == [(note, None)]
-    camera.enabled, camera.alone = False, False  # desligada pelo gesto: regra antiga
+    camera.alone = False  # desligada pelo gesto: um toque não basta, vai pelo WhatsApp
+    robot.seen()
     robot.check()
-    assert notices.claims == 2
+    assert notices.claims == 1
     assert not robot.busy()
+
+
+def test_enrollment_that_fails_to_load_never_speaks(tmp_path: Path) -> None:
+    notices = Notices([(uuid4(), silent_wav())])
+    robot, _, _, _ = robot_with(notices, tmp_path, presence=Blind())
+    robot.seen()
+    robot.check()
+    assert notices.claims == 0

@@ -36,7 +36,7 @@ from neoson_robot.face import (
     run_window,
 )
 from neoson_robot.pipewire import PipeWirePlayback
-from neoson_robot.presence import FOLDER, Presence, load_presence
+from neoson_robot.presence import FOLDER, Blind, Presence, load_presence
 from neoson_robot.session_state import FileSessionState
 from neoson_robot.voice_client import HttpNotifications, HttpVoiceGateway
 from neoson_robot.voice_controller import Feedback, VoiceController
@@ -266,11 +266,14 @@ class Notices(Protocol):
     def ack(self, notification_id: UUID, session_id: UUID | None) -> UUID: ...
 
 
-# Sem a câmera de presença (sem cadastro, ou desligada pelo gesto): qualquer pedido
-# respondido ou toque na tela.
+# Sem rosto cadastrado: qualquer pedido respondido ou toque na tela.
 # shortcut: aí qualquer pessoa conta como presente; trocar pela voz verificada do
 # dono quando ela existir.
 PRESENCE_SECONDS = 600.0
+
+
+class OwnerWatch(Protocol):
+    def owner_alone(self) -> bool: ...
 
 
 class ContinuousRobot:
@@ -284,7 +287,7 @@ class ContinuousRobot:
         approvals: ApprovalPanel | None = None,
         screen: ScreenControl | None = None,
         notices: Notices | None = None,
-        presence: Presence | None = None,
+        presence: OwnerWatch | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.controller, self.display, self.ready, self.start = (
@@ -332,7 +335,9 @@ class ContinuousRobot:
         self._seen = self.clock()
 
     def _present(self) -> bool:
-        if self.presence is not None and self.presence.enabled:
+        # Com cadastro, só a câmera decide: desligada pelo gesto ou com falha, os
+        # lembretes vão pelo WhatsApp, e um toque na tela não basta.
+        if self.presence is not None:
             return self.presence.owner_alone()
         return self._seen is not None and self.clock() - self._seen <= PRESENCE_SECONDS
 
@@ -473,11 +478,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             screen.follow(state)
 
         display = StatusDisplay(args.status_file, face=follow)
+        presence: Presence | None = None
+        watch: OwnerWatch | None = None
         try:
-            presence = load_presence(args.presence_dir)
+            presence = watch = load_presence(args.presence_dir)
         except Exception:
-            presence = None
-            print("Presença pela câmera desligada: confira os modelos e o cadastro.")
+            watch = Blind()
+            print(
+                "Presença pela câmera com falha: lembretes só pelo WhatsApp."
+                " Confira os modelos e o cadastro."
+            )
         token = api_token()
         with httpx2.Client(base_url=url, timeout=35, follow_redirects=False) as http:
             controller = VoiceController(
@@ -502,7 +512,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 approvals=approvals,
                 screen=screen,
                 notices=HttpNotifications(http, token),
-                presence=presence,
+                presence=watch,
             )
             listener = WakeListener(mic, detector, request, runtime)
 

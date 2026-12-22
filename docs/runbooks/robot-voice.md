@@ -128,9 +128,9 @@ argumentos, IDs de sessão ou exceções. Esses dispositivos continuam simulados
 
 Com alguém por perto, o robô fala sozinho os lembretes que vencem. Com o rosto do dono
 cadastrado, "perto" quer dizer que a câmera viu o dono sozinho nos últimos 2 min
-([presença pela câmera](presenca-camera.md)). Sem cadastro, ou com a captura desligada pelo
-gesto, quer dizer que um pedido por voz foi respondido ou que a tela foi tocada nos últimos
-10 min. Enquanto isso,
+([presença pela câmera](presenca-camera.md)); com a captura desligada pelo gesto, nenhum
+lembrete é falado. Sem cadastro, quer dizer que um pedido por voz foi respondido ou que a tela
+foi tocada nos últimos 10 min. Enquanto isso,
 a cada ~10 s, a verificação de saúde também busca lembretes em
 `POST /api/v1/notifications/voice/claim`, mostra **Falando...** no peito, toca o áudio gerado
 pelo Piper no gateway e confirma com `channel: "voice"`. O lembrete fica gravado na conversa
