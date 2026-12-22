@@ -4,7 +4,8 @@
 O rosto não mostra texto: o estado (escutando, pensando, falando) vai para o
 display do peito e muda a expressão dos olhos, assim como o emoji da frase falada.
 O toque só faz o rosto reagir e abre a câmera; a tela só mostra texto no painel
-de aprovação.
+de aprovação. Com o rosto do dono cadastrado, a câmera olha a cada ~10 s para saber
+se ele está sozinho na frente do robô antes de falar um lembrete.
 """
 
 import argparse
@@ -35,6 +36,7 @@ from neoson_robot.face import (
     run_window,
 )
 from neoson_robot.pipewire import PipeWirePlayback
+from neoson_robot.presence import FOLDER, Presence, load_presence
 from neoson_robot.session_state import FileSessionState
 from neoson_robot.voice_client import HttpNotifications, HttpVoiceGateway
 from neoson_robot.voice_controller import Feedback, VoiceController
@@ -264,9 +266,10 @@ class Notices(Protocol):
     def ack(self, notification_id: UUID, session_id: UUID | None) -> UUID: ...
 
 
-# Presença sem reconhecer a voz do dono: qualquer pedido respondido ou toque na tela.
-# shortcut: qualquer pessoa conta como presente; trocar pela voz verificada do dono
-# quando ela existir (e pelo rosto, com a câmera).
+# Sem a câmera de presença (sem cadastro, ou desligada pelo gesto): qualquer pedido
+# respondido ou toque na tela.
+# shortcut: aí qualquer pessoa conta como presente; trocar pela voz verificada do
+# dono quando ela existir.
 PRESENCE_SECONDS = 600.0
 
 
@@ -281,6 +284,7 @@ class ContinuousRobot:
         approvals: ApprovalPanel | None = None,
         screen: ScreenControl | None = None,
         notices: Notices | None = None,
+        presence: Presence | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.controller, self.display, self.ready, self.start = (
@@ -290,7 +294,7 @@ class ContinuousRobot:
             start,
         )
         self.approvals, self.screen = approvals, screen
-        self.notices, self.clock = notices, clock
+        self.notices, self.presence, self.clock = notices, presence, clock
         self.stop = threading.Event()
         self.online = threading.Event()
         self.spoke = threading.Event()  # o WakeListener limpa o que ouviu
@@ -328,7 +332,13 @@ class ContinuousRobot:
         self._seen = self.clock()
 
     def _present(self) -> bool:
+        if self.presence is not None and self.presence.enabled:
+            return self.presence.owner_alone()
         return self._seen is not None and self.clock() - self._seen <= PRESENCE_SECONDS
+
+    def busy(self) -> bool:
+        """Turno de voz ou lembrete em andamento: a câmera de presença espera."""
+        return self._work.locked()
 
     def _announce(self) -> None:
         """Fala os lembretes vencidos; roda segurando `_work`, então nenhum turno começa
@@ -440,6 +450,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=default_status_file(),
         help="estado para o display do peito (padrão em $XDG_RUNTIME_DIR)",
     )
+    parser.add_argument(
+        "--presence-dir",
+        type=Path,
+        default=FOLDER,
+        help="modelos YuNet/SFace e cadastro do dono (sem cadastro, desligada)",
+    )
     parser.add_argument("--windowed", action="store_true")
     args = parser.parse_args(argv)
     runtime = None
@@ -457,6 +473,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             screen.follow(state)
 
         display = StatusDisplay(args.status_file, face=follow)
+        try:
+            presence = load_presence(args.presence_dir)
+        except Exception:
+            presence = None
+            print("Presença pela câmera desligada: confira os modelos e o cadastro.")
         token = api_token()
         with httpx2.Client(base_url=url, timeout=35, follow_redirects=False) as http:
             controller = VoiceController(
@@ -481,6 +502,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 approvals=approvals,
                 screen=screen,
                 notices=HttpNotifications(http, token),
+                presence=presence,
             )
             listener = WakeListener(mic, detector, request, runtime)
 
@@ -503,6 +525,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             mic.start()
             background(runtime.monitor)
             background(listen)
+            if presence is not None:
+                watcher = presence
+
+                def busy() -> bool:
+                    return runtime.busy() or screen.showing_camera
+
+                background(lambda: watcher.run(runtime.stop, busy))
             touch = None if args.windowed else find_touchscreen()
             try:
                 run_window(
@@ -516,6 +545,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     prompt=approvals.view,
                     on_choice=choose,
                     screen=screen,
+                    presence=presence,
                 )
             finally:
                 runtime.stop.set()

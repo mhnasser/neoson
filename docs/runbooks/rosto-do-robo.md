@@ -30,6 +30,9 @@ caminho. Deslizar além dessa margem cancela o toque longo; esfregar faz carinho
 - **3 toques rápidos** (até 0,5 s entre eles): mostra a imagem ao vivo da câmera em tela
   cheia, por cima do rosto. Esfregar no meio da sequência a cancela;
 - **2 toques rápidos**, com a câmera aberta: fecha a câmera e volta ao rosto;
+- **toque no canto superior direito**, com o rosto do dono cadastrado: liga ou desliga a
+  [presença pela câmera](presenca-camera.md). O ponto vermelho no canto indica a captura
+  ligada; cinza e riscado, desligada. Esse toque não conta para a sequência de toques;
 - **pela voz**, com a câmera ligada no gateway: "mostra o que você está vendo" abre a
   câmera e "volta ao normal" volta ao rosto (ver `camera-look.md`);
 - **segurar 3 s com o dedo parado** no rosto, ou **Esc**: fecha o rosto e devolve a área de

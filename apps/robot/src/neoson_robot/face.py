@@ -48,6 +48,11 @@ CAMERA_TAPS = 3  # toques rápidos no rosto que abrem a câmera
 FACE_TAPS = 2  # toques rápidos na câmera que voltam ao rosto
 CAMERA_MAX = 300.0  # s: por segurança, a câmera volta sozinha ao rosto
 CAMERA_COMMAND = ("rpicam-hello", "-t", "0", "--fullscreen", "--info-text", "")
+# Canto superior direito, em larguras de tela: o indicador da presença pela câmera,
+# que um toque ali liga ou desliga.
+CORNER = 0.12
+CAPTURING = "#e5484d"  # vermelho de "gravando": a câmera olha a cada poucos segundos
+PAUSED = "#5a6472"
 ROOT = Path("/")
 _EV_KEY, _BTN_TOUCH = 0x01, 0x14A  # linux/input-event-codes.h
 _EV_ABS, _ABS_X, _ABS_Y = 0x03, 0x00, 0x01
@@ -778,11 +783,18 @@ class Gestures:
     conferido por `held`. Na câmera: FACE_TAPS toques rápidos = "rosto". Toque é curto
     e com o dedo parado (até STILL); toques são rápidos quando a soltura de um fica a
     até MULTI_TAP da soltura do anterior. Dedo que se move nunca é toque nem segurar.
+    Com `corner_enabled`, um toque no CORNER do rosto = "presenca" (liga/desliga a
+    câmera de presença) e não conta para a sequência de toques.
     """
 
-    def __init__(self, camera_enabled: bool = True) -> None:
-        self.camera_enabled = camera_enabled
+    def __init__(
+        self, camera_enabled: bool = True, corner_enabled: bool = False
+    ) -> None:
+        self.camera_enabled, self.corner_enabled = camera_enabled, corner_enabled
         self.camera = False
+        # Último ponto conhecido: a tela não repete a posição se o dedo voltar ao
+        # mesmo lugar, então ela não é esquecida a cada pressão.
+        self._where: tuple[float, float] | None = None
         self._pressed_at: float | None = None
         self._taps: list[float] = []
         self._last: tuple[float, float] | None = None
@@ -795,6 +807,7 @@ class Gestures:
 
     def move(self, t: float, x: float, y: float) -> str | None:
         """Posição do dedo em larguras de tela; devolve "carinho" ao esfregar."""
+        self._where = (x, y)
         if self._pressed_at is None:
             return None
         if self._last is not None:
@@ -816,6 +829,15 @@ class Gestures:
             return None
         if start is None or t - start >= TAP:
             return None
+        if (
+            self.corner_enabled
+            and not self.camera
+            and self._where is not None
+            and self._where[0] >= 1 - CORNER
+            and self._where[1] <= CORNER
+        ):
+            self._taps = []
+            return "presenca"
         if self._taps and t - self._taps[-1] > MULTI_TAP:
             self._taps = []
         self._taps.append(t)
@@ -1032,6 +1054,14 @@ class CameraView:
             process.wait()
 
 
+class Switch(Protocol):
+    """Captura de presença: `enabled` lido a cada quadro, `toggle` pelo gesto."""
+
+    enabled: bool
+
+    def toggle(self) -> bool: ...
+
+
 class ScreenControl:
     """Pedidos da voz para a tela ("camera" ou "rosto"), atendidos pela janela no
     próximo quadro. `showing_camera` é escrito só pela janela."""
@@ -1076,6 +1106,7 @@ def run_window(
     prompt: Callable[[], tuple[str, bool] | None] | None = None,
     on_choice: Callable[[bool], None] | None = None,
     screen: ScreenControl | None = None,
+    presence: Switch | None = None,
 ) -> None:
     """Desenha o rosto em Tk até Esc, toque longo ou `seconds` (0 = sem fim).
 
@@ -1130,6 +1161,10 @@ def run_window(
                     state="hidden",
                 )
             )
+    mark: list[int] = []
+    if presence is not None:
+        mark.append(canvas.create_oval(0, 0, 0, 0, outline=""))
+        mark.append(canvas.create_line(0, 0, 0, 0, fill="white", state="hidden"))
     panel: list[int] = []
     if prompt is not None:
         # Criados por último: ficam por cima do rosto e do status.
@@ -1160,7 +1195,10 @@ def run_window(
     frame_interval = 1 / fps
     next_frame = start
     guard = FullscreenGuard() if fullscreen else None
-    gestures = Gestures(camera_enabled=camera is not None and touch is not None)
+    gestures = Gestures(
+        camera_enabled=camera is not None and touch is not None,
+        corner_enabled=presence is not None,
+    )
     touches: queue.SimpleQueue[tuple[float, TouchEvent]] = queue.SimpleQueue()
     camera_since: list[float] = []
     if touch is not None:
@@ -1192,6 +1230,8 @@ def run_window(
                 gestures.camera_closed()
         elif action == "rosto" and camera is not None:
             camera.close()
+        elif action == "presenca" and presence is not None:
+            presence.toggle()
 
     def follow_camera(t: float) -> None:
         """Volta ao rosto se a câmera parou sozinha ou passou do tempo máximo."""
@@ -1211,6 +1251,18 @@ def run_window(
             root.attributes("-fullscreen", False)
             root.attributes("-fullscreen", True)
             root.lift()
+
+    def draw_mark(on: bool) -> None:
+        """Ponto vermelho: a câmera olha. Cinza riscado: desligada pelo dono."""
+        w = canvas.winfo_width()
+        r, c = w * 0.02, w * CORNER / 2
+        dot, slash = mark
+        canvas.coords(dot, w - c - r, c - r, w - c + r, c + r)
+        canvas.itemconfigure(dot, fill=CAPTURING if on else PAUSED)
+        canvas.coords(slash, w - c - r, c + r, w - c + r, c - r)
+        canvas.itemconfigure(
+            slash, width=max(2.0, r / 4), state="hidden" if on else "normal"
+        )
 
     # Botões só valem se o texto desenhado terminou acima deles no último quadro.
     buttons_visible = [False]
@@ -1287,14 +1339,18 @@ def run_window(
         if label is not None and status is not None:
             canvas.coords(label, canvas.winfo_width() / 2, canvas.winfo_height() - 30)
             canvas.itemconfigure(label, text=status(t))
+        if presence is not None:
+            draw_mark(presence.enabled)
         if panel:
             draw_panel(shown)
         next_frame = max(next_frame + frame_interval, time.monotonic())
         root.after(max(1, round((next_frame - time.monotonic()) * 1000)), tick)
 
-    def press(_event: object) -> None:
+    def press(event: Any) -> None:
         if touch is None and (prompt is None or prompt() is None):
+            span = max(1, canvas.winfo_width())
             gestures.press(now())
+            gestures.move(now(), event.x / span, event.y / span)
 
     def release(event: Any) -> None:
         shown = prompt() if prompt is not None else None

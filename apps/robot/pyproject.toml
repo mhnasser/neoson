@@ -10,6 +10,7 @@ dependencies = [
     "neoson-contracts",
     "numpy>=2.3",
     "onnxruntime>=1.23",
+    "opencv-python-headless>=5.1,<6",
     "pydantic>=2.14.1",
 ]
 

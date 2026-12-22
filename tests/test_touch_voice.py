@@ -288,7 +288,7 @@ def test_tk_adapter_delivers_taps_and_draws_status_on_a_fake_screen(
 
     def loop() -> None:
         bindings = {call.args[0]: call.args[1] for call in canvas.bind.call_args_list}
-        bindings["<ButtonPress-1>"](None)
+        bindings["<ButtonPress-1>"](SimpleNamespace(x=200, y=240))
         for x in (200, 440, 200, 440):  # esfregar com o mouse, em janela
             bindings["<B1-Motion>"](SimpleNamespace(x=x, y=240))
         bindings["<ButtonRelease-1>"](None)
@@ -311,6 +311,47 @@ def test_tk_adapter_delivers_taps_and_draws_status_on_a_fake_screen(
     # Um quadro: o status e a espessura de cada traço (boca e três "z") por camada.
     assert canvas.itemconfigure.call_count == 1 + 4 * len(face.LAYERS)
     assert root.after.call_args.args[0] == 28  # 33 ms menos os 5 ms de desenho
+
+
+def test_corner_tap_toggles_presence_and_the_mark_shows_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root, canvas = Mock(), Mock()
+    canvas.winfo_width.return_value = 800
+    canvas.winfo_height.return_value = 480
+    canvas.create_oval.return_value = 7
+    callbacks: list[Callable[[], None]] = []
+    root.after.side_effect = lambda delay, work: callbacks.append(work)
+
+    class Switch:
+        enabled = True
+
+        def toggle(self) -> bool:
+            self.enabled = not self.enabled
+            return self.enabled
+
+    switch = Switch()
+
+    def loop() -> None:
+        bindings = {call.args[0]: call.args[1] for call in canvas.bind.call_args_list}
+        bindings["<ButtonPress-1>"](SimpleNamespace(x=780, y=20))  # canto do indicador
+        bindings["<ButtonRelease-1>"](None)
+        callbacks.pop(0)()
+
+    root.mainloop.side_effect = loop
+    monkeypatch.setitem(
+        sys.modules,
+        "tkinter",
+        SimpleNamespace(
+            Tk=lambda: root,
+            Canvas=lambda *args, **kwargs: canvas,
+            TclError=RuntimeError,
+        ),
+    )
+    monkeypatch.setattr("neoson_robot.face.signal.signal", lambda *args: None)
+    face.run_window(face.Animator(), 30, False, 0, presence=switch)
+    assert switch.enabled is False
+    canvas.itemconfigure.assert_any_call(7, fill=face.PAUSED)
 
 
 @pytest.mark.parametrize(
@@ -539,7 +580,7 @@ def test_tk_panel_takes_the_positioned_tap_and_blocks_gestures(
     def loop() -> None:
         bindings = {call.args[0]: call.args[1] for call in canvas.bind.call_args_list}
         callbacks.pop(0)()  # toque do evdev com o painel: não vira gesto
-        bindings["<ButtonPress-1>"](None)
+        bindings["<ButtonPress-1>"](SimpleNamespace(x=200, y=240))
         bindings["<ButtonRelease-1>"](SimpleNamespace(x=600, y=420))
         bindings["<ButtonRelease-1>"](SimpleNamespace(x=400, y=100))
 

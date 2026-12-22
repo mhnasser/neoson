@@ -11,7 +11,8 @@ as decisões de arquitetura, em [`docs/decisions/`](docs/decisions/).
 > - conversa por voz no robô: wake word "Ei NeoSon", transcrição pela OpenAI ou por Whisper
 >   local e fala local com Piper em streaming. Tem rosto animado na tela de 7", aprovação de
 >   ações pelo toque, status no display do peito e a câmera, que mostra ao vivo ou descreve o
->   que vê quando pedido. Com alguém por perto, fala sozinho os lembretes;
+>   que vê quando pedido. Fala sozinho os lembretes quando a câmera vê o dono sozinho na
+>   frente da tela, com reconhecimento do rosto feito só na Pi;
 > - conversa pelo WhatsApp, por texto e áudio (e responde em áudio quando pedido), através de
 >   uma ponte local; cria figurinhas e imagens e manda a foto da câmera;
 > - lê a agenda e o e-mail do Outlook, cria, altera ou exclui compromissos (inclusive
@@ -30,9 +31,9 @@ as decisões de arquitetura, em [`docs/decisions/`](docs/decisions/).
 >
 > Por baixo há um Agent Loop próprio, com limites de passos, tempo e tokens, Policy Engine,
 > outbox com worker, SQLite com migrações e CI com Ruff, mypy estrito, Import Linter e pytest.
-> Próximos passos: briefing diário, subagentes em paralelo com verificação do resultado,
-> reconhecer a voz do dono, presença pela câmera e memória em camadas com consolidação
-> noturna. A arquitetura atual está desenhada em
+> Próximos passos: sinais da agenda e da saúde do sistema, memória em camadas com consolidação
+> noturna, reconhecer a voz do dono, briefing diário e subagentes em paralelo com verificação
+> do resultado. A arquitetura atual está desenhada em
 > [`docs/architecture/`](docs/architecture/README.md).
 
 ## Requisitos

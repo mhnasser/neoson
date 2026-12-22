@@ -150,7 +150,7 @@ flowchart TB
     BUDGET -->|sim| BG[Motor de fundo: canal task, sem principal]
     BG -->|resultado| NOTIF
     GAME[Relógio do jogo: lembretes e fechamento] --> NOTIF
-    ROBOT[Robô com alguém por perto] -->|claim voice, só lembretes| NOTIF
+    ROBOT[Robô com o dono por perto: rosto na câmera ou, sem cadastro, toque e voz] -->|claim voice, só lembretes| NOTIF
     BRIDGE[Ponte do WhatsApp a cada 30 s] -->|claim whatsapp| NOTIF
     ROBOT -->|fala com o Piper e confirma| ACK[Mensagem gravada na sessão do canal]
     BRIDGE -->|envia e confirma| ACK

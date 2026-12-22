@@ -7,7 +7,8 @@ execução e onde cada parte roda.
 
 - **Data:** 2026-12-22.
 - **Código:** `main` em `5cd179e`; no mesmo dia, a linha "Outros servidores MCP" entrou em
-  Integrações, com o MCP por configuração.
+  Integrações, com o MCP por configuração, e "Rosto do dono" entrou no cartão do robô, com a
+  presença pela câmera.
 - **Fontes:** código de `apps/` e `packages/`; ADR-001 a ADR-025 ([índice](../../decisions/README.md));
   runbooks em [`docs/runbooks/`](../../runbooks/); [`.env.example`](../../../.env.example) e
   `infrastructure/config.py` para o que vem ligado ou desligado por padrão; as chaves de recurso
@@ -37,7 +38,7 @@ execução, não uma dependência de import.
 
 | Componente | O que faz | Origem |
 |---|---|---|
-| NeoSon Robot | Rosto na tela touch, wake word «Ei NeoSon» (modelo local, borda de IA), microfone e alto-falante pelo PipeWire, LCD do peito e câmera | `apps/robot/` (`touch_voice.py`, `wake.py`, `face.py`, `chest_display.py`), [robot-voice](../../runbooks/robot-voice.md), [rosto](../../runbooks/rosto-do-robo.md), [display do peito](../../runbooks/display-do-peito.md), [câmera](../../runbooks/camera-look.md) |
+| NeoSon Robot | Rosto na tela touch, wake word «Ei NeoSon» (modelo local, borda de IA), microfone e alto-falante pelo PipeWire, LCD do peito e câmera. "Rosto do dono (opcional)": YuNet e SFace locais dizem se o dono está sozinho na frente da tela antes de um lembrete falado; só liga com o rosto cadastrado ([presença pela câmera](../../runbooks/presenca-camera.md)) | `apps/robot/` (`touch_voice.py`, `wake.py`, `face.py`, `chest_display.py`), [robot-voice](../../runbooks/robot-voice.md), [rosto](../../runbooks/rosto-do-robo.md), [display do peito](../../runbooks/display-do-peito.md), [câmera](../../runbooks/camera-look.md) |
 | WhatsApp · ponte local | Recebe texto e áudio do dono; envia respostas, áudio, figurinhas, imagens e a foto da câmera; entrega as notificações | `integrations/whatsapp/` (Node.js, Baileys), [mensagens](../../runbooks/mensagens.md) |
 | Navegador | Painel web do gateway (token, só `127.0.0.1` e túnel), painel do sistema e página do jogo (Wi-Fi, só leitura) | `apps/gateway/.../panel.py`, `apps/worker/.../dashboard.py`, [painel](../../runbooks/painel.md), [painel do sistema](../../runbooks/painel-do-sistema.md) |
 | Cliente HTTP | `neoson-robot` em texto e qualquer cliente da API v1 | `apps/robot/.../main.py`, README raiz |
@@ -163,6 +164,7 @@ guarda a cópia diária do backup. Python 3.13 em monólito modular
 
 - **Voz do dono.** Qualquer voz perto do robô usa as ferramentas pessoais; o reconhecimento está
   decidido ([ADR-024](../../decisions/ADR-024-Reconhecimento-de-Pessoas.md)), mas não implementado.
+  O rosto do dono já decide os lembretes falados, mas ainda não reforça o nível da voz.
 - **Custo de mídia.** Geração e visão de imagens ainda não entram na conta de uso e custo.
 - **Logos oficiais.** O desenho usa ícones genéricos; para trocar, os arquivos oficiais precisam
   ser fornecidos.

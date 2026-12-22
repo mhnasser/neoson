@@ -126,8 +126,11 @@ argumentos, IDs de sessão ou exceções. Esses dispositivos continuam simulados
 
 ### Lembretes falados
 
-Com alguém por perto, o robô fala sozinho os lembretes que vencem. "Perto" quer dizer que um
-pedido por voz foi respondido ou que a tela foi tocada nos últimos 10 min. Enquanto isso,
+Com alguém por perto, o robô fala sozinho os lembretes que vencem. Com o rosto do dono
+cadastrado, "perto" quer dizer que a câmera viu o dono sozinho nos últimos 2 min
+([presença pela câmera](presenca-camera.md)). Sem cadastro, ou com a captura desligada pelo
+gesto, quer dizer que um pedido por voz foi respondido ou que a tela foi tocada nos últimos
+10 min. Enquanto isso,
 a cada ~10 s, a verificação de saúde também busca lembretes em
 `POST /api/v1/notifications/voice/claim`, mostra **Falando...** no peito, toca o áudio gerado
 pelo Piper no gateway e confirma com `channel: "voice"`. O lembrete fica gravado na conversa
@@ -140,8 +143,9 @@ depois tem contexto.
   Depois, o que o microfone ouviu (inclusive a própria voz do robô) é descartado.
 - Painel de aprovação na tela, ninguém perto, gateway sem voz ou síntese com falha: o
   lembrete vai pelo WhatsApp. Lembrete buscado e não confirmado em 2 min vai também.
-- Ainda não há reconhecimento da voz do dono: qualquer pessoa que fale com o robô ou toque
-  na tela conta como presente, e o lembrete pode ser ouvido por quem estiver perto.
+- Ainda não há reconhecimento da voz do dono: sem a câmera de presença, qualquer pessoa que
+  fale com o robô ou toque na tela conta como presente, e o lembrete pode ser ouvido por quem
+  estiver perto.
 
 ## Stream e cancelamento
 

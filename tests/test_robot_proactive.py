@@ -43,7 +43,7 @@ class Gateway:
 
 
 def robot_with(
-    notices: Any, tmp_path: Path, playback: Any = None
+    notices: Any, tmp_path: Path, playback: Any = None, presence: Any = None
 ) -> tuple[ContinuousRobot, VoiceController, FakeDisplay, Clock]:
     display, clock = FakeDisplay(), Clock()
     sessions = FileSessionState(tmp_path / "robot-session.json", "http://gateway.test")
@@ -56,6 +56,7 @@ def robot_with(
         lambda: True,
         start=lambda work: work(),
         notices=notices,
+        presence=presence,
         clock=clock,
     )
     return robot, controller, display, clock
@@ -216,3 +217,27 @@ def test_wake_word_keeps_running_while_the_robot_speaks(tmp_path: Path) -> None:
     listener.step()
     assert mic.cleared >= 1 and detector.resets >= 1 and not robot.spoke.is_set()
     assert turns  # a wake word voltou a funcionar
+
+
+class Camera:
+    def __init__(self) -> None:
+        self.enabled, self.alone = True, False
+
+    def owner_alone(self) -> bool:
+        return self.alone
+
+
+def test_with_the_camera_only_the_owner_alone_hears_reminders(tmp_path: Path) -> None:
+    note = uuid4()
+    notices, camera = Notices([(note, silent_wav())], []), Camera()
+    robot, _, _, _ = robot_with(notices, tmp_path, presence=camera)
+    robot.seen()  # alguém respondeu ou tocou, mas a câmera não viu o dono sozinho
+    robot.check()
+    assert notices.claims == 0
+    camera.alone = True
+    robot.check()
+    assert notices.acked == [(note, None)]
+    camera.enabled, camera.alone = False, False  # desligada pelo gesto: regra antiga
+    robot.check()
+    assert notices.claims == 2
+    assert not robot.busy()
