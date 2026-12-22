@@ -29,7 +29,10 @@ class SaveArguments(BaseModel):
 class ForgetArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    item_id: int = Field(ge=1, description="Número do item, como aparece no perfil.")
+    # Estrito: "3" viraria 3 na execução, mas não na prévia do texto a apagar.
+    item_id: int = Field(
+        ge=1, strict=True, description="Número do item, como aparece no perfil."
+    )
 
 
 class ProfileSave(Tool[SaveArguments]):

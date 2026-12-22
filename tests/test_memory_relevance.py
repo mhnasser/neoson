@@ -20,6 +20,7 @@ from neoson_core.engine import (
     RunStatus,
     ToolCall,
     ToolContext,
+    ToolRejected,
     UserMessage,
 )
 from neoson_core.engine.actions import ActionService, action_context
@@ -29,10 +30,12 @@ from neoson_core.infrastructure.actions import SqliteActionStore
 from neoson_core.infrastructure.db import connect
 from neoson_core.memory.curated import SqliteCuratedMemory
 from neoson_core.memory.notifications import SqliteNotificationStore
+from neoson_core.memory.profile import SqliteOwnerProfile
 from neoson_core.memory.session_store import SqliteConversationStore
 from neoson_core.providers.fake import ScriptedProvider, call_tool, reply
 from neoson_core.routing.rules import RulesRouter
 from neoson_core.tools.memory_facts import MemoryForget, MemorySave
+from neoson_core.tools.owner_profile import ProfileForget
 from neoson_core.tools.registry import Tool, ToolOutput, ToolRegistry
 from neoson_gateway.app import create_app
 
@@ -304,3 +307,16 @@ def test_forget_preview_carries_the_current_fact_text(tmp_path: Path) -> None:
     asyncio.run(memory.forget(1))
     assert client.get(f"/api/v1/actions/{body['id']}").json()["target"] is None
     assert service.store.target(ToolCall("x", "memory_save", {"fact_id": 1})) is None
+
+
+@pytest.mark.parametrize("value", ["1", 1.0, True])
+def test_forget_ids_must_be_real_numbers_so_the_preview_matches(
+    tmp_path: Path, value: object
+) -> None:
+    memory = SqliteCuratedMemory(tmp_path / "neoson.db")
+    profile = SqliteOwnerProfile(tmp_path / "neoson.db")
+    catalog = ToolRegistry([MemoryForget(memory), ProfileForget(profile)])
+
+    for name, key in (("memory_forget", "fact_id"), ("profile_forget", "item_id")):
+        with pytest.raises(ToolRejected):
+            catalog.check(ToolCall("c1", name, {key: value}))

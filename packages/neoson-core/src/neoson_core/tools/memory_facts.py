@@ -41,7 +41,10 @@ class SaveArguments(BaseModel):
 class ForgetArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    fact_id: int = Field(ge=1, description="Número do fato, como aparece na memória.")
+    # Estrito: "3" viraria 3 na execução, mas não na prévia do texto a apagar.
+    fact_id: int = Field(
+        ge=1, strict=True, description="Número do fato, como aparece na memória."
+    )
 
 
 class MemorySave(Tool[SaveArguments]):
