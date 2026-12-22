@@ -277,7 +277,7 @@ def test_journal_hides_secrets_and_long_numbers_and_skips_junk() -> None:
     lines = parse_journal(
         journal(
             entry("2026-12-22 10:00:00,000 WARNING x pedido token=abc123xyz"),
-            entry("2026-12-22 10:00:00,000 WARNING x contato 5511987654321 sem resposta"),
+            entry("2026-12-22 10:00:00,000 WARNING x contato 5511987654321 mudo"),
             entry([104, 105]),  # bytes fora do UTF-8 viram lista
             entry("sem data", PRIORITY="x"),
             {"MESSAGE": "sem hora"},
@@ -285,7 +285,7 @@ def test_journal_hides_secrets_and_long_numbers_and_skips_junk() -> None:
         + "\nnão é json"
     )
     assert [line.message for line in lines] == [
-        "x contato … sem resposta",
+        "x contato … mudo",
         "x pedido [redigido]",
     ]
 
