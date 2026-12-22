@@ -44,6 +44,8 @@ const changes = a => (a.new_title ? `\nNovo título: *${line(a.new_title)}*` : '
     : `\nNovo horário: ${slot(a.new_start, a.new_end)}`)
   + (a.recurrence ? repeats(a.recurrence) : '')
   + (a.until ? `\n⏹️ Última data: ${line(a.until).split('-').reverse().join('/')}, com os mesmos dias` : '');
+const KIND = { preference: 'preferência', habit: 'hábito', need: 'necessidade', fact: 'fato',
+  reflection: 'reflexão', autobiographical: 'autobiográfico' };
 // [required, optional, layout]
 const DESCRIBE = {
   calendar_create: ['end,start,title', 'recurrence',
@@ -54,9 +56,15 @@ const DESCRIBE = {
   calendar_update: ['end,event_id,start,title', 'new_end,new_start,new_title,recurrence,series,until',
     a => `✏️ Posso alterar ${a.series ? 'a série inteira deste compromisso' : 'este compromisso'}?`
       + `\n${event(a)}${changes(a)}`],
-  memory_save: ['content', 'confidence,kind,namespace',
-    a => `🧠 Posso guardar isto na memória?\n${line(a.content)}`],
-  profile_save: ['content,section', '', a => `🧠 Posso guardar isto no seu perfil?\n${line(a.content)}`],
+  memory_save: ['content', 'confidence,kind,namespace', a => '🧠 Posso guardar isto na memória ('
+    + (a.namespace === 'neoson' ? 'como regra do próprio NeoSon' : 'sobre você')
+    + `, ${KIND[a.kind ?? 'fact'] ?? line(a.kind)}`
+    + (a.confidence === undefined || a.confidence === 1 ? '' : `, confiança ${line(a.confidence)}`)
+    + `)?\n${line(a.content)}`],
+  memory_forget: ['fact_id', '', a => `🗑️ Posso esquecer o fato #${line(a.fact_id)} da memória?`],
+  profile_save: ['content,section', '',
+    a => `🧠 Posso guardar isto no seu perfil (seção ${line(a.section)})?\n${line(a.content)}`],
+  profile_forget: ['item_id', '', a => `🗑️ Posso apagar o item #${line(a.item_id)} do seu perfil?`],
   email_draft: ['body,recipient,subject', '', a => '✉️ Posso criar este rascunho? Ele não será enviado.\n'
     + `Para: ${line(a.recipient)}\nAssunto: ${line(a.subject)}\n\n${a.body}`],
 };

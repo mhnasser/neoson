@@ -227,9 +227,10 @@ class SqliteNotificationStore:
                 )
             # Como o desfecho das ações: sem a mensagem no histórico, a resposta do dono
             # ("feito!") chegaria ao modelo sem contexto.
+            # Pode trazer saída de tarefa de fundo ou título da agenda: texto de fora.
             connection.execute(
-                "INSERT INTO messages (session_id, role, content, created_at)"
-                " VALUES (?, 'assistant', ?, ?)",
+                "INSERT INTO messages (session_id, role, content, created_at, external)"
+                " VALUES (?, 'assistant', ?, ?, 1)",
                 (session, row["text"], now),
             )
             connection.execute(

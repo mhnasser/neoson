@@ -162,7 +162,7 @@ flowchart TB
 
 ## 06 — Memória e recuperação
 
-O início do prompt leva o contexto fixo, igual entre turnos para aproveitar o cache do provedor; os fatos ligados à mensagem entram depois do histórico, e o resto o modelo busca com ferramentas. Depois de conteúdo externo na mesma execução, a escrita de memória e perfil fica travada; nos turnos seguintes, enquanto essa saída estiver no histórico, guardar memória ou perfil pede o sim do dono. Origem: `engine/loop.py`, `engine/recall.py`, `tools/memory_search.py`, `tools/memory_facts.py`, `tools/owner_profile.py`, [ADR-016](../../decisions/ADR-016-Hybrid-Retrieval.md).
+O início do prompt leva o contexto fixo, igual entre turnos para aproveitar o cache do provedor; os fatos ligados à mensagem entram depois do histórico, e o resto o modelo busca com ferramentas. Depois de conteúdo externo na mesma execução, a escrita de memória e perfil fica travada; nos turnos seguintes, enquanto essa saída (ou um aviso entregue pelo NeoSon) estiver no histórico, guardar ou esquecer memória e perfil, e mexer em tarefas, pede o sim do dono. Origem: `engine/loop.py`, `engine/recall.py`, `tools/memory_search.py`, `tools/memory_facts.py`, `tools/owner_profile.py`, [ADR-016](../../decisions/ADR-016-Hybrid-Retrieval.md).
 
 Fonte: [06-memoria.mmd](06-memoria.mmd)
 
@@ -195,11 +195,11 @@ flowchart LR
     SEARCH --> DOCS
     SEARCH --> GRAPH
     SAVE --> LOCK
-    FORGET --> DB
+    FORGET --> LOCK
     LOCK -->|sim| DENY[Escrita recusada]
-    LOCK -->|não| TAINT{Saída externa ainda no histórico?}
+    LOCK -->|não| TAINT{Saída externa ou aviso ainda no histórico?}
     TAINT -->|não| DB
-    TAINT -->|sim, memória ou perfil| ASK[Pede o sim do dono] --> DB
+    TAINT -->|sim| ASK[Pede o sim do dono] --> DB
     WORKER[Worker: extração opcional] -->|fatos pendentes de revisão| GRAPH
 ```
 

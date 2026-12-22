@@ -63,6 +63,9 @@ class Message:
     content: str
     tool_calls: tuple[ToolCall, ...] = ()
     tool_call_id: str | None = None
+    # Lida do histórico, gravada sem execução e com texto de fora (aviso de tarefa ou da
+    # agenda): conta como conteúdo externo para as gravações internas.
+    external: bool = False
 
     def __post_init__(self) -> None:
         role = Role(self.role)

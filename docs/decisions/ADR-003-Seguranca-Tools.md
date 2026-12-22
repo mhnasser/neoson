@@ -61,11 +61,14 @@ estruturados ficam no resultado.
   `profile_forget`. Esses dados entram em todo prompt futuro; uma instrução escondida num
   e-mail ou documento não pode ficar gravada ali.
   Atualização 2026-12-22: o caso entre turnos também fica coberto. Enquanto o histórico
-  carregado de uma sessão trouxer a resposta de uma dessas ferramentas (ou de um servidor
-  MCP), `memory_save` e `profile_save` passam a pedir aprovação, com a prévia do que será
-  guardado. A ação pendente grava o risco da própria ferramenta (`read`), e a retomada
-  aprovada compara esse mesmo risco. Quando essa saída sai da janela do histórico, a gravação
-  volta a ser direta.
+  carregado de uma sessão trouxer a resposta de uma dessas ferramentas, de um servidor MCP ou
+  um aviso entregue pelo NeoSon (saída de tarefa de fundo, título da agenda; a mensagem é
+  gravada com `external = 1`), `memory_save`, `memory_forget`, `profile_save`,
+  `profile_forget`, `task_create`, `task_update` e `task_cancel` passam a pedir aprovação, com
+  a prévia do que será feito. O jogo fica de fora: uso diário, só pontos internos, corrigível
+  com `game_correct`. A ação pendente grava o risco da própria ferramenta (`read`), e a
+  retomada aprovada compara esse mesmo risco. Quando o conteúdo sai da janela do histórico, a
+  gravação volta a ser direta.
 - O gateway oferece consulta, decisão e retomada autenticadas de ações persistidas. A API
   de mensagens v1 continua devolvendo `needs_approval`; o `run_id` permite descobrir as ações.
 - Concessões em memória da Policy Engine continuam úteis em testes isolados. O gateway não

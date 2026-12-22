@@ -81,7 +81,7 @@ class SqliteConversationStore:
                 ).fetchone()[0]
                 start = user if user is not None else oldest["id"]
             rows = connection.execute(
-                "SELECT role, content, tool_calls, tool_call_id FROM messages"
+                "SELECT role, content, tool_calls, tool_call_id, external FROM messages"
                 " WHERE session_id = ? AND id >= ? ORDER BY id",
                 (sid, start),
             ).fetchall()
@@ -199,4 +199,5 @@ def _message(row: sqlite3.Row) -> Message:
         content=row["content"],
         tool_calls=calls,
         tool_call_id=row["tool_call_id"],
+        external=bool(row["external"]),
     )

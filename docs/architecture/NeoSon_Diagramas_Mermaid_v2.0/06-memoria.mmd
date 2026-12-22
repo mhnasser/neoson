@@ -26,9 +26,9 @@ flowchart LR
     SEARCH --> DOCS
     SEARCH --> GRAPH
     SAVE --> LOCK
-    FORGET --> DB
+    FORGET --> LOCK
     LOCK -->|sim| DENY[Escrita recusada]
-    LOCK -->|não| TAINT{Saída externa ainda no histórico?}
+    LOCK -->|não| TAINT{Saída externa ou aviso ainda no histórico?}
     TAINT -->|não| DB
-    TAINT -->|sim, memória ou perfil| ASK[Pede o sim do dono] --> DB
+    TAINT -->|sim| ASK[Pede o sim do dono] --> DB
     WORKER[Worker: extração opcional] -->|fatos pendentes de revisão| GRAPH

@@ -86,8 +86,9 @@ o arquivo não declare não aparece nem pode ser chamada.
   ferramentas (prévia com ferramenta e argumentos, uso único). Tarefas de fundo, sem dono
   presente, nunca criam ação aprovável.
 - **Resposta é conteúdo externo:** depois de uma ferramenta MCP, a mesma execução não grava
-  memória, perfil, tarefas nem jogo, como acontece com e-mail e páginas web. A resposta vai ao
-  modelo cortada em 8.000 caracteres; acima de 1 MB é recusada.
+  memória, perfil, tarefas nem jogo, como acontece com e-mail e páginas web. Nos turnos
+  seguintes, enquanto a resposta estiver no histórico, memória, perfil e tarefas pedem o sim do
+  dono. A resposta vai ao modelo cortada em 8.000 caracteres; acima de 1 MB é recusada.
 - **Ambiente mínimo:** o servidor recebe só as variáveis listadas em `env`, as básicas que o
   SDK do MCP sempre repassa (`HOME`, `PATH`, `USER`, `SHELL`, `TERM`, `LOGNAME`) e as da sessão
   do usuário (`XDG_RUNTIME_DIR`, `XDG_CONFIG_HOME`, `DBUS_SESSION_BUS_ADDRESS`). Os segredos do

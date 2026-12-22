@@ -220,8 +220,9 @@ Ferramentas disponíveis:
   recentes (`NEOSON_MEMORY_MAX_FACTS`) e, à parte, até 8 fatos com palavras da mensagem atual
   (busca FTS5). Os fatos aparecem no vault em `Memoria/Usuario/` e `Memoria/NeoSon/` para
   revisão; para corrigir, peça ao NeoSon que esqueça o fato pelo número. Se a conversa ainda
-  tiver no histórico uma resposta de ferramenta com conteúdo de fora (e-mail, agenda, páginas,
-  servidores MCP), guardar memória ou perfil pede o seu sim.
+  tiver no histórico conteúdo de fora (resposta de e-mail, agenda, páginas ou servidores MCP, ou
+  um aviso entregue pelo NeoSon), guardar ou esquecer memória e perfil, e criar, mudar ou
+  cancelar tarefas, pede o seu sim.
 - `profile_save` e `profile_forget`: perfil do dono, por seção (como chamar, família, trabalho,
   rotina, preferências, pessoas). Fica só no banco, separado da persona do NeoSon, e entra no
   prompt apenas no engine do dono; veja o [runbook do perfil](docs/runbooks/perfil-do-dono.md).
@@ -233,6 +234,8 @@ Ferramentas disponíveis:
   de um reinício; uma tarefa de trabalho (`agent`) roda no fundo, sem poder aprovar ações, e o
   resultado chega pelo WhatsApp. O trabalho de fundo tem teto mensal (`NEOSON_BACKGROUND_MONTHLY_USD`,
   US$ 15): cada execução reserva o pior caso antes de rodar e, sem espaço, para e avisa uma vez.
+  Numa conversa que ainda traz conteúdo de fora no histórico, criar, mudar ou cancelar tarefa
+  pede o seu sim (veja a memória curada acima).
 
 Para desenvolver sem
 chave da OpenAI, use `NEOSON_LLM_PROVIDER=echo`: o motor devolve o próprio texto recebido. Os

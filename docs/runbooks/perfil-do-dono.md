@@ -29,9 +29,10 @@ o item pelo número (`profile_forget`) e guarda o novo. O perfil tem no máximo 
 - Depois de ler conteúdo externo na mesma resposta (agenda, e-mail, páginas, busca na
   memória, previsão), o NeoSon não grava no perfil nem na memória: uma instrução escondida
   num e-mail não vira perfil. O que o dono conta diretamente é guardado normalmente.
-- Em turnos seguintes, enquanto a resposta dessa leitura ainda estiver no histórico da
-  conversa, guardar no perfil ou na memória pede o sim do dono, com a prévia do que será
-  guardado. A entrevista continua: cada resposta espera a aprovação.
+- Em turnos seguintes, enquanto a resposta dessa leitura (ou um aviso entregue pelo NeoSon)
+  ainda estiver no histórico da conversa, guardar ou apagar no perfil ou na memória pede o sim
+  do dono, com a prévia do que será feito. A entrevista continua: cada resposta espera a
+  aprovação.
 - Entra no prompt apenas no engine do dono. O engine de convidado (voz não reconhecida) não
   recebe o perfil.
 - A skill de entrevista não pergunta senhas, documentos, dados bancários, endereço completo nem

@@ -125,7 +125,7 @@ TOOL_DENIED = "Ação não permitida pela política de segurança."
 # instruções. Depois de lê-lo, a execução não grava na memória nem no perfil, que entram
 # em todo prompt futuro, nem nas tarefas, que rodam depois sozinhas: uma injeção ali
 # ficaria permanente. Em turnos seguintes, enquanto essa saída ainda estiver no
-# histórico, memória e perfil pedem o sim do dono (`CONFIRMED_WRITES`).
+# histórico, essas gravações pedem o sim do dono (`CONFIRMED_WRITES`).
 EXTERNAL_CONTENT_TOOLS = frozenset(
     {
         "calendar_list",
@@ -151,10 +151,22 @@ INTERNAL_WRITE_TOOLS = frozenset(
         "game_setup",
     }
 )
-# Entram em todo prompt futuro: pedem o sim do dono enquanto o histórico carregado
-# trouxer conteúdo externo. A ação pendente grava o risco da própria ferramenta, e a
-# retomada aprovada compara esse mesmo risco.
-CONFIRMED_WRITES = frozenset({"memory_save", "profile_save"})
+# Ficam após a conversa (memória e perfil em todo prompt, tarefas que rodam sozinhas):
+# pedem o sim do dono enquanto o histórico carregado tiver conteúdo externo. A ação
+# pendente grava o risco da ferramenta, e a retomada aprovada compara esse risco.
+# shortcut: o jogo fica de fora (uso diário, só pontos internos, corrigível com
+# game_correct); incluir se aparecer abuso.
+CONFIRMED_WRITES = frozenset(
+    {
+        "memory_save",
+        "memory_forget",
+        "profile_save",
+        "profile_forget",
+        "task_create",
+        "task_update",
+        "task_cancel",
+    }
+)
 MEMORY_LOCKED = (
     "Não gravo na memória, no perfil, nas tarefas nem no jogo depois de ler conteúdo "
     "externo nesta mesma resposta. Peça ao dono para dizer de novo o que quer guardar."
@@ -896,8 +908,8 @@ def _fact_lines(facts: Sequence[MemoryFact], now: datetime) -> str:
 
 
 def _tainted(history: Sequence[Message]) -> bool:
-    """O histórico carregado ainda traz saída de ferramenta com conteúdo externo."""
-    return any(
+    """O histórico carregado ainda traz conteúdo externo (ferramenta ou aviso)."""
+    return any(message.external for message in history) or any(
         call.name in EXTERNAL_CONTENT_TOOLS or call.name.startswith(MCP_PREFIX)
         for message in history
         for call in message.tool_calls
