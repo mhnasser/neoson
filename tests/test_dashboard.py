@@ -3,27 +3,31 @@ import json
 import re
 import socket
 import threading
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from http.server import ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import httpx2
 import pytest
 
 import neoson_worker.dashboard as dashboard_module
+from neoson_core.engine import Message, Role, RunRecord, RunStatus, Usage
 from neoson_core.engine.game import Item, Mission, week_start
 from neoson_core.infrastructure.config import ConfigError
 from neoson_core.memory.game import SqliteGameStore
+from neoson_core.memory.session_store import SqliteConversationStore
 from neoson_worker.dashboard import (
     Dashboard,
     dashboard_url,
     game_reader,
     handler_for,
     main,
+    usage_reader,
 )
-from neoson_worker.system_stats import Stats
+from neoson_worker.system_stats import LogLine, Stats
 
 ZONE = ZoneInfo("America/Sao_Paulo")
 NOW = datetime(2026, 12, 12, 18, 0, tzinfo=ZONE)
@@ -44,9 +48,14 @@ def stats(**changes: object) -> Stats:
         "temperature_c": 80.0,
         "uptime_s": 3600.0,
         "load1": 0.9,
+        "load5": 0.7,
+        "load15": 0.5,
+        "swap_used": 0,
+        "swap_total": 2,
+        "wifi_dbm": -36.0,
         "processes": 218,
         "threads": 412,
-        "services_down": [],
+        "services": [],
         "throttled": 0,
     }
     values.update(changes)
@@ -101,7 +110,8 @@ def test_state_shows_only_the_pi() -> None:
     board = dashboard()
     result = state(board)
     pi = result["pi"]
-    assert isinstance(pi, dict) and set(result) == {"pi"}
+    assert isinstance(pi, dict) and set(result) == {"pi", "neoson", "logs"}
+    assert result["neoson"] is None and result["logs"] == []  # sem leitores
     # A Pi usa o limite de 75 °C: 80 °C já é aviso.
     assert pi["alerts"] == ["Temperatura alta: 80 °C"] and pi["cpu"] == [45.0, 70.0]
     assert pi["hot_c"] == 75.0
@@ -119,6 +129,79 @@ def test_state_reuses_pi_sample_within_two_seconds() -> None:
     clock.now += 1
     state(board)
     assert sampler.calls == 2
+
+
+def test_logs_and_usage_are_read_at_most_every_thirty_seconds() -> None:
+    clock, reads = Clock(), {"usage": 0, "logs": 0}
+    line = LogLine(1797945961.2, "neoson-whatsapp", "error", "falhou", True)
+
+    def usage() -> dict[str, object]:
+        reads["usage"] += 1
+        return {"week_runs": 3}
+
+    def logs() -> list[LogLine]:
+        reads["logs"] += 1
+        return [line]
+
+    board = Dashboard(Sampler(), clock=clock, usage=usage, logs=logs)
+    first = state(board)
+    assert first["neoson"] == {"week_runs": 3}
+    assert first["logs"] == [
+        {
+            "time": 1797945961.2,
+            "unit": "neoson-whatsapp",
+            "level": "error",
+            "message": "falhou",
+            "failed": True,
+        }
+    ]
+    clock.now += 29
+    state(board)
+    assert reads == {"usage": 1, "logs": 1}
+    clock.now += 1
+    state(board)
+    assert reads == {"usage": 2, "logs": 2}
+
+
+def add_run(db: Path, started: datetime) -> None:
+    store = SqliteConversationStore(db)
+    session = asyncio.run(store.create_session("http"))
+    said = (Message(role=Role.USER, content="conteudo-privado"),)
+    record = RunRecord(
+        run_id=uuid4(),
+        session_id=session,
+        status=RunStatus.COMPLETED,
+        started_at=started,
+        ended_at=started,
+        messages=said,
+        usage=Usage(1000, 500, 200),
+        model="modelo-sem-preco",
+    )
+    asyncio.run(store.record_run(record))
+
+
+def test_usage_counts_today_the_week_and_the_queue(tmp_path: Path) -> None:
+    path = tmp_path / "neoson.db"
+    add_run(path, datetime.now(UTC))
+    add_run(path, datetime.now(UTC) - timedelta(days=3))
+    usage = usage_reader(path, ZONE)()
+    assert usage is not None
+    today = usage["today"]
+    assert isinstance(today, dict)
+    assert (today["runs_total"], today["completed"], today["failed"]) == (1, 1, 0)
+    assert today["day"] == datetime.now(ZONE).date().isoformat()
+    assert usage["week_runs"] == 2 and usage["week_cost_usd"] is None  # sem preço
+    assert usage["retrying"] == 0 and isinstance(usage["outbox"], dict)
+    assert isinstance(usage["last_run_at"], float)
+    files = [f for f in tmp_path.iterdir() if f.name in ("neoson.db", "neoson.db-wal")]
+    assert usage["db_bytes"] == sum(f.stat().st_size for f in files) > 0
+    # Nada de texto de conversa: só contagens, custos e horários.
+    assert "conteudo-privado" not in json.dumps(usage)
+
+
+def test_usage_without_database_is_none_and_creates_nothing(tmp_path: Path) -> None:
+    assert usage_reader(tmp_path / "nao-existe.db", ZONE)() is None
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_page_never_injects_html_or_inline_code() -> None:
@@ -450,8 +533,23 @@ def test_game_only_answers_on_allowed_hosts(game_db: Path) -> None:
                 assert json.loads(body) == {"erro": "Host não permitido."}
             assert OBSIDIAN in headers["Content-Security-Policy"]
     assert board.respond("GET", "/api/jogo", {}, b"")[0] == 421  # sem Host
-    # A página do sistema não muda: só números do hardware, por qualquer nome.
-    assert board.respond("GET", "/", {"Host": "evil.example"}, b"")[0] == 200
+
+
+def test_system_page_and_data_only_answer_on_allowed_hosts() -> None:
+    """Logs e uso do NeoSon também ficam fora do alcance do DNS rebinding."""
+    board = Dashboard(Sampler(), allowed_hosts=frozenset({"192.0.2.10"}))
+    for path in ("/", "/dashboard.js", "/dashboard.css", "/api/estado"):
+        assert board.respond("GET", path, {"Host": "192.0.2.10:8090"}, b"")[0] == 200
+        wrong = {"Host": "evil.example"}
+        status, headers, body = board.respond("GET", path, wrong, b"")
+        assert status == 421, path
+        if path == "/":
+            assert headers["Content-Type"].startswith("text/plain")
+            assert b"NEOSON_DASHBOARD_URL" in body
+        else:
+            assert json.loads(body) == {"erro": "Host não permitido."}
+    # Rota que não existe continua 404, com qualquer nome.
+    assert board.respond("GET", "/x", {"Host": "evil.example"}, b"")[0] == 404
 
 
 def test_database_path_with_special_characters_stays_read_only(tmp_path: Path) -> None:

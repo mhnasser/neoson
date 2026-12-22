@@ -102,7 +102,8 @@ por I2C; veja o [runbook do display do peito](docs/runbooks/display-do-peito.md)
 o `neoson-face` mostra o rosto animado do robô em tela cheia; veja o
 [runbook do rosto](docs/runbooks/rosto-do-robo.md).
 Na rede de casa, um [painel do sistema](docs/runbooks/painel-do-sistema.md) sem senha mostra
-CPU, memória, disco, temperatura e serviços da Pi, só para leitura.
+CPU, memória, disco, temperatura, Wi-Fi e serviços da Pi, o uso do NeoSon no dia e os
+avisos e erros das últimas 24 h, só para leitura.
 Para responder a pedidos de observação do entorno, o gateway pode analisar uma foto
 da câmera da Pi sob demanda; a função vem desligada. Veja o
 [runbook de visão pela câmera](docs/runbooks/camera-look.md).

@@ -48,6 +48,6 @@ consultas ligadas (implantação normal).
   escrito, não executa. Um teste impede `innerHTML` e código inline nos arquivos do painel.
 - Expor o gateway na rede da casa ou na internet não faz parte deste desenho; exigiria TLS e
   outra forma de autenticação no navegador.
-- O [painel do sistema](painel-do-sistema.md), sem senha na rede de casa, é outro serviço: só
-  números do hardware da Pi e, em `/jogo`, o jogo pessoal só para leitura, sem
-  botões nem outros dados do NeoSon.
+- O [painel do sistema](painel-do-sistema.md), sem senha na rede de casa, é outro serviço:
+  números da Pi, estado dos serviços, contagens e custos do uso, avisos e erros do journal
+  e, em `/jogo`, o jogo pessoal, tudo só para leitura, sem botões, conversas ou memória.

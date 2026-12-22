@@ -1,6 +1,7 @@
 """Painel do sistema: a Pi serve no Wi-Fi a página com os números dela.
 
-Além dos números do hardware, serve a página do jogo pessoal, só leitura (ADR-025).
+Além do hardware: serviços, avisos e erros do journal, uso do NeoSon (as contas do
+vault) e a página do jogo pessoal (ADR-025). Tudo só leitura.
 """
 
 import argparse
@@ -26,10 +27,12 @@ from neoson_core.engine.game import EntryKind, GameError, Group, ReportQuery, we
 from neoson_core.infrastructure.config import ConfigError, load_settings
 from neoson_core.infrastructure.logs import configure_logging
 from neoson_core.memory.game import report_view
-from neoson_worker.system_stats import Stats, StatsReader, alerts
+from neoson_core.telemetry.metrics import recent_days, system_metrics
+from neoson_worker.system_stats import LogLine, Stats, StatsReader, alerts, read_logs
 
 logger = logging.getLogger("neoson_worker.dashboard")
 PI_SAMPLE_SECONDS = 2.0  # Vários navegadores abertos não encurtam a medida da CPU.
+SLOW_SECONDS = 30.0  # Journal de 24 h e contas do banco: lidos no máximo a cada 30 s.
 HOT_C = 75.0
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -57,16 +60,19 @@ GAME_HEADERS = {
         "frame-ancestors 'none'", "frame-ancestors app://obsidian.md"
     ),
 }
+SYSTEM_ROUTES = {*FILES, "/api/estado"}
 GAME_ROUTES = {*GAME_FILES, "/api/jogo"}
+PAGES = {"/", "/jogo"}
 GAME_UNAVAILABLE = "Jogo indisponível."
 WRONG_HOST = (
-    "Abra o jogo pelo endereço configurado em NEOSON_DASHBOARD_URL"
+    "Abra o painel pelo endereço configurado em NEOSON_DASHBOARD_URL"
     " (ou pelo nome .local da Pi)."
 )
 # Nome do cabeçalho Host: [IPv6] ou nome/IPv4, porta opcional; nada de @, / etc.
 HOST = re.compile(r"(?:\[([0-9a-f:.]+)\]|([a-z0-9._-]+))(?::[0-9]{1,5})?")
 Reply = tuple[int, dict[str, str], bytes]
 GameReader = Callable[[Mapping[str, str]], tuple[int, dict[str, object]]]
+UsageReader = Callable[[], dict[str, object] | None]
 
 
 def view(stats: Stats) -> dict[str, object]:
@@ -81,7 +87,7 @@ def _host_name(header: str) -> str:
 
 
 def allowed_hosts(url: str | None) -> frozenset[str]:
-    """Nomes pelos quais o jogo responde: o da Pi na rede, o local e o loopback."""
+    """Nomes pelos quais o painel responde: o da Pi na rede, o local e o loopback."""
     name = socket.gethostname().lower()
     hosts = {"localhost", "127.0.0.1", "::1", name, f"{name}.local"}
     if url:
@@ -123,6 +129,43 @@ def _iso(items: list[tuple[str, object]]) -> dict[str, object]:
     return {k: v.isoformat() if isinstance(v, date) else v for k, v in items}
 
 
+def _read_only(db: Path) -> sqlite3.Connection:
+    return sqlite3.connect(
+        f"file:{quote(db.as_posix(), safe='/:')}?mode=ro",
+        uri=True,
+        isolation_level=None,
+    )
+
+
+def usage_reader(db: Path, zone: tzinfo) -> UsageReader:
+    """Uso do NeoSon (hoje, 7 dias e a fila do worker) com as contas do vault."""
+
+    def read() -> dict[str, object] | None:
+        try:
+            with closing(_read_only(db)) as connection:
+                days = recent_days(connection, datetime.now(zone).date(), zone, 7)
+                system = system_metrics(connection)
+        except sqlite3.Error as error:
+            logger.warning("Uso do NeoSon indisponível (%s).", type(error).__name__)
+            return None
+        costs = [day.cost_usd for day in days if day.cost_usd is not None]
+        files = (db, db.with_name(f"{db.name}-wal"))
+        return {
+            "today": asdict(days[0], dict_factory=_iso),
+            "week_runs": sum(day.runs_total for day in days),
+            "week_cost_usd": round(sum(costs), 6) if costs else None,
+            "outbox": dict(system.outbox),
+            "retrying": system.retrying,
+            "lag_s": system.avg_lag_seconds,
+            "last_run_at": system.last_run_at.timestamp()
+            if system.last_run_at
+            else None,
+            "db_bytes": sum(path.stat().st_size for path in files if path.exists()),
+        }
+
+    return read
+
+
 def game_reader(db: Path, zone: tzinfo, interest_pct: int) -> GameReader:
     """Relatório do jogo (o mesmo da conversa) lido do banco em modo só leitura."""
 
@@ -130,13 +173,7 @@ def game_reader(db: Path, zone: tzinfo, interest_pct: int) -> GameReader:
         today = datetime.now(zone).date()
         try:
             query = _game_query(params, today)
-            with closing(
-                sqlite3.connect(
-                    f"file:{quote(db.as_posix(), safe='/:')}?mode=ro",
-                    uri=True,
-                    isolation_level=None,
-                )
-            ) as connection:
+            with closing(_read_only(db)) as connection:
                 connection.row_factory = sqlite3.Row
                 report = report_view(connection, query, today, interest_pct)
                 missions = [  # filtros e a meta da semana (moedas × vezes)
@@ -169,11 +206,15 @@ class Dashboard:
         clock: Callable[[], float] = time.monotonic,
         game: GameReader | None = None,
         allowed_hosts: frozenset[str] | None = None,
+        usage: UsageReader = lambda: None,
+        logs: Callable[[], list[LogLine]] = list,
     ) -> None:
         self._sample, self._clock = sample, clock
         self._game, self._hosts = game, allowed_hosts
+        self._usage, self._logs = usage, logs
         self._lock = threading.Lock()
         self._pi: tuple[Stats, float] | None = None
+        self._slow: tuple[dict[str, object] | None, list[LogLine], float] | None = None
 
     def respond(
         self, method: str, path: str, headers: Mapping[str, str], body: bytes
@@ -181,36 +222,41 @@ class Dashboard:
         url = urlsplit(path)
         path = url.path
         headers = {k.lower(): v for k, v in headers.items()}
-        if method == "GET" and path in FILES:
+        routes = SYSTEM_ROUTES | (GAME_ROUTES if self._game is not None else set())
+        if method != "GET" or path not in routes:
+            return self._json(404, {"erro": "Não encontrado."})
+        # DNS rebinding: um site aberto por uma visita, apontado para o IP da Pi,
+        # leria logs, uso e jogo como se fosse daqui; só os nomes da Pi respondem.
+        if self._hosts is not None and (
+            _host_name(headers.get("host", "")) not in self._hosts
+        ):
+            if path in PAGES:
+                return self._reply(
+                    421, WRONG_HOST.encode(), "text/plain; charset=utf-8", GAME_HEADERS
+                )
+            return self._json(421, {"erro": "Host não permitido."}, GAME_HEADERS)
+        if path in FILES:
             return self._file(*FILES[path], GAME_HEADERS)
-        if method == "GET" and path == "/api/estado":
+        if path == "/api/estado":
             return self._json(200, self.state())
-        if self._game is not None and method == "GET" and path in GAME_ROUTES:
-            # DNS rebinding: um site aberto por uma visita, apontado para o IP da Pi,
-            # leria o jogo como se fosse daqui; só os nomes da própria Pi respondem.
-            if self._hosts is not None and (
-                _host_name(headers.get("host", "")) not in self._hosts
-            ):
-                if path == "/jogo":
-                    return self._reply(
-                        421,
-                        WRONG_HOST.encode(),
-                        "text/plain; charset=utf-8",
-                        GAME_HEADERS,
-                    )
-                return self._json(421, {"erro": "Host não permitido."}, GAME_HEADERS)
-            if path in GAME_FILES:
-                return self._file(*GAME_FILES[path], GAME_HEADERS)
-            return self._json(*self._game(dict(parse_qsl(url.query))), GAME_HEADERS)
-        return self._json(404, {"erro": "Não encontrado."})
+        if path in GAME_FILES:
+            return self._file(*GAME_FILES[path], GAME_HEADERS)
+        assert self._game is not None  # só /api/jogo sobra nas rotas
+        return self._json(*self._game(dict(parse_qsl(url.query))), GAME_HEADERS)
 
     def state(self) -> dict[str, object]:
         with self._lock:
             now = self._clock()
             if self._pi is None or now - self._pi[1] >= PI_SAMPLE_SECONDS:
                 self._pi = (self._sample(), now)
-            pi = self._pi[0]
-        return {"pi": view(pi)}
+            if self._slow is None or now - self._slow[2] >= SLOW_SECONDS:
+                self._slow = (self._usage(), self._logs(), now)
+            pi, (usage, logs, _) = self._pi[0], self._slow
+        return {
+            "pi": view(pi),
+            "neoson": usage,
+            "logs": [asdict(line) for line in logs],
+        }
 
     def _file(self, name: str, media: str, headers: Mapping[str, str]) -> Reply:
         content = (files("neoson_worker") / "dashboard" / name).read_bytes()
@@ -284,7 +330,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         settings = load_settings()
-        # Opcional: diz por qual endereço a página do jogo responde.
+        # Opcional: diz por qual endereço o painel responde (além dos nomes da Pi).
         url = dashboard_url(settings.dashboard_url) if settings.dashboard_url else ""
     except ConfigError as error:
         raise SystemExit(str(error)) from None
@@ -298,15 +344,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     reader = StatsReader()
     try:
-        game = game_reader(
-            settings.db_path, ZoneInfo(settings.timezone), settings.game_interest_pct
+        zone = ZoneInfo(settings.timezone)
+        game = game_reader(settings.db_path, zone, settings.game_interest_pct)
+        board = Dashboard(
+            reader.sample,
+            game=game,
+            allowed_hosts=allowed_hosts(url),
+            usage=usage_reader(settings.db_path, zone),
+            logs=read_logs,
         )
-        server = ThreadingHTTPServer(
-            (args.host, args.port),
-            handler_for(
-                Dashboard(reader.sample, game=game, allowed_hosts=allowed_hosts(url))
-            ),
-        )
+        server = ThreadingHTTPServer((args.host, args.port), handler_for(board))
         logger.info("Painel do sistema em http://%s:%s", args.host, args.port)
         server.serve_forever()
     except KeyboardInterrupt:

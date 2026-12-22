@@ -12,10 +12,11 @@
   --ok: #0aac23;
   --aviso: #fbb315;
   --critico: #dc3c3d;
+  --vermelho-texto: #ff8a8a;
   --degrade: linear-gradient(90deg, var(--azul), var(--agua));
 }
 
-* { box-sizing: border-box; }
+* { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
 
 body {
@@ -24,6 +25,7 @@ body {
   color: var(--texto);
   font: 16px/1.4 system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   font-variant-numeric: tabular-nums;
+  overflow-x: clip;
 }
 
 .defs { position: absolute; width: 0; height: 0; }
@@ -66,30 +68,31 @@ body {
 .chip { width: 2rem; height: 2rem; fill: none; stroke: var(--azul); stroke-width: 1.6; }
 .relogio { margin: 0 0 0 auto; color: var(--texto-2); font-size: 0.9rem; text-align: right; }
 .sem-resposta .relogio { color: var(--critico); }
-.sem-resposta #maquinas { opacity: 0.55; }
+.sem-resposta #painel { opacity: 0.55; }
 
-#maquinas {
+#painel {
   display: grid;
   gap: 1.5rem;
   padding: 1.5rem;
-  grid-template-columns: 1fr;
+  max-width: 1500px;
+  margin: 0 auto;
 }
 @media (max-width: 480px) {
-  #maquinas { padding: 0.75rem; gap: 1rem; }
+  #painel { padding: 0.75rem; gap: 1rem; }
   .topo { padding: 0.75rem; }
   .menu ul { padding: 0 0.75rem; gap: 0 1rem; }
   .topo h1 { font-size: 1.05rem; }
   .centro strong { font-size: 1.1rem; }
 }
 
-.maquina {
+.bloco {
   container-type: inline-size;
   border: 1px solid var(--borda);
   border-radius: 14px;
   padding: 1rem;
   background: rgba(255, 255, 255, 0.015);
 }
-.maquina-topo {
+.bloco-topo {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -97,7 +100,7 @@ body {
   gap: 0.25rem 1rem;
   margin-bottom: 0.75rem;
 }
-.maquina-topo h2 {
+.bloco-topo h2 {
   margin: 0;
   font-size: 1.15rem;
   font-weight: 600;
@@ -105,9 +108,12 @@ body {
   text-transform: uppercase;
 }
 .estado { margin: 0; color: var(--texto-2); display: flex; align-items: center; gap: 0.45rem; }
-.ponto { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--ok); }
-.alerta .ponto { background: var(--critico); }
+.ponto { flex: none; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--ok); }
+.alerta .ponto, .ponto.critico { background: var(--critico); }
+.ponto.aviso { background: var(--aviso); }
+.ponto.parado { background: var(--texto-2); }
 
+/* Quatro núcleos enchem um cartão de uma linha; o cartão não ocupa duas. */
 .grade {
   display: grid;
   gap: 0.75rem;
@@ -119,13 +125,12 @@ body {
     "num num"
     "avisos avisos";
 }
-@container (min-width: 640px) {
+@container (min-width: 900px) {
   .grade {
-    grid-template-columns: 1.4fr 1fr 1fr;
+    grid-template-columns: 1.3fr 1fr 1fr 1.2fr;
     grid-template-areas:
-      "cpu mem disco"
-      "cpu status status"
-      "num avisos avisos";
+      "cpu mem disco status"
+      "num num avisos avisos";
   }
 }
 
@@ -134,7 +139,6 @@ body {
   border: 1px solid var(--borda);
   border-radius: 10px;
   padding: 0.85rem 1rem;
-  min-width: 0;
 }
 .cartao h3 { margin: 0 0 0.6rem; font-size: 1rem; font-weight: 500; }
 .cpu { grid-area: cpu; }
@@ -144,18 +148,22 @@ body {
 .numeros { grid-area: num; }
 .avisos { grid-area: avisos; }
 
+.destaque { margin: 0 0 0.7rem; display: flex; align-items: baseline; gap: 0.5rem; }
+.destaque strong { font-size: 2rem; font-weight: 500; line-height: 1; }
+.destaque span { color: var(--texto-2); }
+
 .nucleos {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 0.4rem 1rem;
+  gap: 0.5rem 1rem;
 }
 .nucleos.muitos { gap: 0.2rem; }
 .nucleos.muitos li { font-size: 0.85rem; }
 .nucleos li {
   display: grid;
-  grid-template-columns: 2.2rem 1fr 3rem;
+  grid-template-columns: 1.6rem 1fr 3rem;
   align-items: center;
   gap: 0.5rem;
   font-size: 0.92rem;
@@ -197,26 +205,79 @@ progress.critico::-moz-progress-bar { background: var(--critico); }
 }
 .centro strong { font-size: 1.45rem; font-weight: 500; }
 .centro span { color: var(--texto-2); font-size: 0.9rem; }
+.rodape { margin: 0.2rem 0 0; color: var(--texto-2); font-size: 0.85rem; }
 
-.status .linha {
+.linha {
   display: flex;
   justify-content: space-between;
   gap: 1rem;
   margin: 0.55rem 0 0.3rem;
 }
 .status .linha:first-of-type { margin-top: 0; }
-.status .linha span { color: var(--texto-2); }
+.linha span { color: var(--texto-2); }
 
 .numeros { display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem; align-items: center; }
 .numeros p { margin: 0; display: flex; gap: 0.5rem; align-items: baseline; }
 .numeros span { color: var(--texto-2); }
 .numeros strong { font-size: 1.2rem; font-weight: 500; color: var(--azul); }
 
-.avisos ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
-.avisos li { display: flex; gap: 0.5rem; align-items: baseline; }
-.avisos .ok { color: var(--agua); }
-.avisos .critico { color: #ff8a8a; }
-.avisos .icone { font-weight: 700; }
+.lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+.lista li { display: flex; gap: 0.5rem; align-items: baseline; }
+.ok { color: var(--agua); }
+.critico, .ruim { color: var(--vermelho-texto); }
+.icone { font-weight: 700; }
+
+.dupla { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1000px) {
+  .dupla { grid-template-columns: 1.15fr 1fr; align-items: start; }
+}
+
+.servicos { list-style: none; margin: 0; padding: 0; }
+.servicos li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.25rem 0.6rem;
+  align-items: center;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--borda);
+}
+.servicos li:first-child { border-top: 0; padding-top: 0; }
+.servicos .nome strong { font-weight: 500; }
+.servicos .nome small { display: block; color: var(--texto-2); font-size: 0.8rem; }
+.servicos .nome .ruim { color: var(--vermelho-texto); }
+.servicos .quando { color: var(--texto-2); font-size: 0.9rem; text-align: right; }
+
+.neo { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.75rem; }
+.neo p { margin: 0; }
+.neo span { color: var(--texto-2); font-size: 0.9rem; display: block; }
+.neo strong { font-size: 1.5rem; font-weight: 500; display: block; margin: 0.15rem 0; }
+.neo small { color: var(--texto-2); font-size: 0.85rem; }
+.neo .vazio { grid-column: 1 / -1; color: var(--texto-2); }
+
+.logs { list-style: none; margin: 0; padding: 0; max-height: 24rem; overflow-y: auto; font-size: 0.9rem; }
+.logs li {
+  display: grid;
+  grid-template-columns: 6.2rem 4.2rem 9rem minmax(0, 1fr);
+  gap: 0.25rem 0.75rem;
+  padding: 0.4rem 0;
+  border-top: 1px solid var(--borda);
+  align-items: baseline;
+}
+.logs li:first-child { border-top: 0; }
+.logs li.vazio { display: block; color: var(--agua); }
+.logs time, .logs .servico { color: var(--texto-2); }
+.nivel { font-size: 0.78rem; font-weight: 600; padding: 0.05rem 0.45rem; border-radius: 999px; justify-self: start; }
+.nivel.error { background: rgba(220, 60, 61, 0.2); color: var(--vermelho-texto); }
+.nivel.warning { background: rgba(251, 179, 21, 0.16); color: var(--aviso); }
+.logs .mensagem {
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.85rem;
+}
+@media (max-width: 640px) {
+  .logs li { grid-template-columns: auto auto minmax(0, 1fr); }
+  .logs .mensagem { grid-column: 1 / -1; }
+}
 
 @media (forced-colors: active) {
   progress::-webkit-progress-value { background: Highlight; }

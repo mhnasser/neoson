@@ -1,14 +1,20 @@
+import json
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
 from neoson_worker.system_stats import (
+    LOG_LIMIT,
+    Service,
     Stats,
     StatsReader,
     alerts,
+    parse_journal,
     parse_services,
     parse_throttled,
+    parse_wireless,
+    read_logs,
 )
 
 STAT = (
@@ -28,7 +34,10 @@ def fake_root(tmp_path: Path, zones: dict[str, str] | None = None) -> Path:
     proc = tmp_path / "proc"
     proc.mkdir(parents=True)
     (proc / "stat").write_text(STAT)
-    (proc / "meminfo").write_text("MemTotal: 8000 kB\nMemAvailable: 6000 kB\n")
+    (proc / "meminfo").write_text(
+        "MemTotal: 8000 kB\nMemAvailable: 6000 kB\n"
+        "SwapTotal: 2000 kB\nSwapFree: 1500 kB\n"
+    )
     (proc / "uptime").write_text("106320.55 400000.00\n")
     (proc / "loadavg").write_text("0.90 0.5 0.4 3/412 999\n")
     (proc / "123").mkdir()
@@ -59,11 +68,15 @@ def test_cpu_per_core_from_two_samples(tmp_path: Path) -> None:
     assert stats.sample().cpu == [50.0, 0.0]
 
 
-def test_memory_and_disk_in_bytes(tmp_path: Path) -> None:
-    sample = reader(fake_root(tmp_path)).sample()
+def test_memory_swap_and_disk_in_bytes(tmp_path: Path) -> None:
+    root = fake_root(tmp_path)
+    sample = reader(root).sample()
     assert sample.memory_used == 2_048_000
     assert sample.memory_total == 8_192_000
+    assert (sample.swap_used, sample.swap_total) == (512_000, 2_048_000)
     assert 0 < sample.disk_used <= sample.disk_total
+    (root / "proc/meminfo").write_text("MemTotal: 8000 kB\nMemAvailable: 6000 kB\n")
+    assert (reader(root).sample().swap_total, reader(root).sample().swap_used) == (0, 0)
 
 
 def write_files(folder: Path, values: dict[str, str]) -> None:
@@ -90,7 +103,8 @@ def test_no_cpufreq_means_no_frequency(tmp_path: Path) -> None:
 
 def test_processes_threads_load_uptime(tmp_path: Path) -> None:
     sample = reader(fake_root(tmp_path)).sample()
-    assert (sample.load1, sample.threads, sample.processes) == (0.9, 412, 2)
+    assert (sample.load1, sample.load5, sample.load15) == (0.9, 0.5, 0.4)
+    assert (sample.threads, sample.processes) == (412, 2)
     assert sample.uptime_s == 106320.55
 
 
@@ -118,11 +132,29 @@ def test_throttled_parse_and_missing_command_is_none(tmp_path: Path) -> None:
     assert found.throttled == 0
 
 
+WIRELESS = (
+    "Inter-| sta-|   Quality        |   Discarded packets   | Missed | WE\n"
+    " face | tus | link level noise |  nwid  crypt   frag  | beacon | 22\n"
+    " wlan0: 0000   70.  -36.  -256        0      0      0      7      0        0\n"
+)
+
+
+def test_wifi_signal_from_proc_net_wireless(tmp_path: Path) -> None:
+    assert parse_wireless(WIRELESS) == -36.0
+    assert parse_wireless(WIRELESS.split(" wlan0")[0]) is None  # cabo: sem interface
+    root = fake_root(tmp_path)
+    assert reader(root).sample().wifi_dbm is None
+    (root / "proc/net").mkdir()
+    (root / "proc/net/wireless").write_text(WIRELESS)
+    assert reader(root).sample().wifi_dbm == -36.0
+
+
 SHOW = """Type=simple
 Id=neoson-gateway.service
 ActiveState=active
 UnitFileState=enabled
 ConditionResult=yes
+StateChangeTimestamp=@1797801455
 
 Id=neoson-worker.service
 Type=simple
@@ -157,9 +189,127 @@ ConditionResult=yes
 
 
 def test_services_ignore_condition_failed_and_oneshot(tmp_path: Path) -> None:
-    assert parse_services(SHOW) == ["neoson-worker", "neoson-backup"]
-    sample = reader(fake_root(tmp_path), outputs={"systemctl": SHOW}).sample()
-    assert sample.services_down == ["neoson-worker", "neoson-backup"]
+    services = parse_services(SHOW)
+    assert [s.name for s in services if s.down] == ["neoson-worker", "neoson-backup"]
+    assert [s.name for s in services] == [
+        "neoson-gateway",
+        "neoson-worker",
+        "neoson-backup-pull",
+        "neoson-backup",
+        "neoson-chest",
+        "neoson-robot",
+    ]
+    gateway = services[0]
+    assert (gateway.state, gateway.since) == ("active", 1797801455)
+    assert not gateway.oneshot
+    assert services[1].since is None and services[3].oneshot
+    seen: list[list[str]] = []
+
+    def run(command: list[str]) -> str | None:
+        seen.append(command)
+        return SHOW if command[0] == "systemctl" else None
+
+    root = fake_root(tmp_path)
+    assert StatsReader(root=root, disk=root, run=run).sample().services == services
+    assert "--all" in seen[0]  # sem ele, um serviço habilitado e parado some da lista
+
+
+WHATSAPP = "neoson-whatsapp.service"
+
+
+def journal(*entries: dict[str, object]) -> str:
+    return "\n".join(json.dumps(entry) for entry in entries)
+
+
+def entry(
+    message: object, unit: str = "neoson-gateway.service", **extra: object
+) -> dict[str, object]:
+    return {
+        "__REALTIME_TIMESTAMP": "1797945961235172",
+        "PRIORITY": "6",
+        "_SYSTEMD_USER_UNIT": unit,
+        "MESSAGE": message,
+        **extra,
+    }
+
+
+def test_journal_keeps_only_warnings_and_errors_newest_first() -> None:
+    lines = parse_journal(
+        journal(
+            entry("2026-12-20 17:23:41,304 WARNING neoson_core.engine.loop run 2"),
+            entry('2026-12-22 10:37:49,668 INFO uvicorn.access "GET /ready"'),
+            entry("2026-12-22 10:40:00,001 ERROR neoson_gateway.voice Voz falhou"),
+            entry("Traceback (most recent call last):"),
+            entry(
+                "neoson-whatsapp.service: Failed with result 'exit-code'.",
+                unit="init.scope",
+                USER_UNIT="neoson-whatsapp.service",
+                PRIORITY="4",
+            ),
+            entry('{"component":"whatsapp","event":"connected"}', WHATSAPP),
+            entry(
+                '{"component":"whatsapp","event":"disconnected","reason":428}',
+                WHATSAPP,
+            ),
+            entry(
+                '{"level":"ERROR","logger":"neoson_worker.worker","message":"falhou"}',
+                "neoson-worker.service",
+            ),
+            entry("Started neoson-gateway.service.", unit="init.scope", PRIORITY="6"),
+        )
+    )
+    assert [(line.unit, line.level, line.message, line.failed) for line in lines] == [
+        ("neoson-worker", "error", "neoson_worker.worker falhou", False),
+        ("neoson-whatsapp", "warning", "disconnected (motivo 428)", False),
+        (
+            "neoson-whatsapp",
+            "error",
+            "neoson-whatsapp.service: Failed with result 'exit-code'.",
+            True,
+        ),
+        ("neoson-gateway", "error", "neoson_gateway.voice Voz falhou", False),
+        ("neoson-gateway", "warning", "neoson_core.engine.loop run 2", False),
+    ]
+    assert lines[0].time == 1797945961.235172
+
+
+def test_journal_hides_secrets_and_long_numbers_and_skips_junk() -> None:
+    lines = parse_journal(
+        journal(
+            entry("2026-12-22 10:00:00,000 WARNING x pedido token=abc123xyz"),
+            entry("2026-12-22 10:00:00,000 WARNING x contato 5511987654321 sem resposta"),
+            entry([104, 105]),  # bytes fora do UTF-8 viram lista
+            entry("sem data", PRIORITY="x"),
+            {"MESSAGE": "sem hora"},
+        )
+        + "\nnão é json"
+    )
+    assert [line.message for line in lines] == [
+        "x contato … sem resposta",
+        "x pedido [redigido]",
+    ]
+
+
+def test_journal_keeps_the_newest_lines_up_to_the_limit() -> None:
+    many = [
+        entry(f"2026-12-22 10:00:00,000 WARNING x aviso {n}")
+        for n in range(LOG_LIMIT + 5)
+    ]
+    lines = parse_journal(journal(*many))
+    assert len(lines) == LOG_LIMIT
+    assert lines[0].message == f"x aviso {LOG_LIMIT + 4}"
+
+
+def test_read_logs_asks_journalctl_for_the_neoson_units_of_the_last_day() -> None:
+    seen: list[list[str]] = []
+
+    def run(command: list[str]) -> str | None:
+        seen.append(command)
+        return None
+
+    assert read_logs(run) == []
+    assert seen[0][:3] == ["journalctl", "--user", "--unit=neoson-*"]
+    assert "--since=-24h" in seen[0] and "--output=json" in seen[0]
 
 
 def make(**changes: object) -> Stats:
@@ -174,9 +324,14 @@ def make(**changes: object) -> Stats:
         "temperature_c": 50.0,
         "uptime_s": 60.0,
         "load1": 0.1,
+        "load5": 0.1,
+        "load15": 0.1,
+        "swap_used": 0,
+        "swap_total": 0,
+        "wifi_dbm": None,
         "processes": 10,
         "threads": 20,
-        "services_down": [],
+        "services": [],
         "throttled": None,
     }
     values.update(changes)
@@ -191,7 +346,11 @@ def test_alerts() -> None:
     assert alerts(make(throttled=0x50000), hot_c=75) == [
         "Subtensão ou limitação detectada"
     ]
-    assert alerts(make(services_down=["neoson-worker"]), hot_c=75) == [
+    worker = Service(
+        name="neoson-worker", state="failed", since=None, oneshot=False, down=True
+    )
+    running = worker.model_copy(update={"name": "neoson-gateway", "down": False})
+    assert alerts(make(services=[worker, running]), hot_c=75) == [
         "Serviço parado: neoson-worker"
     ]
 
@@ -209,7 +368,18 @@ def test_stats_accepts_many_cores() -> None:
         {"cpu": []},
         {"memory_used": 3},
         {"disk_used": 101},
-        {"services_down": ["rm -rf"]},
+        {"swap_used": 1},
+        {
+            "services": [
+                {
+                    "name": "rm -rf",
+                    "state": "active",
+                    "since": None,
+                    "oneshot": False,
+                    "down": False,
+                }
+            ]
+        },
         {"extra": 1},
     ],
 )
