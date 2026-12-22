@@ -23,7 +23,9 @@ from neoson_core.engine.tools import fingerprint
 HTTP_OWNER = "http-owner"
 
 
-def response(view: ActionView, description: str | None = None) -> ActionResponse:
+def response(
+    view: ActionView, description: str | None = None, target: str | None = None
+) -> ActionResponse:
     a = view.action
     return ActionResponse(
         id=a.id,
@@ -35,6 +37,7 @@ def response(view: ActionView, description: str | None = None) -> ActionResponse
         expires_at=a.expires_at,
         state=cast(ActionState, view.state),
         tool_description=description,
+        target=target,
     )
 
 
@@ -42,8 +45,9 @@ def actions_router(
     service: ActionService, auth: Callable[..., Awaitable[None]]
 ) -> APIRouter:
     def describe(view: ActionView) -> ActionResponse:
-        description = None
+        description = target = None
         if view.action.context == service.context:
+            target = service.store.target(view.action.call)
             description = next(
                 (
                     s.description
@@ -52,7 +56,7 @@ def actions_router(
                 ),
                 None,
             )
-        return response(view, description)
+        return response(view, description, target)
 
     def no_cache(response: Response) -> None:
         response.headers["Cache-Control"] = "no-store"

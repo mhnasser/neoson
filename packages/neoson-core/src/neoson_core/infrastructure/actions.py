@@ -154,6 +154,11 @@ def _event(c: sqlite3.Connection, action: PendingAction, state: str) -> None:
     )
 
 
+# Ações que apagam um item pelo número: tabela e argumento com o número.
+_TARGETS = {
+    "memory_forget": ("memory_facts", "fact_id"),
+    "profile_forget": ("owner_profile", "item_id"),
+}
 OUTCOMES = {
     "completed": "concluída",
     "denied": "recusada pelo usuário",
@@ -203,6 +208,18 @@ class SqliteActionStore:
                 (str(run_id), owner),
             ).fetchall()
             return tuple(_get(c, UUID(r[0]), owner) for r in ids)
+
+    def target(self, call: ToolCall) -> str | None:
+        found = _TARGETS.get(call.name)
+        key = call.arguments.get(found[1]) if found else None
+        if found is None or type(key) is not int:
+            return None
+        with closing(connect(self.path)) as c:
+            row = c.execute(
+                f"SELECT content FROM {found[0]} WHERE id = ? AND status = 'active'",
+                (key,),
+            ).fetchone()
+        return None if row is None else str(row[0])
 
     def open_for(self, owner: str, limit: int = 20) -> tuple[ActionView, ...]:
         """Ações ainda decidíveis ou retomáveis, mais recentes primeiro."""

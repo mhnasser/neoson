@@ -33,7 +33,9 @@ de comandos. Não compartilhe esse token: a instalação possui um só propriet�
    pendentes ou aprovadas sem execução, as mais recentes primeiro. Ações vencidas saem
    da lista.
 2. Revise ferramenta, `tool_description` (inclui destino/simulação quando disponível),
-   argumentos completos, fingerprint, sessão, execução e validade.
+   argumentos completos, fingerprint, sessão, execução e validade. Para `memory_forget` e
+   `profile_forget`, `target` traz o texto atual do fato ou item, lido no servidor na hora
+   (`null` se ele já não existe).
    `GET /api/v1/actions/{id}` recupera o mesmo registro. A resposta usa `Cache-Control:
    no-store`; não encaminhe seu corpo a logs ou ferramentas de telemetria.
 3. Para aprovar, envie `POST /api/v1/actions/{id}/decision` com `{"approve": true}`.

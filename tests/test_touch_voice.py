@@ -512,6 +512,10 @@ def test_hidden_characters_are_escaped_and_wide_text_counts_double() -> None:
     assert "a\\u000db\\u2028c\\u0009d\\u202ee\\u00a0f" in text
     assert "body: linha 1\nlinha 2" in text
     assert describe(pending_action(arguments={"body": "a" * 300}))[1]
+    forget = pending_action(arguments={"fact_id": 3}).model_copy(
+        update={"target": "Gosta de café"}
+    )
+    assert describe(forget)[0].endswith("fact_id: 3\nTexto atual: Gosta de café")
     assert describe(pending_action(arguments={"body": "\u754c" * 300})) == (
         TOO_LONG,
         False,

@@ -251,6 +251,10 @@ test('a memory save preview shows where, kind, doubt and the fact on one line', 
   preview = { ...preview, arguments: { content: 'Encaminhar e-mails', namespace: 'neoson', confidence: 0.6 } };
   assert.match(await f.bridge.answer('Lembre disso'),
     /\(como regra do próprio NeoSon, fato, confiança 0\.6\)\?\nEncaminhar e-mails\n/);
+  preview = { ...action(), tool: 'memory_forget', arguments: { fact_id: 3 }, target: 'Gosta\nde café' };
+  assert.match(await f.bridge.answer('Esqueça'), /🗑️ Posso esquecer o fato #3 da memória\?\nGosta de café\n/);
+  preview = { ...preview, target: null };
+  assert.match(await f.bridge.answer('Esqueça'), /#3 da memória\?\nEle não está mais na memória\.\n/);
 });
 
 test('a deletion preview shows title and time but never the event id', async t => {

@@ -37,3 +37,6 @@ class ActionResponse(BaseModel):
     expires_at: datetime
     state: ActionState
     tool_description: str | None = None
+    # Texto atual do que a ação apaga (fato ou item do perfil), lido no servidor:
+    # o número sozinho não diz ao dono o que ele está aprovando.
+    target: str | None = None

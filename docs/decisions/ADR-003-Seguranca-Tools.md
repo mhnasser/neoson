@@ -66,8 +66,9 @@ estruturados ficam no resultado.
   gravada com `external = 1`), `memory_save`, `memory_forget`, `profile_save`,
   `profile_forget`, `task_create`, `task_update` e `task_cancel` passam a pedir aprovação, com
   a prévia do que será feito. O jogo fica de fora: uso diário, só pontos internos, corrigível
-  com `game_correct`. A ação pendente grava o risco da própria ferramenta (`read`), e a
-  retomada aprovada compara esse mesmo risco. Quando o conteúdo sai da janela do histórico, a
+  com `game_correct`. Na prévia de esquecer, o gateway inclui o texto atual do fato ou item
+  (`target`), porque o número sozinho não diz o que está sendo aprovado. A ação pendente grava
+  o risco da própria ferramenta (`read`), e a retomada aprovada compara esse mesmo risco. Quando o conteúdo sai da janela do histórico, a
   gravação volta a ser direta.
 - O gateway oferece consulta, decisão e retomada autenticadas de ações persistidas. A API
   de mensagens v1 continua devolvendo `needs_approval`; o `run_id` permite descobrir as ações.

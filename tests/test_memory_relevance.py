@@ -7,6 +7,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict
 
 from neoson_core.engine import (
@@ -17,6 +18,7 @@ from neoson_core.engine import (
     RiskLevel,
     RunResult,
     RunStatus,
+    ToolCall,
     ToolContext,
     UserMessage,
 )
@@ -30,8 +32,9 @@ from neoson_core.memory.notifications import SqliteNotificationStore
 from neoson_core.memory.session_store import SqliteConversationStore
 from neoson_core.providers.fake import ScriptedProvider, call_tool, reply
 from neoson_core.routing.rules import RulesRouter
-from neoson_core.tools.memory_facts import MemorySave
+from neoson_core.tools.memory_facts import MemoryForget, MemorySave
 from neoson_core.tools.registry import Tool, ToolOutput, ToolRegistry
+from neoson_gateway.app import create_app
 
 OWNER = "http-owner"
 
@@ -185,7 +188,7 @@ def approval_setup(
 ) -> tuple[AgentLoop, SqliteCuratedMemory, ActionService]:
     path = tmp_path / "neoson.db"
     memory = SqliteCuratedMemory(path)
-    catalog = ToolRegistry([FakePage(), MemorySave(memory)])
+    catalog = ToolRegistry([FakePage(), MemorySave(memory), MemoryForget(memory)])
     loop = AgentLoop(
         ScriptedProvider(script),
         RulesRouter("balanced"),
@@ -277,3 +280,27 @@ def test_acked_notification_in_history_also_asks_before_saving(tmp_path: Path) -
 
     assert second.status is RunStatus.NEEDS_APPROVAL
     assert asyncio.run(memory.active(10)) == []
+
+
+def test_forget_preview_carries_the_current_fact_text(tmp_path: Path) -> None:
+    loop, memory, service = approval_setup(
+        tmp_path,
+        [
+            call_tool("web_fetch", {"url": "https://a.b"}, "w1"),
+            reply("Li."),
+            call_tool("memory_forget", {"fact_id": 1}, "f1"),
+        ],
+    )
+    asyncio.run(memory.save("user", "Gosta de café", None, None))
+    first = turn(loop, "Leia a página")
+    second = turn(loop, "ok", first.session_id)
+    client = TestClient(
+        create_app(loop, "t", service), headers={"Authorization": "Bearer t"}
+    )
+
+    (body,) = client.get(f"/api/v1/runs/{second.run_id}/actions").json()
+
+    assert (body["tool"], body["target"]) == ("memory_forget", "Gosta de café")
+    asyncio.run(memory.forget(1))
+    assert client.get(f"/api/v1/actions/{body['id']}").json()["target"] is None
+    assert service.store.target(ToolCall("x", "memory_save", {"fact_id": 1})) is None

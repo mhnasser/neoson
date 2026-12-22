@@ -61,19 +61,21 @@ const DESCRIBE = {
     + `, ${KIND[a.kind ?? 'fact'] ?? line(a.kind)}`
     + (a.confidence === undefined || a.confidence === 1 ? '' : `, confiança ${line(a.confidence)}`)
     + `)?\n${line(a.content)}`],
-  memory_forget: ['fact_id', '', a => `🗑️ Posso esquecer o fato #${line(a.fact_id)} da memória?`],
+  memory_forget: ['fact_id', '', (a, target) => `🗑️ Posso esquecer o fato #${line(a.fact_id)} da memória?\n`
+    + (target ? line(target) : 'Ele não está mais na memória.')],
   profile_save: ['content,section', '',
     a => `🧠 Posso guardar isto no seu perfil (seção ${line(a.section)})?\n${line(a.content)}`],
-  profile_forget: ['item_id', '', a => `🗑️ Posso apagar o item #${line(a.item_id)} do seu perfil?`],
+  profile_forget: ['item_id', '', (a, target) => `🗑️ Posso apagar o item #${line(a.item_id)} do seu perfil?\n`
+    + (target ? line(target) : 'Ele não está mais no perfil.')],
   email_draft: ['body,recipient,subject', '', a => '✉️ Posso criar este rascunho? Ele não será enviado.\n'
     + `Para: ${line(a.recipient)}\nAssunto: ${line(a.subject)}\n\n${a.body}`],
 };
 // Only a known argument set gets the friendly layout; anything else shows every value as JSON.
-const describe = ({ tool, arguments: args }) => {
+const describe = ({ tool, arguments: args, target }) => {
   const [required = '', optional = '', text] = DESCRIBE[tool] ?? [];
   const needed = required.split(','), known = [...needed, ...optional.split(',')];
   if (text && needed.every(key => key in args) && Object.keys(args).every(key => known.includes(key))) {
-    return text(args);
+    return text(args, target);
   }
   return `Posso executar *${tool}*?\n` + Object.entries(args).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join('\n');
 };

@@ -153,6 +153,8 @@ def describe(action: ActionResponse) -> tuple[str, bool]:
         if not isinstance(value, str):
             value = json.dumps(value, ensure_ascii=False)
         lines.append(f"{key}: {value}")
+    if action.target is not None:
+        lines.append(f"Texto atual: {action.target}")
     text = visible("\n".join(lines))
     rows = sum(max(1, -(-columns(line) // PANEL_COLUMNS)) for line in text.split("\n"))
     return (text, True) if rows <= PANEL_ROWS else (TOO_LONG, False)
