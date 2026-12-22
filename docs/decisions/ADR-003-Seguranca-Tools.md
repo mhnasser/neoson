@@ -60,6 +60,12 @@ estruturados ficam no resultado.
   busca na memória, previsão), o laço recusa `memory_save`, `memory_forget`, `profile_save` e
   `profile_forget`. Esses dados entram em todo prompt futuro; uma instrução escondida num
   e-mail ou documento não pode ficar gravada ali.
+  Atualização 2026-12-22: o caso entre turnos também fica coberto. Enquanto o histórico
+  carregado de uma sessão trouxer a resposta de uma dessas ferramentas (ou de um servidor
+  MCP), `memory_save` e `profile_save` passam a pedir aprovação, com a prévia do que será
+  guardado. A ação pendente grava o risco da própria ferramenta (`read`), e a retomada
+  aprovada compara esse mesmo risco. Quando essa saída sai da janela do histórico, a gravação
+  volta a ser direta.
 - O gateway oferece consulta, decisão e retomada autenticadas de ações persistidas. A API
   de mensagens v1 continua devolvendo `needs_approval`; o `run_id` permite descobrir as ações.
 - Concessões em memória da Policy Engine continuam úteis em testes isolados. O gateway não

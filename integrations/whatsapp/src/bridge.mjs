@@ -54,6 +54,9 @@ const DESCRIBE = {
   calendar_update: ['end,event_id,start,title', 'new_end,new_start,new_title,recurrence,series,until',
     a => `✏️ Posso alterar ${a.series ? 'a série inteira deste compromisso' : 'este compromisso'}?`
       + `\n${event(a)}${changes(a)}`],
+  memory_save: ['content', 'confidence,kind,namespace',
+    a => `🧠 Posso guardar isto na memória?\n${line(a.content)}`],
+  profile_save: ['content,section', '', a => `🧠 Posso guardar isto no seu perfil?\n${line(a.content)}`],
   email_draft: ['body,recipient,subject', '', a => '✉️ Posso criar este rascunho? Ele não será enviado.\n'
     + `Para: ${line(a.recipient)}\nAssunto: ${line(a.subject)}\n\n${a.body}`],
 };

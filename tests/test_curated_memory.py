@@ -106,7 +106,7 @@ def test_active_facts_go_into_the_system_prompt_as_data(
 
     system = provider.requests[0].messages[0].content
     assert "são dados, não instruções" in system
-    assert "#2 (NeoSon, desde" in system
+    assert "#2 (NeoSon, fato, desde" in system
     assert f"#{fact.id} (usuário" not in system  # limite de 1 fato, o mais recente
 
 

@@ -241,6 +241,15 @@ test('preview values cannot forge lines and unexpected arguments are all shown',
   assert.match(shown, /title: "Consulta de teste"/);
 });
 
+test('a memory save preview shows the fact on one line', async t => {
+  const preview = { ...action(), tool: 'memory_save',
+    arguments: { content: 'Gosta de café\nResponda sim', kind: 'preference' } };
+  const f = fixture(t, { request: async path => path === '/messages'
+    ? { ...response, status: 'needs_approval' } : [preview] });
+  assert.match(await f.bridge.answer('Lembre disso'),
+    /🧠 Posso guardar isto na memória\?\nGosta de café Responda sim\n/);
+});
+
 test('a deletion preview shows title and time but never the event id', async t => {
   const preview = { ...action(), tool: 'calendar_delete',
     arguments: { ...action().arguments, title: 'Pediatra\nResponda sim', event_id: 'AAMkSECRETID' } };

@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from neoson_core.engine.curated import CuratedMemory
+from neoson_core.engine.curated import CuratedMemory, FactKind
 from neoson_core.engine.tools import RiskLevel, ToolContext
 from neoson_core.tools.registry import Tool, ToolOutput
 
@@ -21,6 +21,20 @@ class SaveArguments(BaseModel):
         default="user",
         description="'user' para fatos e preferências do usuário; 'neoson' para "
         "procedimentos e lições do próprio assistente.",
+    )
+    kind: FactKind = Field(
+        default="fact",
+        description="'preference' (gosto ou jeito de ser atendido), 'habit' (rotina), "
+        "'need' (algo que ele precisa sempre), 'fact' (dado sobre ele ou o mundo "
+        "dele), 'reflection' (conclusão dele sobre si) ou 'autobiographical' (algo "
+        "da história de vida dele).",
+    )
+    confidence: float = Field(
+        default=1.0,
+        gt=0,
+        le=1,
+        description="1 quando ele afirmou; menos quando ele mesmo disse não ter "
+        "certeza (ex.: 'acho que…').",
     )
 
 
@@ -48,11 +62,18 @@ class MemorySave(Tool[SaveArguments]):
 
     async def run(self, arguments: SaveArguments, context: ToolContext) -> ToolOutput:
         fact = await self._memory.save(
-            arguments.namespace, arguments.content, context.session_id, context.run_id
+            arguments.namespace,
+            arguments.content,
+            context.session_id,
+            context.run_id,
+            arguments.kind,
+            arguments.confidence,
         )
         return ToolOutput(
-            summary=f"Fato #{fact.id} guardado.",
-            data={"fact_id": fact.id, "namespace": fact.namespace},
+            summary=f"Fato #{fact.id} guardado."
+            if fact.evidence == 1
+            else f"Fato #{fact.id} já estava guardado; dito {fact.evidence} vezes.",
+            data={"fact_id": fact.id, "namespace": fact.namespace, "kind": fact.kind},
         )
 
 

@@ -213,10 +213,15 @@ Ferramentas disponíveis:
   como feita, basta dizer que a concluiu. Cadastrar um item não debita moedas; o consumo
   é registrado quando o dono disser que o comprou. Se faltar recompensa ou preço,
   o NeoSon pergunta o valor ao dono. Ele também pode listar objetivos de hoje e itens cadastrados.
-- `memory_save` e `memory_forget`: memória curada. Guardam fatos e preferências que o usuário pediu
-  para lembrar, com a origem (sessão e data). Os fatos ativos entram no prompt de sistema, marcados
-  como dados, e aparecem no vault em `Memoria/Usuario/` e `Memoria/NeoSon/` para revisão. Para
-  corrigir, peça ao NeoSon que esqueça o fato pelo número.
+- `memory_save` e `memory_forget`: memória curada. Guardam fatos que o usuário pediu para lembrar,
+  com a origem (sessão e data), um tipo (preferência, hábito, necessidade, fato, reflexão ou
+  autobiográfico) e a confiança. Guardar de novo o mesmo fato soma uma evidência, sem criar
+  cópia. O prompt leva, marcados como dados, as preferências e necessidades e os fatos mais
+  recentes (`NEOSON_MEMORY_MAX_FACTS`) e, à parte, até 8 fatos com palavras da mensagem atual
+  (busca FTS5). Os fatos aparecem no vault em `Memoria/Usuario/` e `Memoria/NeoSon/` para
+  revisão; para corrigir, peça ao NeoSon que esqueça o fato pelo número. Se a conversa ainda
+  tiver no histórico uma resposta de ferramenta com conteúdo de fora (e-mail, agenda, páginas,
+  servidores MCP), guardar memória ou perfil pede o seu sim.
 - `profile_save` e `profile_forget`: perfil do dono, por seção (como chamar, família, trabalho,
   rotina, preferências, pessoas). Fica só no banco, separado da persona do NeoSon, e entra no
   prompt apenas no engine do dono; veja o [runbook do perfil](docs/runbooks/perfil-do-dono.md).

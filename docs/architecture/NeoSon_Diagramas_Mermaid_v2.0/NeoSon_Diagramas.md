@@ -162,7 +162,7 @@ flowchart TB
 
 ## 06 — Memória e recuperação
 
-O prompt leva o contexto fixo; o resto o modelo busca com ferramentas. Depois de conteúdo externo na mesma execução, a escrita de memória e perfil fica travada. Origem: `engine/loop.py`, `engine/recall.py`, `tools/memory_search.py`, `tools/memory_facts.py`, `tools/owner_profile.py`, [ADR-016](../../decisions/ADR-016-Hybrid-Retrieval.md).
+O início do prompt leva o contexto fixo, igual entre turnos para aproveitar o cache do provedor; os fatos ligados à mensagem entram depois do histórico, e o resto o modelo busca com ferramentas. Depois de conteúdo externo na mesma execução, a escrita de memória e perfil fica travada; nos turnos seguintes, enquanto essa saída estiver no histórico, guardar memória ou perfil pede o sim do dono. Origem: `engine/loop.py`, `engine/recall.py`, `tools/memory_search.py`, `tools/memory_facts.py`, `tools/owner_profile.py`, [ADR-016](../../decisions/ADR-016-Hybrid-Retrieval.md).
 
 Fonte: [06-memoria.mmd](06-memoria.mmd)
 
@@ -172,9 +172,10 @@ flowchart LR
       PERSONA[Persona e nota do canal]
       HOUR[Hora local]
       PROFILE[Perfil do dono]
-      FACTS[Fatos curados recentes]
+      FACTS[Fatos fixos: preferências, necessidades e os mais recentes]
       SKILL[Skill ativa]
       HIST[Histórico da sessão]
+      RELATED[Fatos ligados à mensagem]
     end
     subgraph TOOLS[Ferramentas de memória]
       SEARCH[memory_search]
@@ -189,13 +190,16 @@ flowchart LR
     DB --> PROFILE
     DB --> FACTS
     DB --> HIST
+    DB -->|FTS5 nos fatos| RELATED
     SEARCH --> FTS
     SEARCH --> DOCS
     SEARCH --> GRAPH
     SAVE --> LOCK
     FORGET --> DB
-    LOCK -->|não| DB
     LOCK -->|sim| DENY[Escrita recusada]
+    LOCK -->|não| TAINT{Saída externa ainda no histórico?}
+    TAINT -->|não| DB
+    TAINT -->|sim, memória ou perfil| ASK[Pede o sim do dono] --> DB
     WORKER[Worker: extração opcional] -->|fatos pendentes de revisão| GRAPH
 ```
 

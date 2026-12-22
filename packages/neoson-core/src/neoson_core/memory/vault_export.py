@@ -9,6 +9,7 @@ from datetime import tzinfo
 from pathlib import Path
 
 from neoson_core.engine import MemoryFact, OutboxEvent
+from neoson_core.engine.curated import KIND_LABELS
 from neoson_core.memory.curated import fact_from_row
 from neoson_core.telemetry.memory_metrics import PANEL as MEMORY_PANEL
 from neoson_core.telemetry.memory_metrics import memory_metrics, render_memory
@@ -72,4 +73,9 @@ class MemoryVaultExporter:
             if fact.source_session_id
             else ""
         )
-        return f"- **#{fact.id}** {fact.content}  \n  _desde {since}{source}_"
+        details = KIND_LABELS[fact.kind] + (
+            "" if fact.evidence == 1 else f" · dito {fact.evidence} vezes"
+        )
+        return (
+            f"- **#{fact.id}** {fact.content}  \n  _{details} · desde {since}{source}_"
+        )

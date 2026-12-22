@@ -115,13 +115,15 @@ def test_trace_has_route_recall_model_and_tool_steps_in_order(tmp_path: Path) ->
     assert [(s["kind"], s["name"], s["status"]) for s in trace] == [
         ("route", "rules-v1", "ok"),
         ("recall", "curated_memory", "ok"),
+        ("recall", "related_memory", "ok"),
         ("model_call", "fake-model", "ok"),
         ("tool_call", "lookup", "ok"),
         ("model_call", "fake-model", "ok"),
     ]
     assert "intent=" in trace[0]["detail"] and "rationale=" in trace[0]["detail"]
     assert trace[1]["detail"] == f"fatos: #{fact.id}"
-    assert trace[2]["tokens"] == 15
+    assert trace[2]["detail"] == "fatos: nenhum"  # o único fato já foi no início
+    assert trace[3]["tokens"] == 15
     assert PRIVATE not in json.dumps(trace)
 
 
