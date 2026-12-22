@@ -78,3 +78,22 @@ de runtime invalida ações pendentes. Não há migração de banco para este pr
 Fontes: [servidor Outlook MCP](https://github.com/mpalermiti/outlook-mcp),
 [versão 1.33.0 no PyPI](https://pypi.org/project/outlook-graph-mcp/1.33.0/),
 [SDK oficial MCP](https://github.com/modelcontextprotocol/python-sdk).
+
+## Emenda (2026-12-22): outros servidores MCP por configuração
+
+Outros servidores MCP locais (stdio) entram por um arquivo do dono
+(`NEOSON_MCP_SERVERS_FILE`), sem código novo por servidor, mantendo a autoridade no NeoSon:
+
+- **O catálogo do servidor não é confiável.** Nome, descrição, risco e JSON Schema de cada
+  ferramenta vêm do arquivo do dono; o que o servidor anuncia nunca chega ao modelo, e uma
+  ferramenta não declarada não pode ser chamada. Cada servidor é fixado por nome e versão.
+- **Risco declarado pelo dono:** `read` ou `sensitive_write`. Escrita usa a aprovação concreta
+  da ADR-003/ADR-012; não há risco implícito nem autoaprovação.
+- **Argumentos validados antes de sair** contra o esquema do dono, com limite de tamanho.
+- **Resposta é conteúdo externo:** trava as escritas internas na mesma execução e vai ao modelo
+  limitada. Ambiente do processo só com as variáveis listadas; as do NeoSon são recusadas.
+- **O Outlook continua no adaptador tipado** desta ADR: as prévias, a conta vinculada e as
+  projeções de dados dependem dele.
+
+Fora: servidores MCP remotos (HTTP) e ferramentas MCP declaradas por skills. Detalhes no
+[runbook](../runbooks/mcp.md).

@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
@@ -628,7 +629,20 @@ def build_tools(
                 latitude, longitude, settings.timezone, settings.weather_place
             )
         )
+    if settings.mcp_servers_file is not None:
+        tools.extend(mcp_server_tools(settings.mcp_servers_file))
     return ToolRegistry(tools)
+
+
+def mcp_server_tools(path: Path) -> list[Tool[Any]]:
+    try:
+        from neoson_core.tools.mcp_tools import load_servers, mcp_tools
+    except ImportError:
+        raise ConfigError("Servidores MCP requerem o extra opcional outlook.") from None
+    try:
+        return mcp_tools(load_servers(path))
+    except ValueError as error:
+        raise ConfigError(f"NEOSON_MCP_SERVERS_FILE: {error}") from None
 
 
 def build_image_provider(settings: ServerSettings) -> ImageProvider | None:

@@ -30,6 +30,8 @@ VOICE_REPLY = "voice_reply"
 # notas de voz.
 # shortcut: voz e tarefas não pedem foto; liberar quando a notificação levar mídia.
 WHATSAPP_ONLY_TOOLS = frozenset({CAMERA_PHOTO, VOICE_REPLY})
+# Ferramentas de servidores MCP declarados pelo dono: `mcp_<servidor>_<ferramenta>`.
+MCP_PREFIX = "mcp_"
 
 
 def offered(name: str, channel: str) -> bool:

@@ -1,5 +1,7 @@
 import asyncio
+import json
 import os
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
@@ -236,3 +238,53 @@ def test_game_tools_are_registered(monkeypatch: pytest.MonkeyPatch) -> None:
 
     names = {spec.name for spec in tools.specs()}
     assert GAME_TOOLS <= names
+
+
+def mcp_file(tmp_path: Path, risk: str = "read") -> Path:
+    path = tmp_path / "mcp.json"
+    server = {
+        "name": "notas",
+        "command": [sys.executable, "servidor.py"],
+        "server_name": "notas-mcp",
+        "server_version": "1.0.0",
+        "tools": [{"name": "search", "description": "Busca.", "risk": risk}],
+    }
+    path.write_text(json.dumps([server]), encoding="utf-8")
+    return path
+
+
+def test_mcp_servers_file_adds_only_declared_tools(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("NEOSON_LLM_PROVIDER", "echo")
+    names = {
+        s.name
+        for s in build_tools(
+            load_settings(env_file=None), cast(Any, None), datetime.now
+        ).specs()
+    }
+    assert not any(name.startswith("mcp_") for name in names)
+    monkeypatch.setenv("NEOSON_MCP_SERVERS_FILE", str(mcp_file(tmp_path)))
+    tools = build_tools(load_settings(env_file=None), cast(Any, None), datetime.now)
+    assert {s.name for s in tools.specs()} - names == {"mcp_notas_search"}
+
+
+def test_invalid_mcp_servers_file_fails_with_a_clear_message(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("NEOSON_LLM_PROVIDER", "echo")
+    monkeypatch.setenv("NEOSON_MCP_SERVERS_FILE", str(mcp_file(tmp_path, "admin")))
+    with pytest.raises(ConfigError, match="NEOSON_MCP_SERVERS_FILE"):
+        build_tools(load_settings(env_file=None), cast(Any, None), datetime.now)
+
+
+def test_runtime_hash_changes_with_the_mcp_servers_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    openai_env(monkeypatch, tmp_path)
+    without = runtime_hash(load_settings(env_file=None))
+    path = mcp_file(tmp_path)
+    monkeypatch.setenv("NEOSON_MCP_SERVERS_FILE", str(path))
+    first = runtime_hash(load_settings(env_file=None))
+    mcp_file(tmp_path, "sensitive_write")
+    assert len({without, first, runtime_hash(load_settings(env_file=None))}) == 3

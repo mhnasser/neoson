@@ -6,7 +6,8 @@ execução e onde cada parte roda.
 ## 0. Ponto de partida
 
 - **Data:** 2026-12-22.
-- **Código:** `main` em `5cd179e`.
+- **Código:** `main` em `5cd179e`; no mesmo dia, a linha "Outros servidores MCP" entrou em
+  Integrações, com o MCP por configuração.
 - **Fontes:** código de `apps/` e `packages/`; ADR-001 a ADR-025 ([índice](../../decisions/README.md));
   runbooks em [`docs/runbooks/`](../../runbooks/); [`.env.example`](../../../.env.example) e
   `infrastructure/config.py` para o que vem ligado ou desligado por padrão; as chaves de recurso
@@ -92,6 +93,7 @@ por timer (`backup_main.py`) e o servidor do painel do sistema e do jogo (`dashb
 | Componente | O que faz | Origem |
 |---|---|---|
 | Outlook · outlook-mcp | Agenda e e-mail por um servidor MCP local (stdio); escrita só com aprovação | `tools/outlook_mcp.py`, `tools/mcp_stdio.py`, [ADR-020](../../decisions/ADR-020-Outlook-MCP.md) |
+| Outros servidores MCP (opcional) | Servidores stdio declarados num arquivo do dono; só as ferramentas declaradas chegam ao modelo; `NEOSON_MCP_SERVERS_FILE` | `tools/mcp_tools.py`, [MCP](../../runbooks/mcp.md), emenda da [ADR-020](../../decisions/ADR-020-Outlook-MCP.md) |
 | Previsão do tempo · Open-Meteo | Tempo para o lugar fixo da configuração | `tools/weather.py`, [previsão](../../runbooks/previsao-do-tempo.md) |
 | Web · web_fetch (opcional) | Lê uma página com proteção de rede; `NEOSON_WEB_FETCH_ENABLED` | `tools/web_fetch.py`, [ADR-018](../../decisions/ADR-018-Web-Fetch.md) |
 | Microsoft Graph (opcional) | Provedor alternativo de agenda e e-mail; `NEOSON_PERSONAL_PROVIDER=microsoft` | `tools/microsoft_read.py`, `tools/microsoft_write.py`, [ADR-011](../../decisions/ADR-011-Personal-Integrations.md) |
@@ -151,7 +153,8 @@ guarda a cópia diária do backup. Python 3.13 em monólito modular
   outbox com worker, SQLite como fonte, vault do Obsidian com métricas.
 - **Diverge:** não há Context Builder nem Subagent Manager com esses nomes: o contexto é montado no
   Agent Loop e a delegação é de um nível, sem ferramentas. Neo4j é opcional e o grafo fica no
-  SQLite. MCP existe só para o Outlook. Não há interface web de conversa: o painel web é de
+  SQLite. MCP existe para o Outlook e para servidores declarados pelo dono, nunca com o
+  catálogo do servidor. Não há interface web de conversa: o painel web é de
   observação e aprovação. D02 previa o núcleo num notebook; hoje tudo roda na Pi.
 - **Acrescentado depois da especificação:** WhatsApp, relógio de tarefas e notificações, mídia e
   figurinhas, painel do sistema e jogo pessoal.
@@ -160,7 +163,6 @@ guarda a cópia diária do backup. Python 3.13 em monólito modular
 
 - **Voz do dono.** Qualquer voz perto do robô usa as ferramentas pessoais; o reconhecimento está
   decidido ([ADR-024](../../decisions/ADR-024-Reconhecimento-de-Pessoas.md)), mas não implementado.
-- **MCP genérico.** Só o Outlook usa MCP; ligar outros servidores ainda exige código.
 - **Custo de mídia.** Geração e visão de imagens ainda não entram na conta de uso e custo.
 - **Logos oficiais.** O desenho usa ícones genéricos; para trocar, os arquivos oficiais precisam
   ser fornecidos.

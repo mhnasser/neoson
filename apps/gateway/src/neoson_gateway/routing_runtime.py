@@ -91,6 +91,11 @@ def runtime_parts(settings: ServerSettings) -> dict[str, object]:
         ),
         # Opcionais só entram ligados: o hash das instalações sem eles não muda.
         **(
+            {"mcp_servers": digest(settings.mcp_servers_file.read_text("utf-8"))}
+            if settings.mcp_servers_file is not None
+            else {}
+        ),
+        **(
             {"memory_graph": "graph-search-v1"} if settings.memory_graph_enabled else {}
         ),
         **(

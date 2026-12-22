@@ -168,6 +168,8 @@ class ServerSettings(BaseSettings):
     )
     outlook_mcp_config_dir: Path | None = None
     outlook_mcp_version: Literal["1.33.0"] = "1.33.0"
+    # Outros servidores MCP: arquivo JSON do dono (runbook mcp); vazio, nenhum.
+    mcp_servers_file: Path | None = None
     microsoft_write_token_path: Path = Path("data/credentials/microsoft-write.bin")
     personal_sandbox_db_path: Path = Path("data/personal-sandbox.db")
 

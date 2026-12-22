@@ -59,6 +59,7 @@ from neoson_core.engine.skills import SkillIntegrityError, SkillRef, SkillRegist
 from neoson_core.engine.tools import (
     CAMERA_TOOLS,
     END_CONVERSATION,
+    MCP_PREFIX,
     SCREEN_VIEW,
     VOICE_REPLY,
     PolicyEngine,
@@ -574,7 +575,9 @@ class AgentLoop:
                 if self._tools is None:
                     raise _Stop("no_catalog", TOOL_UNAVAILABLE)
                 result = await run.execute(self._tools, call)
-                if call.name in EXTERNAL_CONTENT_TOOLS:
+                if call.name in EXTERNAL_CONTENT_TOOLS or call.name.startswith(
+                    MCP_PREFIX
+                ):
                     run.external_seen = True
                 if run.on_activity:
                     run.on_activity("thinking")

@@ -16,7 +16,8 @@ as decisões de arquitetura, em [`docs/decisions/`](docs/decisions/).
 >   uma ponte local; cria figurinhas e imagens e manda a foto da câmera;
 > - lê a agenda e o e-mail do Outlook, cria, altera ou exclui compromissos (inclusive
 >   séries) e cria rascunhos, sempre com aprovação concreta de cada ação
->   ([ADR-003](docs/decisions/ADR-003-Seguranca-Tools.md));
+>   ([ADR-003](docs/decisions/ADR-003-Seguranca-Tools.md)); outros servidores MCP entram por
+>   configuração, só com as ferramentas que o dono declara ([MCP](docs/runbooks/mcp.md));
 > - guarda tarefas e lembretes que sobrevivem a reinícios: um relógio próprio os executa no
 >   horário e o NeoSon inicia a conversa pelo WhatsApp ou pela voz, com orçamento mensal
 >   para o trabalho de fundo ([ADR-023](docs/decisions/ADR-023-Companion.md));
@@ -29,9 +30,9 @@ as decisões de arquitetura, em [`docs/decisions/`](docs/decisions/).
 >
 > Por baixo há um Agent Loop próprio, com limites de passos, tempo e tokens, Policy Engine,
 > outbox com worker, SQLite com migrações e CI com Ruff, mypy estrito, Import Linter e pytest.
-> Próximos passos: servidores MCP por configuração, briefing diário, subagentes em paralelo
-> com verificação do resultado, reconhecer a voz do dono, presença pela câmera e memória em
-> camadas com consolidação noturna. A arquitetura atual está desenhada em
+> Próximos passos: briefing diário, subagentes em paralelo com verificação do resultado,
+> reconhecer a voz do dono, presença pela câmera e memória em camadas com consolidação
+> noturna. A arquitetura atual está desenhada em
 > [`docs/architecture/`](docs/architecture/README.md).
 
 ## Requisitos

@@ -63,7 +63,7 @@ class MCPConnection:
     def __init__(self, client: Client, allowed: frozenset[str], maximum: int) -> None:
         self.client, self.allowed, self.maximum = client, allowed, maximum
 
-    async def call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    async def _result(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
         if name not in self.allowed:
             raise IntegrationError("mcp_tool")
         # A sessão de baixo nível não repete chamadas InputRequired automaticamente.
@@ -74,6 +74,17 @@ class MCPConnection:
             raise IntegrationError("response_size")
         if result.is_error:
             raise IntegrationError("mcp_failure")
+        return result
+
+    async def text(self, name: str, arguments: dict[str, Any]) -> str:
+        """Resposta como texto: o conteúdo estruturado em JSON ou os blocos de texto."""
+        result = await self._result(name, arguments)
+        if result.structured_content is not None:
+            return json.dumps(result.structured_content, ensure_ascii=False)
+        return "".join(block.text for block in result.content if block.type == "text")
+
+    async def call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await self._result(name, arguments)
         body: object = result.structured_content
         if body is None:
             parts = [block.text for block in result.content if block.type == "text"]
@@ -95,6 +106,7 @@ class MCPStdioClient:
         expected_name: str,
         expected_version: str,
         environment: Mapping[str, str] | None = None,
+        allowed_environment: frozenset[str] = ENVIRONMENT,
         timeout_seconds: float = 20,
         max_response_bytes: int = MAX_RESPONSE_BYTES,
     ) -> None:
@@ -106,7 +118,7 @@ class MCPStdioClient:
             or not 1 <= max_response_bytes <= MAX_RESPONSE_BYTES
         ):
             raise ValueError("Limites MCP inválidos.")
-        if environment and not set(environment) <= ENVIRONMENT:
+        if environment and not set(environment) <= allowed_environment:
             raise ValueError("Variável fora da allowlist MCP.")
         self.command, self.allowed = tuple(command), allowed_tools
         self.name, self.version = expected_name, expected_version
