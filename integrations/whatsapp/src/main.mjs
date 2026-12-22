@@ -10,7 +10,7 @@ import { Bridge, Gateway } from './bridge.mjs';
 import { toVoice, toWav } from './audio.mjs';
 
 process.umask(0o077);
-const log = event => process.stderr.write(JSON.stringify({ component: 'whatsapp', event }) + '\n');
+const log = (event, extra) => process.stderr.write(JSON.stringify({ component: 'whatsapp', event, ...extra }) + '\n');
 let store, auth, socket, bridge, poll;
 let stopping = false;
 
@@ -80,8 +80,8 @@ async function main() {
       log(pairing ? 'paired_stop_before_starting_service' : 'connected');
       if (!pairing) void bridge.drain().catch(() => { log('state_failed'); void stop(1); });
     } else if (update.connection === 'close') {
-      log('disconnected');
       const reason = update.lastDisconnect?.error?.output?.statusCode;
+      log('disconnected', { reason });
       if ([DisconnectReason.loggedOut, DisconnectReason.forbidden, DisconnectReason.connectionReplaced,
         DisconnectReason.multideviceMismatch].includes(reason)) {
         log('manual_repair_required'); void stop(78);

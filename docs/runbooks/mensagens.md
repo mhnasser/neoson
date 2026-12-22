@@ -121,8 +121,10 @@ inteiro. Uma trava SQLite impede duas instâncias; o sistema a libera após qued
 
 ## Pareamento
 
-A conta dedicada precisa estar ativa no WhatsApp de um celular. Pare a unidade,
-se já existir, antes de parear para não abrir duas instâncias.
+A conta dedicada precisa estar ativa no WhatsApp de um celular. Abra essa conta no
+celular ao menos a cada 14 dias: depois disso o WhatsApp desconecta os aparelhos
+vinculados e a ponte cai com o motivo 401. Pare a unidade, se já existir, antes de
+parear para não abrir duas instâncias.
 
 ```bash
 cd "$HOME/neoson/integrations/whatsapp"
@@ -154,6 +156,9 @@ Nenhum gateway, worker, rosto ou voz é reiniciado. Para iniciar no boot sem log
 confira linger conforme os [serviços contínuos](servicos-continuos.md). Baileys
 reconecta com espera crescente após perda de rede. Logout, substituição da conexão,
 incompatibilidade e bloqueio exigem intervenção: saída 78 impede reinício em laço.
+Mensagens do dono que chegaram com a ponte desligada são respondidas ao reconectar
+se tiverem até 10 minutos; as mais antigas são ignoradas. O modo `--pair` não
+responde, e o que chega durante ele se perde.
 
 Envie uma mensagem **do número pessoal configurado** para o NeoSon. Confira
 resposta, contexto, rejeição de outro contato, reinício e aprovação de uma ação de
@@ -165,7 +170,10 @@ systemctl --user stop neoson-whatsapp
 ```
 
 Os logs próprios contêm apenas eventos operacionais, sem texto, telefone, QR ou
-credenciais. `request_uncertain` exige conferir o resultado antes de repetir.
+credenciais. `disconnected` traz `reason`, o código devolvido pelo WhatsApp: 401
+aparelho desconectado, 403 conta bloqueada, 440 sessão aberta em outro lugar, 411
+incompatibilidade; com outros códigos ou sem código, a ponte tenta reconectar sozinha.
+`request_uncertain` exige conferir o resultado antes de repetir.
 `pairing_required` ou `manual_repair_required` exige parar a unidade e revisar os
 dispositivos vinculados antes de parear. Se as credenciais foram revogadas, guarde
 uma cópia privada e mova apenas `auth.sqlite` e seus arquivos auxiliares WAL/SHM

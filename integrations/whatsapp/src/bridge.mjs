@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { normalizeMessageContent } from '@whiskeysockets/baileys';
+import { normalizeMessageContent, toNumber } from '@whiskeysockets/baileys';
 
 const PHONE = '@s.whatsapp.net';
 const LID = '@lid';
+const RECENT_APPEND_SECONDS = 10 * 60;
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const isUuid = value => typeof value === 'string' && new RegExp(`^${uuid}$`, 'i').test(value);
 const normalize = jid => typeof jid === 'string' ? jid.replace(/:\d+@/, '@') : '';
@@ -173,8 +174,10 @@ export class Bridge {
   }
 
   async accept(event, resolveLid) {
-    if (event.type !== 'notify') return;
+    if (event.type !== 'notify' && event.type !== 'append') return;
     for (const message of event.messages) {
+      // Baileys delivers what arrived while the bridge was down as 'append'; only recent ones still deserve a reply.
+      if (event.type === 'append' && Date.now() / 1000 - toNumber(message.messageTimestamp) > RECENT_APPEND_SECONDS) continue;
       const item = await incoming(message, this.owner, resolveLid);
       if (!item) continue;
       if (item.media?.message) {
