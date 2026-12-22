@@ -54,3 +54,6 @@ pode creditar duas vezes, e nenhum registro some sem rastro.
 - A página no Wi-Fi mostra os dados do jogo a quem estiver na rede local; o risco foi aceito e
   limitado ao modo leitura.
 - Mudar missões e catálogo é feito pelo dono na conversa (`game_setup`); nada disso vai para o Git.
+- Uma missão pedida como diária é salva com meta de 7 por semana; pode ser concluída no dia
+  da criação e só credita uma vez por data. Preço do item e recompensa da missão vêm do dono;
+  se faltarem, o assistente pergunta antes de cadastrar. O cadastro de item não registra consumo.

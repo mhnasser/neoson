@@ -113,6 +113,14 @@ class ReportArguments(BaseModel):
     entries: bool = Field(
         default=False, description=f"Lista até {REPORT_ENTRIES} lançamentos."
     )
+    today: bool = Field(
+        default=False,
+        description="Mostra quais objetivos diários estão feitos ou pendentes hoje.",
+    )
+    catalog: bool = Field(
+        default=False,
+        description="Lista itens de gasto ativos e seus preços em moedas.",
+    )
 
 
 class SetupArguments(BaseModel):
@@ -120,23 +128,46 @@ class SetupArguments(BaseModel):
 
     kind: Literal["mission", "item"]
     name: str = Field(min_length=1, max_length=60, pattern=r"\S")
-    coins: int | None = Field(default=None, ge=1, le=100000)
-    weekly_target: int | None = Field(default=None, ge=1, le=7)
+    coins: int | None = Field(
+        default=None, ge=1, le=100000, description="Moedas por conclusão da missão."
+    )
+    weekly_target: int | None = Field(
+        default=None,
+        ge=1,
+        le=7,
+        description="Meta por semana; use daily para todo dia.",
+    )
+    daily: bool = Field(
+        default=False,
+        description="Missão para todo dia, inclusive hoje; equivale a 7 por semana.",
+    )
     mission_kind: MissionKind | None = Field(
         default=None, description="'main' (padrão) ou 'side'."
     )
     reminder: ReminderMode | None = Field(
         default=None, description="'learn' (padrão) ou 'evening'."
     )
-    price: int | None = Field(default=None, ge=1, le=100000)
+    price: int | None = Field(
+        default=None, ge=1, le=100000, description="Preço do item em moedas."
+    )
     active: bool | None = None
+
+    @model_validator(mode="after")
+    def _daily_target(self) -> Self:
+        if self.daily and self.weekly_target not in (None, 7):
+            raise ValueError("Missão diária exige meta de 7 por semana.")
+        if self.kind == "item" and self.daily:
+            raise ValueError("O campo daily só vale para missão.")
+        return self
 
 
 class GameLog(Tool[LogArguments]):
     name = "game_log"
     description = (
         "Registra que o dono fez uma missão do jogo (hoje ou ontem) e credita as "
-        "moedas, ou silencia o lembrete de hoje (outcome 'skip')." + OWNER_ONLY
+        "moedas, ou silencia o lembrete de hoje (outcome 'skip'). Se o dono pediu "
+        "para criar e marcar uma missão como feita hoje, use game_setup antes "
+        "desta ferramenta." + OWNER_ONLY
     )
     risk = RiskLevel.READ
     arguments = LogArguments
@@ -190,7 +221,8 @@ class GameSpend(Tool[SpendArguments]):
     name = "game_spend"
     description = (
         "Registra um consumo de item do catálogo ou um saque em reais, gastando "
-        "moedas." + OWNER_ONLY
+        "moedas. Para só cadastrar um novo gasto, use game_setup; não debite "
+        "moedas até o dono dizer que consumiu o item." + OWNER_ONLY
     )
     risk = RiskLevel.READ
     arguments = SpendArguments
@@ -295,8 +327,9 @@ class GameCorrect(Tool[CorrectArguments]):
 class GameReport(Tool[ReportArguments]):
     name = "game_report"
     description = (
-        "Mostra o jogo do dono: saldo, dívida, progresso da semana e histórico. Use "
-        "para 'como estou?', 'o que falta esta semana?' e 'como foi meu mês?'."
+        "Mostra o jogo do dono: saldo, dívida, progresso da semana e histórico. "
+        "Use para 'como estou?' e 'como foi meu mês?'. today=true mostra "
+        "objetivos diários de hoje; catalog=true lista gastos cadastrados e preços."
     )
     risk = RiskLevel.READ
     arguments = ReportArguments
@@ -343,6 +376,35 @@ class GameReport(Tool[ReportArguments]):
             for b in report.history
         ]
         lines += [f"{g.week} {g.mission}: {g.done}/{g.target}" for g in report.growth]
+        if arguments.today:
+            lines.append("Objetivos diários de hoje:")
+            states = [
+                state
+                for state in await self._store.day_states(today)
+                if state.mission.weekly_target == 7
+            ]
+            lines += [
+                f"{state.mission.name}: "
+                + (
+                    "feito"
+                    if state.done_today
+                    else "pulado"
+                    if state.skipped_today
+                    else "meta semanal cumprida"
+                    if state.week_done >= state.mission.weekly_target
+                    else "pendente"
+                )
+                + f" ({state.week_done}/{state.mission.weekly_target} na semana)"
+                for state in states
+            ]
+            if not states:
+                lines.append("Nenhum objetivo diário ativo.")
+        if arguments.catalog:
+            lines.append("Itens de gasto:")
+            items = [item for item in await self._store.items() if item.active]
+            lines += [f"{item.name}: {item.price} moedas" for item in items]
+            if not items:
+                lines.append("Nenhum item ativo.")
         if arguments.entries:
             lines += [
                 f"#{e.id} {e.day} {e.label}: {e.amount:+d}"
@@ -355,9 +417,12 @@ class GameReport(Tool[ReportArguments]):
 class GameSetup(Tool[SetupArguments]):
     name = "game_setup"
     description = (
-        "Cria ou muda uma missão ou um item do catálogo pelo nome (só os campos "
-        "informados mudam). Missão nova exige coins e weekly_target; item novo exige "
-        "price. Use 'active': false para desativar." + OWNER_ONLY
+        "Cria ou muda missão/objetivo ou item de gasto pelo nome, a pedido do dono. "
+        "'Objetivo diário' usa kind=mission, daily=true e coins; já vale hoje. "
+        "'Adicione um gasto' usa kind=item e price. Se faltar moedas ou preço, "
+        "pergunte ao dono; não invente valores. Só cadastra: game_log registra "
+        "conclusão e game_spend registra consumo. Campos omitidos em cadastro "
+        "existente mantêm o valor; active=false desativa." + OWNER_ONLY
     )
     risk = RiskLevel.READ
     arguments = SetupArguments
@@ -382,7 +447,12 @@ class GameSetup(Tool[SetupArguments]):
                     else (known.price if known else None)
                 )
                 if price is None:
-                    return ToolOutput(summary="Item novo precisa de price (moedas).")
+                    items = [i for i in await self._store.items() if i.active]
+                    reference = _priced(items) or "nenhum"
+                    return ToolOutput(
+                        summary="Item novo precisa de price (moedas). "
+                        f"Itens atuais: {reference}. Pergunte ao dono o preço."
+                    )
                 active = _keep(arguments.active, known.active if known else True)
                 item = await self._store.save_item(
                     replace(known, price=price, active=active)
@@ -398,10 +468,20 @@ class GameSetup(Tool[SetupArguments]):
                 None,
             )
             coins = _keep(arguments.coins, old.coins if old else None)
-            target = _keep(arguments.weekly_target, old.weekly_target if old else None)
+            target = (
+                7
+                if arguments.daily
+                else _keep(arguments.weekly_target, old.weekly_target if old else None)
+            )
             if coins is None or target is None:
+                missing = []
+                if coins is None:
+                    missing.append("coins (moedas por conclusão)")
+                if target is None:
+                    missing.append("weekly_target (vezes por semana; diária = 7)")
                 return ToolOutput(
-                    summary="Missão nova precisa de coins e weekly_target (1 a 7)."
+                    summary=f"Missão nova precisa de {' e '.join(missing)}. "
+                    "Pergunte ao dono antes de cadastrar."
                 )
             mission = Mission(
                 old.id if old else 0,

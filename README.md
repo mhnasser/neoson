@@ -182,8 +182,14 @@ Ferramentas disponíveis:
   ligado, acrescenta fatos revisados com fonte e data; veja o
   [runbook do grafo](docs/runbooks/knowledge-graph.md).
 - `game_log`, `game_spend`, `game_correct`, `game_report` e `game_setup`: jogo pessoal de missões
-  com moedas, consumo, saque e relatório, só pelo chat (fora da voz e do canal `task`); veja o
-  [ADR-025](docs/decisions/ADR-025-Jogo-Pessoal.md).
+  com moedas, consumo, saque e relatório, só pelo chat (fora do microfone do robô e do canal
+  `task`); veja o [ADR-025](docs/decisions/ADR-025-Jogo-Pessoal.md).
+  Pelo WhatsApp, texto ou mensagem de áudio transcrita, o dono pode pedir, por exemplo,
+  "crie o objetivo diário de ler 20 minutos, valendo 10 moedas" ou
+  "adicione suco aos gastos por 50 moedas". A missão fica disponível hoje; para marcá-la
+  como feita, basta dizer que a concluiu. Cadastrar um item não debita moedas; o consumo
+  é registrado quando o dono disser que o comprou. Se faltar recompensa ou preço,
+  o NeoSon pergunta o valor ao dono. Ele também pode listar objetivos de hoje e itens cadastrados.
 - `memory_save` e `memory_forget`: memória curada. Guardam fatos e preferências que o usuário pediu
   para lembrar, com a origem (sessão e data). Os fatos ativos entram no prompt de sistema, marcados
   como dados, e aparecem no vault em `Memoria/Usuario/` e `Memoria/NeoSon/` para revisão. Para

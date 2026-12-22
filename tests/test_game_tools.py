@@ -275,6 +275,91 @@ def test_setup_creates_and_updates_by_name(tools: Tools) -> None:
     assert out.summary.startswith("Item novo precisa de price")
 
 
+def test_daily_goal_can_be_created_and_completed_today(
+    tools: Tools, tmp_path: Path
+) -> None:
+    saved = run(
+        tools.setup.run(
+            SetupArguments(kind="mission", name="Ler 20 minutos", daily=True, coins=10),
+            CONTEXT,
+        )
+    )
+    assert saved.summary == "Missão Ler 20 minutos salva: 10 moedas, 7× por semana."
+    today = run(tools.report.run(ReportArguments(today=True), CONTEXT))
+    assert "Ler 20 minutos: pendente (0/7 na semana)" in today.summary
+    assert "Caminhar: pendente" not in today.summary
+
+    first = run(tools.log.run(LogArguments(mission="Ler 20 minutos"), CONTEXT))
+    second = run(tools.log.run(LogArguments(mission="Ler 20 minutos"), CONTEXT))
+    assert first.summary.startswith("+10 moedas: Ler 20 minutos (1/7 na semana)")
+    assert "já estava registrado" in second.summary
+    assert (
+        "Ler 20 minutos: feito (1/7 na semana)"
+        in run(tools.report.run(ReportArguments(today=True), CONTEXT)).summary
+    )
+    reopened = SqliteGameStore(tmp_path / "neoson.db")
+    assert (
+        next(
+            m for m in run(reopened.missions()) if m.name == "Ler 20 minutos"
+        ).weekly_target
+        == 7
+    )
+    assert (
+        run(
+            reopened.report(ReportQuery(date(2026, 12, 7), NOW.date()), NOW.date(), 10)
+        ).balance
+        == 10
+    )
+
+
+def test_new_item_is_available_without_spending_and_keeps_old_price(
+    tools: Tools,
+) -> None:
+    out = run(
+        tools.setup.run(SetupArguments(kind="item", name="Suco", price=50), CONTEXT)
+    )
+    assert out.summary == "Item Suco salvo: 50 moedas."
+    assert run(tools.report.run(ReportArguments(catalog=True), CONTEXT)).data == {
+        "balance": 0
+    }
+    catalog = run(tools.report.run(ReportArguments(catalog=True), CONTEXT))
+    assert "Suco: 50 moedas" in catalog.summary
+
+    spent = run(tools.spend.run(SpendArguments(item="Suco"), CONTEXT))
+    assert spent.summary.startswith("1× Suco: -50 moedas")
+    run(tools.setup.run(SetupArguments(kind="item", name="suco", price=70), CONTEXT))
+    report = run(tools.report.run(ReportArguments(catalog=True, entries=True), CONTEXT))
+    assert "Suco: 70 moedas" in report.summary
+    assert "#1 2026-12-12 1× Suco: -50" in report.summary
+
+
+def test_missing_values_request_owner_input_without_creating_records(
+    tools: Tools,
+) -> None:
+    missing_goal = run(
+        tools.setup.run(SetupArguments(kind="mission", name="Ler", daily=True), CONTEXT)
+    )
+    assert (
+        "coins" in missing_goal.summary and "Pergunte ao dono" in missing_goal.summary
+    )
+    missing_item = run(
+        tools.setup.run(SetupArguments(kind="item", name="Suco"), CONTEXT)
+    )
+    assert "Itens atuais: Pastel 80" in missing_item.summary
+    assert "Pergunte ao dono o preço" in missing_item.summary
+    assert "Ler" not in [mission.name for mission in run(tools.store.missions())]
+    assert "Suco" not in [item.name for item in run(tools.store.items())]
+
+
+def test_daily_goal_rejects_conflicting_or_item_arguments() -> None:
+    with pytest.raises(ValidationError, match="meta de 7"):
+        SetupArguments(
+            kind="mission", name="Ler", coins=10, daily=True, weekly_target=3
+        )
+    with pytest.raises(ValidationError, match="só vale para missão"):
+        SetupArguments(kind="item", name="Suco", daily=True, price=50)
+
+
 def agent(tools: Tools, script: list[Any]) -> tuple[AgentLoop, ScriptedProvider]:
     provider = ScriptedProvider(script)
     loop = AgentLoop(
@@ -298,6 +383,35 @@ def test_game_tools_are_offered_in_whatsapp(tools: Tools) -> None:
     loop, provider = agent(tools, [reply("Ok.")])
     run(loop.run(UserMessage("Oi", channel="whatsapp")))
     assert GAME_TOOLS <= {s.name for s in provider.requests[0].tools}
+
+
+def test_whatsapp_can_create_daily_goal_then_log_today(tools: Tools) -> None:
+    loop, provider = agent(
+        tools,
+        [
+            call_tool(
+                "game_setup",
+                {"kind": "mission", "name": "Ler", "daily": True, "coins": 10},
+                call_id="setup",
+            ),
+            call_tool("game_log", {"mission": "Ler", "day": "hoje"}, call_id="log"),
+            reply("Ler foi cadastrado e concluído hoje."),
+        ],
+    )
+    result = run(
+        loop.run(
+            UserMessage(
+                "Crie um objetivo diário de ler por 10 moedas e marque como feito hoje",
+                channel="whatsapp",
+            )
+        )
+    )
+    assert result.status is RunStatus.COMPLETED
+    assert len(provider.requests) == 3
+    assert (
+        "Ler: feito (1/7 na semana)"
+        in run(tools.report.run(ReportArguments(today=True), CONTEXT)).summary
+    )
 
 
 def test_game_writes_are_locked_in_task_runs(tools: Tools, tmp_path: Path) -> None:
