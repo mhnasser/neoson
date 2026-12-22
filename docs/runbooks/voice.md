@@ -232,7 +232,7 @@ transcrições da reserva.
 
 `neoson-voice-eval` compara candidatos com as gravações do corpus de 30 frases
 ([gravar as frases de teste](servicos-continuos.md#gravar-as-frases-de-teste)).
-Rode na máquina que vai transcrever (Pi ou notebook), com o arquivo de configuração
+Rode na máquina que vai transcrever (a Pi), com o arquivo de configuração
 do servidor:
 
 ```bash

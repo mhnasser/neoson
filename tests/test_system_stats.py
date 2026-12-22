@@ -88,35 +88,6 @@ def test_no_cpufreq_means_no_frequency(tmp_path: Path) -> None:
     assert (sample.cpu_mhz, sample.cpu_max_mhz) == (None, None)
 
 
-def test_battery_on_mains_ignores_device_batteries(tmp_path: Path) -> None:
-    root = fake_root(tmp_path)
-    supplies = root / "sys/class/power_supply"
-    write_files(supplies / "ADP0", {"type": "Mains", "online": "1"})
-    mouse = {"type": "Battery", "scope": "Device", "capacity": "30", "status": "Full"}
-    write_files(supplies / "A_mouse_battery", mouse)
-    laptop = {"type": "Battery", "capacity": "100", "status": "Full"}
-    write_files(supplies / "BAT0", laptop)
-    sample = reader(root).sample()
-    assert (sample.battery_percent, sample.on_battery) == (100.0, False)
-
-
-def test_battery_discharging(tmp_path: Path) -> None:
-    root = fake_root(tmp_path)
-    write_files(
-        root / "sys/class/power_supply/BAT0",
-        {"type": "Battery", "capacity": "87", "status": "Discharging"},
-    )
-    sample = reader(root).sample()
-    assert (sample.battery_percent, sample.on_battery) == (87.0, True)
-
-
-def test_no_battery(tmp_path: Path) -> None:
-    root = fake_root(tmp_path)
-    write_files(root / "sys/class/power_supply/ADP0", {"type": "Mains", "online": "1"})
-    sample = reader(root).sample()
-    assert (sample.battery_percent, sample.on_battery) == (None, None)
-
-
 def test_processes_threads_load_uptime(tmp_path: Path) -> None:
     sample = reader(fake_root(tmp_path)).sample()
     assert (sample.load1, sample.threads, sample.processes) == (0.9, 412, 2)
@@ -200,8 +171,6 @@ def make(**changes: object) -> Stats:
         "disk_total": 100,
         "cpu_mhz": None,
         "cpu_max_mhz": None,
-        "battery_percent": None,
-        "on_battery": None,
         "temperature_c": 50.0,
         "uptime_s": 60.0,
         "load1": 0.1,

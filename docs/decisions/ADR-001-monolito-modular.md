@@ -133,3 +133,7 @@ tiverem código ([ADR-006](ADR-006-Import-Boundaries.md)):
 - A configuração do servidor fica em `neoson_core.infrastructure.config`, lida pelo gateway e pelo
   worker. O `neoson-robot` tem configuração própria, porque não pode importar o `neoson-core`.
 - Os tipos de domínio e as portas (T-002 da §19.2) ficam em `neoson_core.engine`.
+
+## Emenda (2026-12-16): sem notebook
+
+O notebook citado acima saiu do projeto em 2026-12-16: tudo roda na Raspberry Pi 5 e o PC guarda uma cópia do backup ([ADR-022](ADR-022-Pi-Core-Compute-Node.md)). A decisão do monólito modular não muda.

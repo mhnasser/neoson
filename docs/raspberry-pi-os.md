@@ -4,8 +4,8 @@ O [runbook do Robot de voz](runbooks/robot-voice.md) permite testar estados e tr
 com dispositivos fake, sem instalar drivers ou alterar este hardware. Esses testes de
 software não substituem a validação física de áudio/display.
 
-Dois equipamentos: o Raspberry Pi 5 (da seção "Sistema" até "Repetir o inventário") e o notebook
-servidor (última seção).
+O Raspberry Pi 5 roda o NeoSon inteiro. O notebook que servia de nó de processamento saiu do
+projeto em 16/12/2026; o PC só guarda uma cópia do backup.
 
 Nomes de host e de usuário neste documento são fictícios. Os valores reais ficam em `neoson.env`
 (`NEOSON_PI_HOST` e `NEOSON_PI_USER`), fora do Git.
@@ -35,7 +35,7 @@ alteração feita no sistema foi o volume da saída de som, indicado abaixo.
 | Memória | 7,9 GiB; 7,4 GiB disponíveis em repouso; swap de 2 GB em zram (comprimida na RAM, não no SSD) |
 | Usuário `neoson` (`NEOSON_PI_USER`) | grupos `adm`, `sudo`, `audio`, `video`, `render`, `input`, `gpio`, `i2c`, `spi`, `dialout`, `plugdev`, `netdev` |
 | Ferramentas | uv 0.12.24 em `~/.local/bin` (instalado em 09/10/2026, sem root). Ausentes: `docker`, `podman`, `pipx`, `gh`, `i2c-tools` |
-| NeoSon | ainda não instalado. Papel previsto: NeoSon Robot, o cliente de voz e display; o núcleo roda no notebook (ver `docs/architecture/`) |
+| NeoSon | núcleo completo desde 2026-11-19: gateway, motor, SQLite, worker, Robot e voz ([serviços contínuos](runbooks/servicos-continuos.md)) |
 
 ## Dispositivos
 
@@ -132,20 +132,3 @@ id
 
 `uname -m` descreve a arquitetura do kernel; `dpkg --print-architecture`, a dos
 pacotes. Uma sessão SSH pode não informar a sessão gráfica em `XDG_SESSION_TYPE`.
-
-## Notebook servidor
-
-**Servidor do NeoSon**: pela especificação técnica, roda o core, o gateway, o worker e o SQLite;
-a Pi fica só como cliente de interação.
-
-Transcrito em 16/10/2026 da tela "Informações do dispositivo" do Windows (Configurações → Sistema →
-Sobre), enviada pelo usuário.
-
-| Item | Observado |
-|---|---|
-| Processador | Intel Core i7-13620H, 13ª geração, 2,40 GHz |
-| Memória | 16,0 GB instalados (15,7 GB utilizáveis) |
-| Placa gráfica | Intel UHD Graphics (128 MB), a única listada nessa tela |
-| Armazenamento | 596 GB, com 162 GB usados |
-| Sistema | Windows de 64 bits, processador x64 |
-| microSD | **previsto**: cartão de 128 GB |

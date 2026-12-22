@@ -73,39 +73,39 @@ flowchart TB
 
 ## D02 — Distribuição física dos equipamentos
 
-Fonte: [D02.mmd](D02.mmd)
+Fonte: [D02.mmd](D02.mmd). Atualizado em 2026-12-22: a Pi roda tudo e o PC guarda uma cópia do
+backup; o notebook previsto na proposta saiu do projeto em 2026-12-16.
 
 ```mermaid
 flowchart TB
-    subgraph PI[Raspberry Pi 5 - 8 GB]
-      MIC[Microfone e botões]
-      SCREEN[Display touch e alto-falante]
-      CLIENT[Robot Client e estados de interação]
-      MIC --> CLIENT
-      CLIENT --> SCREEN
-    end
-    subgraph NB[Notebook Lenovo - i7 13a geracao, 16 GB, SSD 512 GB]
+    subgraph PI[Raspberry Pi 5 - 8 GB: Robot e núcleo]
+      SENSES[Microfone, câmera e tela touch]
+      CLIENT[Robot Client, rosto e LCD do peito]
       GATE[Gateway FastAPI]
-      ENGINE[NeoSon Core e Router]
-      STORAGE[(SQLite e arquivos)]
-      WORKER[Workers e Scheduler]
-      KNOW[Vault e Neo4j opcional]
+      ENGINE[NeoSon Core, Router e Piper]
+      STORAGE[(SQLite, vault e documentos)]
+      WORKER[Worker, OCR de documentos e backup diário]
+      BRIDGE[Ponte do WhatsApp]
+      SENSES --> CLIENT
+      CLIENT <--> GATE
+      BRIDGE <--> GATE
       GATE --> ENGINE
       ENGINE --> STORAGE
       STORAGE --> WORKER
-      WORKER --> KNOW
     end
-    subgraph PC[PC pessoal - laboratorio]
-      LAB[Fine-tuning, testes e experimentos]
+    subgraph PC[PC pessoal]
+      DEV[Desenvolvimento e testes]
+      COPY[Cópia do backup e espelho do vault]
     end
     subgraph INTERNET[Servicos externos]
-      PROVIDERS[APIs LLM, STT e TTS opcionais]
-      SERVICES[Outlook, Google e Web]
+      PROVIDERS[OpenAI: LLM, STT e imagens]
+      SERVICES[Outlook e Web]
+      WA[WhatsApp]
     end
-    CLIENT <--> GATE
     ENGINE <--> PROVIDERS
-    GATE <--> SERVICES
-    LAB -.-> ENGINE
+    ENGINE <--> SERVICES
+    BRIDGE <--> WA
+    STORAGE -.->|cópia por SSH iniciada no PC| COPY
 ```
 
 ## D03 — Sequência de execução com ferramenta
@@ -495,7 +495,7 @@ flowchart LR
     SECURITY[Scan de segredos e dependências]
     BUILD[Build e integração]
     APPROVE[Revisão e aprovação]
-    DEPLOY[Deploy no notebook]
+    DEPLOY[Deploy na Pi]
     SMOKE[Smoke tests e health checks]
     ROLLBACK[Rollback se falhar]
     BRANCH --> PR

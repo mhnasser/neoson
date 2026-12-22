@@ -133,7 +133,8 @@ O padrão guarda o grafo no próprio SQLite. Para usar um servidor Neo4j
 ([ADR-017](../decisions/ADR-017-Neo4j-Adapter.md)):
 
 1. Instale e opere o servidor por conta própria, na rede confiável, com usuário e senha
-   próprios. Confira a memória disponível no notebook antes.
+   próprios. Não há servidor Neo4j desde 2026-12-16 (saiu com o notebook); um novo
+   precisa de máquina própria, com memória conferida antes.
 2. Instale o driver no ambiente do servidor NeoSon, com o gateway, o bot e o worker
    parados (no Windows, executáveis em uso impedem a troca):
 

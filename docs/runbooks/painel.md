@@ -49,5 +49,5 @@ consultas ligadas (implantação normal).
 - Expor o gateway na rede da casa ou na internet não faz parte deste desenho; exigiria TLS e
   outra forma de autenticação no navegador.
 - O [painel do sistema](painel-do-sistema.md), sem senha na rede de casa, é outro serviço: só
-  números do hardware da Pi e do notebook e, em `/jogo`, o jogo pessoal só para leitura, sem
+  números do hardware da Pi e, em `/jogo`, o jogo pessoal só para leitura, sem
   botões nem outros dados do NeoSon.

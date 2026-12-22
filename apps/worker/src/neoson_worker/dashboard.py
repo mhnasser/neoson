@@ -1,4 +1,4 @@
-"""Painel do sistema: a Pi serve a página no Wi-Fi e o notebook envia os números.
+"""Painel do sistema: a Pi serve no Wi-Fi a página com os números dela.
 
 Além dos números do hardware, serve a página do jogo pessoal, só leitura (ADR-025).
 """
@@ -7,7 +7,6 @@ import argparse
 import json
 import logging
 import re
-import secrets
 import socket
 import sqlite3
 import threading
@@ -23,9 +22,6 @@ from typing import cast, get_args
 from urllib.parse import parse_qsl, quote, urlsplit
 from zoneinfo import ZoneInfo
 
-import httpx2
-from pydantic import ValidationError
-
 from neoson_core.engine.game import EntryKind, GameError, Group, ReportQuery, week_start
 from neoson_core.infrastructure.config import ConfigError, load_settings
 from neoson_core.infrastructure.logs import configure_logging
@@ -33,10 +29,8 @@ from neoson_core.memory.game import report_view
 from neoson_worker.system_stats import Stats, StatsReader, alerts
 
 logger = logging.getLogger("neoson_worker.dashboard")
-MAX_BODY = 16384
-STALE_SECONDS = 30.0
 PI_SAMPLE_SECONDS = 2.0  # Vários navegadores abertos não encurtam a medida da CPU.
-HOT_C = {"pi": 75.0, "notebook": 85.0}
+HOT_C = 75.0
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/dashboard.js": ("dashboard.js", "text/javascript; charset=utf-8"),
@@ -75,10 +69,9 @@ Reply = tuple[int, dict[str, str], bytes]
 GameReader = Callable[[Mapping[str, str]], tuple[int, dict[str, object]]]
 
 
-def view(stats: Stats, machine: str) -> dict[str, object]:
-    """Números da máquina com os avisos e o limite de temperatura que a página pinta."""
-    hot = HOT_C[machine]
-    return {**stats.model_dump(), "alerts": alerts(stats, hot), "hot_c": hot}
+def view(stats: Stats) -> dict[str, object]:
+    """Números da Pi com os avisos e o limite de temperatura que a página pinta."""
+    return {**stats.model_dump(), "alerts": alerts(stats, HOT_C), "hot_c": HOT_C}
 
 
 def _host_name(header: str) -> str:
@@ -168,21 +161,19 @@ def game_reader(db: Path, zone: tzinfo, interest_pct: int) -> GameReader:
 
 
 class Dashboard:
-    """Respostas HTTP sem socket: a Pi lida na hora e o último envio do notebook."""
+    """Respostas HTTP sem socket; os números da Pi são lidos na hora."""
 
     def __init__(
         self,
         sample: Callable[[], Stats],
-        key: str,
         clock: Callable[[], float] = time.monotonic,
         game: GameReader | None = None,
         allowed_hosts: frozenset[str] | None = None,
     ) -> None:
-        self._sample, self._key, self._clock = sample, key.encode(), clock
+        self._sample, self._clock = sample, clock
         self._game, self._hosts = game, allowed_hosts
         self._lock = threading.Lock()
         self._pi: tuple[Stats, float] | None = None
-        self._notebook: tuple[Stats, float] | None = None
 
     def respond(
         self, method: str, path: str, headers: Mapping[str, str], body: bytes
@@ -194,8 +185,6 @@ class Dashboard:
             return self._file(*FILES[path], GAME_HEADERS)
         if method == "GET" and path == "/api/estado":
             return self._json(200, self.state())
-        if method == "POST" and path == "/api/notebook":
-            return self._receive(headers, body)
         if self._game is not None and method == "GET" and path in GAME_ROUTES:
             # DNS rebinding: um site aberto por uma visita, apontado para o IP da Pi,
             # leria o jogo como se fosse daqui; só os nomes da própria Pi respondem.
@@ -220,39 +209,8 @@ class Dashboard:
             now = self._clock()
             if self._pi is None or now - self._pi[1] >= PI_SAMPLE_SECONDS:
                 self._pi = (self._sample(), now)
-            pi, notebook = self._pi[0], self._notebook
-        return {
-            "pi": view(pi, "pi"),
-            "notebook": None
-            if notebook is None
-            else self._notebook_view(*notebook, now),
-        }
-
-    def _notebook_view(
-        self, stats: Stats, received: float, now: float
-    ) -> dict[str, object]:
-        age = round(max(0.0, now - received), 1)
-        if age > STALE_SECONDS:
-            return {"stale": True, "age_s": age}
-        return {**view(stats, "notebook"), "age_s": age, "stale": False}
-
-    def _receive(self, headers: Mapping[str, str], body: bytes) -> Reply:
-        given = headers.get("x-dashboard-key", "").encode()
-        if not secrets.compare_digest(given, self._key):
-            return self._json(401, {"erro": "Chave inválida."})
-        try:
-            length = int(headers.get("content-length", "0"))
-        except ValueError:
-            length = -1
-        if length > MAX_BODY or len(body) > MAX_BODY:
-            return self._json(413, {"erro": "Envio grande demais."})
-        try:
-            stats = Stats.model_validate_json(body)
-        except ValidationError:
-            return self._json(422, {"erro": "Números inválidos."})
-        with self._lock:
-            self._notebook = (stats, self._clock())
-        return self._reply(204, b"", "text/plain; charset=utf-8")
+            pi = self._pi[0]
+        return {"pi": view(pi)}
 
     def _file(self, name: str, media: str, headers: Mapping[str, str]) -> Reply:
         content = (files("neoson_worker") / "dashboard" / name).read_bytes()
@@ -278,14 +236,6 @@ def handler_for(dashboard: Dashboard) -> type[BaseHTTPRequestHandler]:
         def do_GET(self) -> None:
             self._answer(b"")
 
-        def do_POST(self) -> None:
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-            except ValueError:
-                length = -1
-            # Corpo grande não é lido: a resposta 413 sai e a conexão fecha.
-            self._answer(self.rfile.read(length) if 0 <= length <= MAX_BODY else b"")
-
         def _answer(self, body: bytes) -> None:
             try:
                 status, headers, content = dashboard.respond(
@@ -305,35 +255,6 @@ def handler_for(dashboard: Dashboard) -> type[BaseHTTPRequestHandler]:
             pass  # Uma linha por requisição a cada 5 s só encheria o journal.
 
     return Handler
-
-
-def send_once(http: httpx2.Client, sample: Callable[[], Stats], key: str) -> None:
-    reply = http.post(
-        "/api/notebook",
-        content=sample().model_dump_json(),
-        headers={"Content-Type": "application/json", "X-Dashboard-Key": key},
-    )
-    reply.raise_for_status()
-
-
-def send_forever(
-    url: str, key: str, sample: Callable[[], Stats], interval: float
-) -> int:
-    healthy = True
-    with httpx2.Client(base_url=url, timeout=10) as http:
-        while True:
-            try:
-                send_once(http, sample, key)
-                if not healthy:
-                    logger.info("O painel da Pi voltou a receber os números.")
-                healthy = True
-            except (httpx2.HTTPError, OSError, ValueError) as error:
-                if healthy:  # Só a mudança de estado vai para o log.
-                    logger.warning(
-                        "Falha ao enviar ao painel (%s).", type(error).__name__
-                    )
-                healthy = False
-            time.sleep(interval)
 
 
 def dashboard_url(value: str | None) -> str:
@@ -360,23 +281,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     serve = commands.add_parser("serve", help="Pi: serve a página na rede de casa")
     serve.add_argument("--host", default="0.0.0.0")
     serve.add_argument("--port", type=int, default=8090)
-    send = commands.add_parser("send", help="notebook: envia os números para a Pi")
-    send.add_argument("--interval", type=float, default=5.0)
     args = parser.parse_args(argv)
     try:
         settings = load_settings()
-        secret = settings.dashboard_key
-        key = secret.get_secret_value() if secret else ""
-        if len(key) < 16:
-            raise ConfigError(
-                "NEOSON_DASHBOARD_KEY precisa de pelo menos 16 caracteres."
-            )
-        # Na Pi a URL é opcional: diz por qual endereço a página do jogo responde.
-        url = (
-            dashboard_url(settings.dashboard_url)
-            if args.command == "send" or settings.dashboard_url
-            else ""
-        )
+        # Opcional: diz por qual endereço a página do jogo responde.
+        url = dashboard_url(settings.dashboard_url) if settings.dashboard_url else ""
     except ConfigError as error:
         raise SystemExit(str(error)) from None
     configure_logging(
@@ -389,17 +298,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     reader = StatsReader()
     try:
-        if args.command == "send":
-            return send_forever(url, key, reader.sample, max(args.interval, 1.0))
         game = game_reader(
             settings.db_path, ZoneInfo(settings.timezone), settings.game_interest_pct
         )
         server = ThreadingHTTPServer(
             (args.host, args.port),
             handler_for(
-                Dashboard(
-                    reader.sample, key, game=game, allowed_hosts=allowed_hosts(url)
-                )
+                Dashboard(reader.sample, game=game, allowed_hosts=allowed_hosts(url))
             ),
         )
         logger.info("Painel do sistema em http://%s:%s", args.host, args.port)

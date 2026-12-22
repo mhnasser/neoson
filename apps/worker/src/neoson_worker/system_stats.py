@@ -11,14 +11,14 @@ from typing import Annotated, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 SERVICE = re.compile(r"neoson-[a-z0-9-]{1,40}")
-# Zonas da CPU (Intel, Pi): no notebook o chip do Wi-Fi costuma ser o mais quente.
+# Zonas da CPU (Intel, Pi): em máquinas Intel o chip do Wi-Fi pode ser o mais quente.
 CPU_ZONES = {"x86_pkg_temp", "cpu-thermal", "TCPU"}
 Bytes = Annotated[int, Field(ge=0, le=2**50)]
 Count = Annotated[int, Field(ge=0, le=10**7)]
 
 
 class Stats(BaseModel):
-    """O que uma máquina mostra no painel; também valida o envio do notebook."""
+    """O que a Pi mostra no painel."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -31,8 +31,6 @@ class Stats(BaseModel):
     disk_total: Bytes
     cpu_mhz: Annotated[float, Field(ge=0, le=1e5)] | None
     cpu_max_mhz: Annotated[float, Field(ge=0, le=1e5)] | None
-    battery_percent: Annotated[float, Field(ge=0, le=100)] | None
-    on_battery: bool | None
     temperature_c: Annotated[float, Field(ge=-50, le=150)] | None
     uptime_s: float = Field(ge=0, le=1e10)
     load1: float = Field(ge=0, le=1e4)
@@ -148,7 +146,6 @@ class StatsReader:
         self._cores = cores
         memory = self._meminfo()
         cpu_mhz, cpu_max_mhz = self._frequency()
-        battery_percent, on_battery = self._battery()
         disk = shutil.disk_usage(self._disk)
         load = self._read("proc/loadavg").split()
         return Stats(
@@ -159,8 +156,6 @@ class StatsReader:
             disk_total=disk.total,
             cpu_mhz=cpu_mhz,
             cpu_max_mhz=cpu_max_mhz,
-            battery_percent=battery_percent,
-            on_battery=on_battery,
             temperature_c=self._temperature(),
             uptime_s=float(self._read("proc/uptime").split()[0]),
             load1=float(load[0]),
@@ -207,19 +202,6 @@ class StatsReader:
         if not current:
             return None, None
         return sum(current) / len(current), max(highest)
-
-    def _battery(self) -> tuple[float | None, bool | None]:
-        """Bateria da máquina; `scope=Device` é de mouse ou fone e fica de fora."""
-        for supply in sorted((self._root / "sys/class/power_supply").glob("*")):
-            capacity = text_of(supply / "capacity") or ""
-            if (
-                text_of(supply / "type") == "Battery"
-                and text_of(supply / "scope") != "Device"
-                and capacity.isdigit()
-            ):
-                discharging = text_of(supply / "status") == "Discharging"
-                return min(100.0, float(capacity)), discharging
-        return None, None
 
     def _services(self) -> list[str]:
         output = self._run(

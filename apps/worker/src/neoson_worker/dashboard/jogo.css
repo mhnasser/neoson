@@ -189,7 +189,7 @@ body {
   .saldo strong { font-size: 1.5rem; }
 }
 
-/* Notebook: status e filtros à esquerda, como a coluna de comandos do menu. */
+/* Tela larga: status e filtros à esquerda, como a coluna de comandos do menu. */
 @media (min-width: 900px) {
   .mesa {
     grid-template-columns: minmax(16rem, 20rem) minmax(0, 1fr) minmax(0, 1fr);

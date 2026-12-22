@@ -1,4 +1,9 @@
-# Processamento de documentos no notebook
+# Processamento de documentos num nó remoto (desligado)
+
+> **Sem nó desde 2026-12-16.** O notebook que fazia este papel saiu do projeto. A Pi processa
+> PDFs e imagens sozinha, com `neoson-docs process` (serviço `documents`, prioridade baixa e
+> um núcleo para o OCR), e a API abaixo fica desligada (`NEOSON_COMPUTE_ENABLED=false`). Este
+> roteiro fica para um nó futuro ([ADR-022](../decisions/ADR-022-Pi-Core-Compute-Node.md)).
 
 O gateway oferece uma API opcional para um nó buscar PDFs e imagens já ingeridos
 na fila de extração. A reserva é compartilhada com `neoson-docs process`: somente
@@ -6,7 +11,7 @@ um trabalho de extração fica em execução, local ou remoto. Não há uma segu
 Documentos pendentes continuam pendentes quando nenhum nó busca trabalhos.
 
 Esta API não participa da conversa por voz. Não altera STT, síntese ou reprodução,
-não espera o notebook e não executa OCR no gateway. Operações de arquivo/banco
+não espera o nó e não executa OCR no gateway. Operações de arquivo/banco
 rodam em threads; não há middleware adicional no caminho da voz. Isso não comprova
 latência no equipamento real: antes de habilitar a integração, comparar a conversa
 com documentos em processamento conforme [ADR-022](../decisions/ADR-022-Pi-Core-Compute-Node.md).
@@ -60,14 +65,14 @@ Token/hash errado, fonte alterada/indisponível/esquecida ou reserva antiga reto
 ausente/incorreta, 401. A confirmação repetida tem recibo durável; conteúdo diferente
 para a mesma conclusão é recusado. Esquecer a fonte também invalida o recibo.
 
-## Worker do notebook
+## Worker do nó
 
-`neoson-compute` roda no notebook e só inicia requisições: reserva um trabalho, baixa
+`neoson-compute` roda no nó e só inicia requisições: reserva um trabalho, baixa
 os bytes, confere tamanho e SHA-256, extrai com o mesmo parser local de
 `neoson-docs process` e devolve as páginas ou o código de falha. Não abre porta, não
 acessa o SQLite da Pi e não participa da voz.
 
-Preparar o ambiente do notebook com o extra de documentos e o Tesseract em português
+Preparar o ambiente do nó com o extra de documentos e o Tesseract em português
 (o worker recusa iniciar sem eles, para um nó incompleto não falhar trabalhos):
 
 ```bash
@@ -75,9 +80,9 @@ uv sync --locked --no-dev --inexact --all-packages --extra documents
 sudo apt install tesseract-ocr tesseract-ocr-por
 ```
 
-O gateway da Pi escuta em loopback. Levar a porta até o notebook por um túnel SSH
-iniciado no notebook, por exemplo `ssh -N -L 8001:127.0.0.1:8000 neoson-pi.local`
-numa unidade de usuário própria. No ambiente privado do notebook:
+O gateway da Pi escuta em loopback. Levar a porta até o nó por um túnel SSH
+iniciado no nó, por exemplo `ssh -N -L 8001:127.0.0.1:8000 neoson-pi.local`
+numa unidade de usuário própria. No ambiente privado do nó:
 
 ```bash
 NEOSON_COMPUTE_GATEWAY_URL=http://127.0.0.1:8001
@@ -89,7 +94,7 @@ A URL precisa ser HTTPS ou HTTP em loopback (túnel), sem credenciais. O interva
 mínimo entre consultas sem trabalho é 5 s, porque cada reserva escreve no banco da
 Pi; com o gateway inacessível ou respondendo erro, a espera é seis vezes maior. Token
 recusado (401) encerra o worker em vez de insistir. Limites enviados pela Pi só podem
-apertar os do notebook. Bytes que não conferem são abandonados sem resultado; a
+apertar os do nó. Bytes que não conferem são abandonados sem resultado; a
 reserva expira e o trabalho volta à fila.
 
 Testar uma vez com `uv run --no-sync python -m neoson_worker.compute_main --once`.
@@ -101,7 +106,7 @@ falha); iniciá-lo explicitamente depois de preencher o ambiente.
 
 Desativar `NEOSON_COMPUTE_ENABLED` remove a API; o processamento local pode retomar
 após expirar a reserva remota. Não reiniciar ou reenviar a conversa por esse motivo.
-Parar `neoson-compute` no notebook tem o mesmo efeito: trabalhos pendentes continuam
+Parar `neoson-compute` no nó tem o mesmo efeito: trabalhos pendentes continuam
 pendentes e nenhuma tentativa é consumida enquanto ele está parado.
 Manter o código compatível com a migração aplicada; restauração de banco exige
 procedimento de manutenção e backup compatível.
@@ -110,6 +115,6 @@ Testes sintéticos cobrem reservas concorrentes, expiração, autenticação, li
 idempotência, fonte esquecida e uma consulta de voz concluída enquanto a fila está
 parada artificialmente. O worker é testado contra o gateway real em memória: extração
 completa, códigos de falha, esquecimento durante o trabalho, bytes adulterados,
-limites, URL insegura, token recusado e espera sem trabalho. Instalação no notebook,
+limites, URL insegura, token recusado e espera sem trabalho. Instalação no nó,
 túnel real, medições de voz e observação de uma semana permanecem etapas operacionais
 posteriores.

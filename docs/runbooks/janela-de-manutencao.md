@@ -3,7 +3,8 @@
 Roteiro para atualizar o servidor real com segurança: parar os serviços, fazer backup,
 opcionalmente tirar o banco de uma pasta sincronizada com a nuvem, sincronizar o ambiente
 e subir de novo. Leva cerca de uma hora na primeira vez. Os comandos abaixo são do
-PowerShell no notebook; rode-os na pasta do projeto.
+PowerShell no Windows, que era o servidor antes da Pi (2026-11-19); rode-os na pasta do
+projeto. Na Pi, o equivalente está em [serviços contínuos](servicos-continuos.md).
 
 ## 1. Conferir antes de parar
 

@@ -250,13 +250,13 @@ def test_stream_pull_keeps_one_verified_copy_and_nothing_on_the_pi(
         "pull_stream",
         partial(pull_stream, ssh=(sys.executable, str(script))),
     )
-    notebook = tmp_path / "notebook"
+    copy = tmp_path / "copia"
     arguments = ["pull", "--stream", "--remote", "neoson-pi-backup"]
-    arguments += ["--dest", str(notebook), "--keep", "1"]
+    arguments += ["--dest", str(copy), "--keep", "1"]
 
     assert backup_main.main(arguments) == 0
     assert backup_main.main(arguments) == 0
-    (kept,) = list(notebook.iterdir())
+    (kept,) = list(copy.iterdir())
     assert backup.NAME.fullmatch(kept.name)
     backup.verify(kept)
     leftovers = [p.name for p in pi.iterdir() if p.name not in {"neoson.db", "vault"}]
@@ -264,12 +264,12 @@ def test_stream_pull_keeps_one_verified_copy_and_nothing_on_the_pi(
 
     monkeypatch.setenv("FAKE_SSH_DOWN", "1")
     assert backup_main.main(arguments) == 1
-    assert list(notebook.iterdir()) == [kept]  # a cópia anterior continua
+    assert list(copy.iterdir()) == [kept]  # a cópia anterior continua
     with pytest.raises(SystemExit):
         backup_main.main(["pull", "--remote", "neoson-pi-backup"])
 
 
-def test_installer_offers_notebook_backup_pull(
+def test_installer_offers_backup_pull(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(Path, "home", lambda: tmp_path)

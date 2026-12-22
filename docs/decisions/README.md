@@ -29,7 +29,7 @@ Exemplo: `ADR-001-monolito-modular.md`.
 | [ADR-019](ADR-019-Document-Ingestion.md) | Ingestão de documentos de texto para o vault e o grafo | accepted |
 | [ADR-020](ADR-020-Outlook-MCP.md) | Outlook MCP com autoridade limitada pelo NeoSon | accepted |
 | [ADR-021](ADR-021-Multimodal-Ingestion.md) | Ingestão de PDFs e imagens com extração local primeiro | accepted |
-| [ADR-022](ADR-022-Pi-Core-Compute-Node.md) | Pi como núcleo e notebook de processamento | accepted |
+| [ADR-022](ADR-022-Pi-Core-Compute-Node.md) | Pi como núcleo e notebook de processamento (notebook retirado em 2026-12-16) | accepted |
 | [ADR-023](ADR-023-Companion.md) | Companheiro proativo: relógio, tarefas, notificações e níveis de acesso | accepted |
 | [ADR-024](ADR-024-Reconhecimento-de-Pessoas.md) | Reconhecimento do dono, da família e privilégios | accepted |
 | [ADR-025](ADR-025-Jogo-Pessoal.md) | Jogo pessoal: missões, moedas e extrato | accepted |

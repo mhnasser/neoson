@@ -49,7 +49,6 @@ uma entrega incerta, preservando a mesma regra das mensagens de texto e áudio.
   origem; logs não registram bytes nem prompts completos.
 - A geração/edição por `openai` envia a mídia ao fornecedor configurado. Uma
   recusa de segurança não dispara troca automática para outro provedor.
-- O recurso ainda envia os jobs pelo gateway. A separação para o worker remoto
-  do notebook será feita quando a carga real exigir; a porta de processamento
-  continua substituível.
+- O recurso envia os jobs pelo gateway da Pi. A porta de processamento continua
+  substituível, caso a carga real um dia peça um worker separado.
 

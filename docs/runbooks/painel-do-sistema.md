@@ -1,26 +1,24 @@
 # Painel do sistema
 
-Uma página escura, só de leitura, mostra como estão a Raspberry Pi e o notebook. Ela abre
-em qualquer aparelho do Wi-Fi de casa, sem senha:
+Uma página escura, só de leitura, mostra como está a Raspberry Pi. Ela abre em qualquer
+aparelho do Wi-Fi de casa, sem senha:
 
 ```
 http://<ip-da-pi>:8090
 ```
 
-Cada máquina tem o seu bloco, com:
+O bloco da Pi mostra:
 
 - CPU por núcleo;
 - medidores de memória e de disco;
 - temperatura da CPU;
-- bateria, numa máquina que tenha (carga e se está na tomada); sem bateria, a frequência
-  atual e a máxima da CPU. Por isso o notebook mostra a bateria e a Pi, a frequência;
+- frequência atual e máxima da CPU;
 - tempo ligado, processos, threads e carga média;
 - um aviso único. `[OK]` quando está tudo certo; senão, a lista de problemas: serviço
-  `neoson-*` parado, temperatura alta (75 °C na Pi, 85 °C no notebook), disco a partir de
-  90% e, só na Pi, subtensão ou limitação desde o boot (`vcgencmd get_throttled`).
+  `neoson-*` parado, temperatura a partir de 75 °C, disco a partir de 90% e subtensão ou
+  limitação desde o boot (`vcgencmd get_throttled`).
 
-A página se atualiza a cada 5 s e não guarda histórico. Se o notebook ficar mais de 30 s
-sem enviar, o bloco dele mostra "sem sinal há X". Se a própria Pi não responder, a página
+A página se atualiza a cada 5 s e não guarda histórico. Se a Pi não responder, a página
 avisa no topo e continua tentando.
 
 Este painel é separado do [painel web](painel.md) do gateway. Aquele mostra conversas e
@@ -28,12 +26,12 @@ aprovações, fica só em `127.0.0.1` e pede o token. Este mostra números do ha
 `/jogo`, o jogo pessoal, só para leitura.
 
 Um menu no topo das duas páginas troca entre **Sistema** (`/`) e **Momo's quest** (`/jogo`).
-O Painel web continua no gateway, fora deste menu: só abre no notebook, com o túnel SSH.
+O Painel web continua no gateway, fora deste menu: só abre no PC, com o túnel SSH.
 
 ## Página do jogo
 
 `http://<ip-da-pi>:8090/jogo` mostra o jogo pessoal ([ADR-025](../decisions/ADR-025-Jogo-Pessoal.md))
-como um menu de RPG retrô, no celular e no notebook:
+como um menu de RPG retrô, no celular e no computador:
 
 - **Status:** saldo, dívida, juros previstos para o domingo e quanto a semana já rendeu, de
   quanto é possível;
@@ -61,8 +59,7 @@ as setas trocam de janela.
   `::1`. Qualquer outro nome recebe HTTP 421 ("Host não permitido."), sem dados. O motivo é
   o DNS rebinding: um site de fora, aberto por uma visita no Wi-Fi, poderia apontar o próprio
   domínio para o IP da Pi e ler o jogo como se fosse dele. Por isso, **defina
-  `NEOSON_DASHBOARD_URL` também na Pi**, com o mesmo endereço que o celular e o notebook
-  usam; sem ela, a página do jogo só abre por `<nome-da-pi>.local`. A página do sistema não
+  `NEOSON_DASHBOARD_URL` na Pi**, com o mesmo endereço que o celular e o PC usam; sem ela, a página do jogo só abre por `<nome-da-pi>.local`. A página do sistema não
   tem essa trava: mostra só números do hardware.
 - **Obsidian.** As páginas (sistema e jogo) aceitam iframe, e só do Obsidian
   (`frame-ancestors app://obsidian.md`); os dados do sistema (`/api/estado`) continuam
@@ -75,48 +72,33 @@ as setas trocam de janela.
 
 ## Como funciona
 
-- **Pi:** `neoson-dashboard serve` escuta em `0.0.0.0:8090`. Lê a própria máquina na hora,
-  com a leitura guardada por 2 s, e guarda na memória o último envio do notebook. Nada é
-  gravado em disco. Para o jogo, lê o banco do NeoSon em modo só leitura.
-- **Notebook:** `neoson-dashboard send` lê os números a cada 5 s e faz um `POST
-  /api/notebook` para a Pi com a chave no cabeçalho `X-Dashboard-Key`. O notebook não
-  abre porta nenhuma.
+- **Pi:** `neoson-dashboard serve` escuta em `0.0.0.0:8090` e lê a própria máquina na hora,
+  com a leitura guardada por 2 s. Nada é gravado em disco. Para o jogo, lê o banco do NeoSon
+  em modo só leitura.
 - **Leituras:** vêm de `/proc` (stat, meminfo, uptime, loadavg), de `statvfs("/")`, do `/sys`
-  (zonas térmicas, `cpufreq` e `power_supply`) e de `systemctl --user show 'neoson-*.service'`.
-  A bateria ignora as de `scope=Device` (mouse, fone).
-  A temperatura usa a zona da CPU (`cpu-thermal` na Pi, `x86_pkg_temp` no notebook); sem
-  ela, usa a zona mais quente.
+  (zonas térmicas e `cpufreq`) e de `systemctl --user show 'neoson-*.service'`.
+  A temperatura usa a zona da CPU (`cpu-thermal`); sem ela, usa a zona mais quente.
 
 ## Instalação
 
-1. Gere uma chave e coloque a mesma nos arquivos de ambiente privados das duas máquinas:
+1. No arquivo de ambiente privado da Pi, o endereço em que a página do jogo responde
+   (também usado pela nota do Obsidian):
 
    ```bash
-   python -c "import secrets; print(secrets.token_urlsafe(32))"
-   ```
-
-   ```bash
-   NEOSON_DASHBOARD_KEY=<chave gerada>
-   # No notebook (envio dos números) e na Pi (endereço em que a página do jogo
-   # responde, também usado pela nota do Obsidian):
    NEOSON_DASHBOARD_URL=http://<ip-da-pi>:8090
    ```
 
-   Sem a chave (ou com menos de 16 caracteres), os dois comandos recusam iniciar; com uma
-   URL inválida também. Use o IP da Pi em vez do nome `.local`, que pode falhar quando o
-   mDNS conflita. A página do jogo usa o `NEOSON_DB_PATH`, o `NEOSON_TIMEZONE` e o
+   Com uma URL inválida, o comando recusa iniciar. Use o IP da Pi em vez do nome `.local`,
+   que pode falhar quando o mDNS conflita. A página do jogo usa o `NEOSON_DB_PATH`, o `NEOSON_TIMEZONE` e o
    `NEOSON_GAME_INTEREST_PCT` do mesmo ambiente do gateway.
 
-2. Depois de atualizar o checkout, crie as unidades de usuário. Na Pi:
+2. Depois de atualizar o checkout, crie a unidade de usuário na Pi:
 
    ```bash
    python infra/install.py --checkout <checkout> --environment <ambiente> \
      --services dashboard --no-sync
    systemctl --user enable --now neoson-dashboard
    ```
-
-   No notebook, o mesmo comando com `--services dashboard-send` e
-   `systemctl --user enable --now neoson-dashboard-send`.
 
 3. Para testar antes de criar o serviço: `uv run --no-sync python -m neoson_worker.dashboard
    serve --host 127.0.0.1` e abra `http://127.0.0.1:8090` e `http://127.0.0.1:8090/jogo`.
@@ -129,12 +111,7 @@ as setas trocam de janela.
 - **Quem está no Wi-Fi vê o jogo.** Qualquer aparelho conectado à rede de casa abre `/jogo`
   e vê saldo, dívida, consumo e missões, sem senha. É um risco aceito pelo dono
   (ADR-025), limitado à leitura: nada do jogo se escreve por este servidor.
-- **Envio do notebook.** O `POST` exige a chave, comparada em tempo constante, e aceita
-  no máximo 16 KB de JSON validado. O que fugir disso é recusado (401, 413 ou 422) sem
-  mudar o que a página mostra.
-- **Risco aceito.** A chave trafega em HTTP dentro da rede de casa. Quem já está no Wi-Fi
-  e capturar o tráfego consegue enviar números falsos do notebook; o efeito é só número
-  errado na página.
+- **Nada entra.** O servidor só aceita `GET`; não há rota de envio.
 - **Cabeçalhos.** As respostas usam `Content-Security-Policy: default-src 'self'` com
   `frame-ancestors 'none'`, sem script ou estilo inline, além de `nosniff`, `no-referrer`
   e `no-store`. As páginas e arquivos do sistema e do jogo trocam só o `frame-ancestors`,
@@ -144,6 +121,5 @@ as setas trocam de janela.
 
 ## Reversão
 
-`systemctl --user disable --now neoson-dashboard` na Pi e
-`systemctl --user disable --now neoson-dashboard-send` no notebook. O resto do NeoSon não
-depende do painel.
+`systemctl --user disable --now neoson-dashboard` na Pi. O resto do NeoSon não depende do
+painel. Uma `NEOSON_DASHBOARD_KEY` que sobrar no ambiente é ignorada.

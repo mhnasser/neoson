@@ -14,6 +14,8 @@ owner: "Projeto pessoal"
 **Status:** especificação inicial para orientar o desenvolvimento; não descreve um sistema já implementado.  
 **Nome oficial:** **NeoSon**; pacote Python e diretórios: `neoson`; variáveis: `NEOSON_*`.
 
+> **Emenda (2026-12-22):** o notebook servidor previsto aqui saiu do projeto em 2026-12-16. A Raspberry Pi 5 roda o NeoSon inteiro (gateway, motor, SQLite, worker, documentos, vault e backup) e o PC guarda uma cópia do backup ([ADR-022](../../decisions/ADR-022-Pi-Core-Compute-Node.md)). Os diagramas D02 e D17 já mostram isso; as demais menções ao notebook ficam como registro da proposta original.
+
 > **Decisão principal:** desenvolver um **motor de agentes próprio, pequeno e modular**, sem Hermes Agent como dependência. Utilizar os conceitos estudados — Agent Loop, tools, skills, memória persistente, subagentes, roteamento de modelos, telemetria e aprendizagem — com interfaces e responsabilidades controladas pelo projeto.
 
 ## 1. Resumo executivo
@@ -53,7 +55,7 @@ O **Obsidian é a interface de conhecimento e dashboards analíticos**, alimenta
 |---|---|---|
 | Nome | NeoSon | Definido |
 | Núcleo | Python próprio e enxuto; sem Hermes como dependência | Definido |
-| Dispositivos | Raspberry Pi 5 (interface); notebook Lenovo (servidor); PC (laboratório) | Definido |
+| Dispositivos | Raspberry Pi 5 (interface e servidor); PC (desenvolvimento e cópia do backup); notebook retirado em 2026-12-16 | Definido |
 | LLMs | APIs de modelos; não rodar LLM grande na Raspberry | Definido |
 | Memória | SQLite, Obsidian e evolução para Neo4j | Diretriz definida; detalhes propostos |
 | Skills | `SKILL.md`, catálogo, versionamento, testes e curadoria | Definido conceitualmente |
@@ -173,39 +175,38 @@ flowchart TB
 
 ## 4. Implantação física e comunicação
 
-**D02 — Onde os componentes executam.** A máquina pessoal pode ficar desligada sem interromper o funcionamento do NeoSon.
+**D02 — Onde os componentes executam** (atualizado em 2026-12-22). O PC pode ficar desligado sem interromper o funcionamento do NeoSon.
 
 ```mermaid
 flowchart TB
-    subgraph PI[Raspberry Pi 5 - 8 GB]
-      MIC[Microfone e botões]
-      SCREEN[Display touch e alto-falante]
-      CLIENT[Robot Client e estados de interação]
-      MIC --> CLIENT
-      CLIENT --> SCREEN
-    end
-    subgraph NB[Notebook Lenovo - i7 13a geracao, 16 GB, SSD 512 GB]
+    subgraph PI[Raspberry Pi 5 - 8 GB: Robot e núcleo]
+      SENSES[Microfone, câmera e tela touch]
+      CLIENT[Robot Client, rosto e LCD do peito]
       GATE[Gateway FastAPI]
-      ENGINE[NeoSon Core e Router]
-      STORAGE[(SQLite e arquivos)]
-      WORKER[Workers e Scheduler]
-      KNOW[Vault e Neo4j opcional]
+      ENGINE[NeoSon Core, Router e Piper]
+      STORAGE[(SQLite, vault e documentos)]
+      WORKER[Worker, OCR de documentos e backup diário]
+      BRIDGE[Ponte do WhatsApp]
+      SENSES --> CLIENT
+      CLIENT <--> GATE
+      BRIDGE <--> GATE
       GATE --> ENGINE
       ENGINE --> STORAGE
       STORAGE --> WORKER
-      WORKER --> KNOW
     end
-    subgraph PC[PC pessoal - laboratorio]
-      LAB[Fine-tuning, testes e experimentos]
+    subgraph PC[PC pessoal]
+      DEV[Desenvolvimento e testes]
+      COPY[Cópia do backup e espelho do vault]
     end
     subgraph INTERNET[Servicos externos]
-      PROVIDERS[APIs LLM, STT e TTS opcionais]
-      SERVICES[Outlook, Google e Web]
+      PROVIDERS[OpenAI: LLM, STT e imagens]
+      SERVICES[Outlook e Web]
+      WA[WhatsApp]
     end
-    CLIENT <--> GATE
     ENGINE <--> PROVIDERS
-    GATE <--> SERVICES
-    LAB -.-> ENGINE
+    ENGINE <--> SERVICES
+    BRIDGE <--> WA
+    STORAGE -.->|cópia por SSH iniciada no PC| COPY
 ```
 
 **Regra de infraestrutura:** primeiro executar SQLite, gateway, core e worker no notebook; deixar Neo4j desligado/fora do MVP até haver um caso de uso mensurável. O vault gravável precisa residir no notebook (ou em armazenamento continuamente acessível) e ser sincronizado de maneira controlada com o PC. A Raspberry envia áudio/comandos e reproduz mídia; reconhecimento e síntese podem ser locais no notebook ou APIs, avaliados depois.
@@ -883,7 +884,7 @@ flowchart LR
     SECURITY[Scan de segredos e dependências]
     BUILD[Build e integração]
     APPROVE[Revisão e aprovação]
-    DEPLOY[Deploy no notebook]
+    DEPLOY[Deploy na Pi]
     SMOKE[Smoke tests e health checks]
     ROLLBACK[Rollback se falhar]
     BRANCH --> PR

@@ -83,10 +83,9 @@ class ServerSettings(BaseSettings):
     media_timeout_seconds: float = Field(default=180, gt=1, le=600)
     compute_enabled: bool = False
     compute_api_token: SecretStr | None = None
-    # Só no notebook: gateway da Pi que o worker remoto consulta (HTTPS ou loopback).
+    # Só num nó remoto: gateway da Pi que o worker remoto consulta (HTTPS ou loopback).
     compute_gateway_url: str | None = None
-    # Painel do sistema: a mesma chave na Pi e no notebook; a URL só no notebook.
-    dashboard_key: SecretStr | None = None
+    # Painel do sistema: endereço pelo qual a página do jogo responde (opcional).
     dashboard_url: str | None = None
     document_max_bytes: int = Field(default=2_000_000, ge=1024, le=20_000_000)
     document_max_chars: int = Field(default=200_000, ge=100, le=2_000_000)

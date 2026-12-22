@@ -48,3 +48,7 @@ como grafo opcional (§9).
   troca de banco fica atrás da porta `ConversationStore`.
 - O esquema é SQL versionado no repositório, revisável em PR.
 - O restore é abrir a cópia de backup; o teste de restauração faz parte da suíte.
+
+## Emenda (2026-12-16): sem notebook
+
+O notebook citado acima saiu do projeto em 2026-12-16: tudo roda na Raspberry Pi 5 e o PC guarda uma cópia do backup ([ADR-022](ADR-022-Pi-Core-Compute-Node.md)). O SQLite único fica na Pi; a decisão não muda.

@@ -53,3 +53,7 @@ do próprio servidor. A suíte de contrato roda contra o SQLite e contra um exec
 simulado no CI. Contra um servidor real, roda só com opt-in e um servidor descartável.
 Os avisos de rede do próprio driver podem citar o host nos logs locais. A instalação do
 servidor depende do usuário (memória, edição e licença).
+
+## Emenda (2026-12-16): sem notebook
+
+O notebook citado acima saiu do projeto em 2026-12-16: tudo roda na Raspberry Pi 5 e o PC guarda uma cópia do backup ([ADR-022](ADR-022-Pi-Core-Compute-Node.md)). Não há servidor Neo4j hoje; o adaptador segue opcional e o grafo fica no SQLite.

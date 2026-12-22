@@ -5,7 +5,9 @@ execução e onde cada parte roda.
 
 ## 0. Ponto de partida
 
-- **Data:** 2026-11-27.
+- **Data:** 2026-11-27; atualizado em 2026-12-22 (faixa de Plataforma sem o notebook, que saiu
+  do projeto em 2026-12-16, e com o worker já na Pi; o resto do desenho continua como o retrato
+  de 2026-11-27, ver a seção 5).
 - **Código:** atualizado para a retirada do canal de mensagens anterior.
 - **Fontes:** especificação técnica v1.0, seções 3, 3.1 e 4 (diagramas D01 e D02); ADR-001 a
   ADR-019; runbooks em [`docs/runbooks/`](../../runbooks/); [`.env.example`](../../../.env.example)
@@ -141,10 +143,8 @@ Rodapé da caixa: a outbox com lease, retry e dead letter (`infrastructure/outbo
 
 | Item | Estado |
 |---|---|
-| Raspberry Pi 5 · Robot e servidor | Robot (rosto com voz, wake word, LCD do peito) e, no mesmo aparelho, gateway, motor, SQLite e Piper, como serviços do usuário ([servicos-continuos](../../runbooks/servicos-continuos.md)) |
-| Worker na Pi · implantação pendente | O worker existe e tem unidade de serviço, mas ainda não roda junto do gateway |
-| Notebook Ubuntu Server · nó de processamento | Decidido: Pi como núcleo e notebook para processamento pesado (Whisper local, Neo4j). ADR ainda não escrito |
-| PC · desenvolvimento | Desenvolvimento e testes |
+| Raspberry Pi 5 · Robot, servidor e worker | Robot (rosto com voz, wake word, LCD do peito) e, no mesmo aparelho, gateway, motor, SQLite, Piper, worker, OCR/PDF (serviço `documents`) e backup diário, como serviços do usuário ([servicos-continuos](../../runbooks/servicos-continuos.md), [ADR-022](../../decisions/ADR-022-Pi-Core-Compute-Node.md)) |
+| PC · desenvolvimento e cópia do backup | Desenvolvimento, testes e cópia diária do backup da Pi ([backup](../../runbooks/backup-restauracao.md)) |
 | Python 3.13 · monólito modular | Workspace uv com pacotes e limites de import ([ADR-001](../../decisions/ADR-001-monolito-modular.md), [ADR-004](../../decisions/ADR-004-Packaging.md)) |
 
 ### Existem, mas ficaram fora do desenho
@@ -195,9 +195,8 @@ skills (Learning Workers), Robot na Raspberry Pi e cliente HTTP.
   (outlook-mcp), mas não implementado.
 - **"Web e CLI"**: há cliente HTTP/CLI, mas não interface web.
 - **Setas da D01** misturam dependência e troca de informação; aqui só entram trocas em execução.
-- **D02** põe gateway, motor, SQLite e workers no notebook. Hoje gateway, motor e SQLite rodam na
-  Raspberry Pi junto com o Robot, e o worker ainda não roda lá. O notebook (Ubuntu Server) está
-  preparado para ser nó de processamento.
+- **D02** põe gateway, motor, SQLite e workers no notebook. Hoje tudo roda na Raspberry Pi junto
+  com o Robot; o notebook saiu do projeto em 2026-12-16.
 - **D02** cita Google e STT/TTS opcionais: Google não existe nem foi decidido; a transcrição é da
   OpenAI e a síntese é local, com o Piper.
 - **D02** põe no PC um laboratório de fine-tuning; hoje o PC só é usado para desenvolvimento.
@@ -207,8 +206,6 @@ skills (Learning Workers), Robot na Raspberry Pi e cliente HTTP.
 - **Worker na Pi.** Sem ele, uso e custo, painéis do vault e extração do grafo não rodam na
   implantação atual, e os eventos ficam na outbox até um worker consumi-los
   ([servicos-continuos](../../runbooks/servicos-continuos.md)).
-- **Notebook como nó de processamento.** Decidido, com ADR a escrever; Whisper local e Neo4j vão
-  rodar nele.
 - **outlook-mcp.** Decidido; faltam o ADR (inclusive o conflito entre o escopo `Mail.Send` do
   servidor e o [ADR-012](../../decisions/ADR-012-Personal-Writes.md)) e o cliente MCP.
 - **WhatsApp.** Planejado para substituir o canal anterior; transporte e conexão ficam para uma entrega futura.
@@ -221,8 +218,10 @@ O PNG e as seções acima continuam como o retrato de 2026-11-27. Desde então:
 
 - **Worker na Pi:** roda junto do gateway, com o backup diário por timer
   ([servicos-continuos](../../runbooks/servicos-continuos.md)).
-- **Notebook:** é nó de processamento ([ADR-022](../../decisions/ADR-022-Pi-Core-Compute-Node.md)).
-  Extrai PDFs e faz OCR pela fila da Pi ([compute](../../runbooks/compute.md)), e roda o Neo4j.
+- **Notebook:** foi nó de processamento entre 2026-12-08 e 2026-12-16 e saiu do projeto. A Pi
+  extrai PDFs e faz OCR sozinha (serviço `documents`), gera o backup diário e o PC copia dela;
+  não há servidor Neo4j ([ADR-022](../../decisions/ADR-022-Pi-Core-Compute-Node.md)). A faixa de
+  Plataforma do PNG foi atualizada em 2026-12-22.
 - **outlook-mcp:** é o provedor de agenda e e-mail
   ([ADR-020](../../decisions/ADR-020-Outlook-MCP.md), [outlook-mcp](../../runbooks/outlook-mcp.md)).
   Lê, cria e exclui compromissos e cria rascunhos, sempre com aprovação.
@@ -231,3 +230,6 @@ O PNG e as seções acima continuam como o retrato de 2026-11-27. Desde então:
 - **Próximas fases:** [ADR-023](../../decisions/ADR-023-Companion.md) acrescenta relógio, tarefas,
   notificações proativas, níveis de acesso e painel web. O diagrama será redesenhado quando esses
   componentes existirem.
+- **Redesenho pendente (v2.0):** WhatsApp, outlook-mcp, Whisper local (opcional, na Pi), relógio,
+  tarefas, notificações e painel web já existem, mas ainda aparecem no PNG como planejados ou
+  não aparecem.

@@ -3,7 +3,6 @@
 // Só leitura: os números chegam de /api/estado e entram na página como texto.
 const MAQUINAS = [
   { chave: "pi", nome: "Raspberry Pi", ligada: "ligada" },
-  { chave: "notebook", nome: "Notebook", ligada: "ligado" },
 ];
 const INTERVALO_MS = 5000;
 const GIB = 1024 ** 3;
@@ -29,12 +28,6 @@ function duracao(segundos) {
   if (dias) return `${dias}d ${horas}h ${minutos}m`;
   if (horas) return `${horas}h ${minutos}m`;
   return `${minutos}m`;
-}
-
-function idade(segundos) {
-  if (segundos < 60) return `${Math.round(segundos)} s`;
-  if (segundos < 3600) return `${Math.floor(segundos / 60)} min`;
-  return `${Math.floor(segundos / 3600)} h`;
 }
 
 function campo(bloco, nome) {
@@ -101,19 +94,6 @@ function aviso(icone, mensagem, classe) {
 
 function mostrar(maquina, dados) {
   const bloco = blocos.get(maquina.chave);
-  const fora = !dados || dados.stale === true;
-  bloco.classList.toggle("fora", fora);
-  campo(bloco, "grade").hidden = fora;
-  campo(bloco, "sem-sinal").hidden = !fora;
-  if (fora) {
-    const quando = dados ? ` há ${idade(dados.age_s)}` : "";
-    texto(bloco, "estado", `Sem sinal${quando}`);
-    texto(bloco, "sem-sinal", dados
-      ? `${maquina.nome} sem sinal${quando}. Os números voltam sozinhos quando ele enviar de novo.`
-      : `${maquina.nome} ainda não enviou números desde que o painel da Pi iniciou.`);
-    bloco.classList.remove("alerta");
-    return;
-  }
   bloco.classList.toggle("alerta", dados.alerts.length > 0);
   texto(bloco, "estado", `No ar · ${maquina.ligada} há ${duracao(dados.uptime_s)}`);
   nucleos(campo(bloco, "nucleos"), dados.cpu);
@@ -128,19 +108,11 @@ function mostrar(maquina, dados) {
   texto(bloco, "temperatura", dados.temperature_c === null ? "--" : `${numero(dados.temperature_c)} °C`);
   temperatura.setAttribute("aria-label", `Temperatura: ${campo(bloco, "temperatura").textContent}`);
 
-  // Com bateria (notebook) mostra a carga; sem bateria (Pi), a frequência da CPU.
   const extra = campo(bloco, "extra-barra");
-  if (dados.battery_percent !== null) {
-    texto(bloco, "extra-rotulo", "Bateria");
-    extra.value = dados.battery_percent;
-    texto(bloco, "extra", `${numero(dados.battery_percent)}% · ${dados.on_battery ? "na bateria" : "na tomada"}`);
-  } else {
-    texto(bloco, "extra-rotulo", "Frequência da CPU");
-    extra.value = dados.cpu_max_mhz ? Math.min(100, (100 * dados.cpu_mhz) / dados.cpu_max_mhz) : 0;
-    texto(bloco, "extra", dados.cpu_mhz === null
-      ? "--"
-      : `${numero(dados.cpu_mhz / 1000, 1)} / ${numero(dados.cpu_max_mhz / 1000, 1)} GHz`);
-  }
+  extra.value = dados.cpu_max_mhz ? Math.min(100, (100 * dados.cpu_mhz) / dados.cpu_max_mhz) : 0;
+  texto(bloco, "extra", dados.cpu_mhz === null
+    ? "--"
+    : `${numero(dados.cpu_mhz / 1000, 1)} / ${numero(dados.cpu_max_mhz / 1000, 1)} GHz`);
   extra.setAttribute("aria-label", `${campo(bloco, "extra-rotulo").textContent}: ${campo(bloco, "extra").textContent}`);
 
   texto(bloco, "uptime", duracao(dados.uptime_s));

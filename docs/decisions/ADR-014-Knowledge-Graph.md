@@ -62,3 +62,7 @@ Neo4j vêm em incrementos separados, sobre esta mesma porta.
 Uma migração nova (16), sem alterar tabelas existentes. A busca por nome é linear em
 `LIKE`, adequada ao volume pessoal esperado. Se o volume crescer, a busca pode trocar
 de índice sem mudar a porta.
+
+## Emenda (2026-12-16): sem notebook
+
+O notebook citado acima saiu do projeto em 2026-12-16: tudo roda na Raspberry Pi 5 e o PC guarda uma cópia do backup ([ADR-022](ADR-022-Pi-Core-Compute-Node.md)). O grafo continua no SQLite, que é o padrão.

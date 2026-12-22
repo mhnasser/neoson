@@ -1,4 +1,4 @@
-"""Worker do notebook: extrai documentos reservados na Pi, sem abrir porta aqui."""
+"""Worker de um nó remoto (sem nó desde 2026-12-16): extrai documentos da fila da Pi."""
 
 import argparse
 import hashlib
@@ -50,7 +50,7 @@ def gateway_url(value: str | None) -> str:
 
 
 def job_limits(job: ComputeJob, local: DocumentLimits) -> DocumentLimits:
-    # O servidor pode apertar os limites do notebook, nunca afrouxá-los.
+    # O servidor pode apertar os limites do nó, nunca afrouxá-los.
     server = job.limits
     return replace(
         local,
