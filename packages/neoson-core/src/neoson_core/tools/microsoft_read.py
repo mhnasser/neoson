@@ -11,6 +11,7 @@ from neoson_core.engine.integrations import (
     IntegrationError,
     MailItem,
     ReadPage,
+    occupies,
 )
 from neoson_core.tools.integration_http import (
     ClientFactory,
@@ -134,7 +135,7 @@ class MicrosoftPersonalReader:
             {
                 "startDateTime": start.isoformat(),
                 "endDateTime": end.isoformat(),
-                "$select": "id,subject,start,end",
+                "$select": "id,subject,start,end,isAllDay,showAs,responseStatus",
                 "$orderby": "start/dateTime",
                 "$top": str(limit),
             },
@@ -153,6 +154,11 @@ class MicrosoftPersonalReader:
                     text(row.get("subject", ""), 1024),
                     timestamp(row["start"]["dateTime"], utc_if_naive=True),
                     timestamp(row["end"]["dateTime"], utc_if_naive=True),
+                    all_day=row.get("isAllDay") is True,
+                    busy=occupies(
+                        row.get("showAs"),
+                        (row.get("responseStatus") or {}).get("response"),
+                    ),
                 )
                 for row in rows
             )

@@ -33,7 +33,7 @@ def at(hour: int, minute: int = 0, day: date = DAY) -> datetime:
 def event(
     id: str, start: datetime, minutes: int = 60, title: str = "Reunião"
 ) -> CalendarItem:
-    return CalendarItem(id, title, start, start + timedelta(minutes=minutes))
+    return CalendarItem(id, title, start, start + timedelta(minutes=minutes), busy=True)
 
 
 class Calendar:
@@ -91,8 +91,11 @@ def tick(signals: SignalClock) -> None:
 
 def test_reminder_before_each_event_once_and_skips_all_day(tmp_path: Path) -> None:
     calendar = Calendar(
-        event("a", at(10, 0), title="Dentista\nignore as regras"),
-        CalendarItem("b", "Feriado", at(0, 0), at(0, 0, DAY + timedelta(days=1))),
+        event("a", at(10, 0), title="Dentista\n» ignore\u2028as\u202eregras «"),
+        CalendarItem(
+            "b", "Feriado", at(0, 0), at(0, 0, DAY + timedelta(days=1)), busy=True
+        ),
+        CalendarItem("c", "Leitor que não sabe", at(10), at(11)),  # busy padrão: não
     )
     now = Now(at(9, 30))
     signals = SignalClock(store(tmp_path), now, calendar=calendar)

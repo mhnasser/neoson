@@ -223,7 +223,10 @@ def test_graph_calendar_uses_day_offsets_and_utc_response() -> None:
     def handle(request: httpx2.Request) -> httpx2.Response:
         assert request.url.params["startDateTime"] == "2026-10-22T00:00:00-03:00"
         assert request.url.params["endDateTime"] == "2026-10-23T00:00:00-03:00"
-        assert request.url.params["$select"] == "id,subject,start,end"
+        assert (
+            request.url.params["$select"]
+            == "id,subject,start,end,isAllDay,showAs,responseStatus"
+        )
         return httpx2.Response(
             200,
             json={
@@ -239,7 +242,24 @@ def test_graph_calendar_uses_day_offsets_and_utc_response() -> None:
                             "dateTime": "2026-10-22T13:00:00.0000000",
                             "timeZone": "UTC",
                         },
-                    }
+                        "isAllDay": False,
+                        "showAs": "busy",
+                        "responseStatus": {"response": "accepted"},
+                    },
+                    {
+                        "id": "e2",
+                        "subject": "Convite",
+                        "start": {
+                            "dateTime": "2026-10-22T14:00:00.0000000",
+                            "timeZone": "UTC",
+                        },
+                        "end": {
+                            "dateTime": "2026-10-22T15:00:00.0000000",
+                            "timeZone": "UTC",
+                        },
+                        "showAs": "tentative",
+                        "responseStatus": {"response": "notResponded"},
+                    },
                 ]
             },
         )
@@ -250,6 +270,7 @@ def test_graph_calendar_uses_day_offsets_and_utc_response() -> None:
         )
     )
     assert page.items[0].start == NOW
+    assert page.items[0].busy and not page.items[1].busy  # sem resposta não ocupa
 
 
 @pytest.mark.parametrize(

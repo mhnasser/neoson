@@ -10,7 +10,7 @@ se repete.
 import asyncio
 import hashlib
 import logging
-import re
+import unicodedata
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta, tzinfo
@@ -217,8 +217,18 @@ def _all_day(item: CalendarItem, zone: tzinfo) -> bool:
 
 
 def _title(item: CalendarItem) -> str:
-    # Texto de fora (convites): uma linha curta, sem quebras nem controles.
-    clean = re.sub(r"[\x00-\x1f\x7f]+", " ", item.title).strip()
+    # Texto de fora: uma linha curta, sem quebras, controles (inclusive de direção do
+    # texto) nem as próprias aspas, para não escapar delas.
+    clean = " ".join(
+        "".join(
+            " "
+            if ch in "«»"
+            or unicodedata.category(ch)[0] == "C"
+            or unicodedata.category(ch) in ("Zl", "Zp")
+            else ch
+            for ch in item.title
+        ).split()
+    )
     if len(clean) > MAX_TITLE:
         clean = clean[: MAX_TITLE - 1] + "…"
     return f"«{clean or 'Sem título'}»"  # entre aspas: dado de fora, não instrução

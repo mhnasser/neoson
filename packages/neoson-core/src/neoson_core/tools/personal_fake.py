@@ -34,7 +34,11 @@ class FakePersonalReader:
         return cls(
             (
                 CalendarItem(
-                    "demo-event", "Agenda simulada", start, start + timedelta(hours=1)
+                    "demo-event",
+                    "Agenda simulada",
+                    start,
+                    start + timedelta(hours=1),
+                    busy=True,
                 ),
             ),
             (MailItem("demo-mail", "Mensagem simulada", "Remetente fictício", now),),

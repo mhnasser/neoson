@@ -22,9 +22,18 @@ class CalendarItem:
     end: datetime
     series: bool = False  # ocorrência de compromisso que se repete
     all_day: bool = False
-    # Ocupa o dono: ele organizou ou aceitou, e não está como "livre". Convite sem
-    # resposta (qualquer um manda) não conta.
-    busy: bool = True
+    # Ocupa o dono (ver `occupies`). Falso por padrão: leitor que não sabe não gera
+    # lembrete nem conflito.
+    busy: bool = False
+
+
+ACCEPTED = ("organizer", "accepted", "tentativelyaccepted")
+
+
+def occupies(show_as: object, response: object) -> bool:
+    """O dono organizou ou aceitou, e não marcou como livre. Convite sem resposta (que
+    qualquer pessoa manda) não conta."""
+    return show_as != "free" and str(response).replace("_", "").lower() in ACCEPTED
 
 
 @dataclass(frozen=True, slots=True)

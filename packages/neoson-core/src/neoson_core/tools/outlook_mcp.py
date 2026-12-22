@@ -19,6 +19,7 @@ from neoson_core.engine.integrations import (
     PersonalEffect,
     ReadPage,
     Recurrence,
+    occupies,
 )
 from neoson_core.tools.mcp_stdio import MCPConnection, MCPStdioClient
 from neoson_core.tools.microsoft_read import text, timestamp
@@ -70,7 +71,6 @@ def event_time(value: object) -> datetime:
 
 
 SERIES_ITEMS = ("occurrence", "exception")
-ACCEPTED = ("organizer", "accepted", "tentativelyaccepted")
 
 
 def graph_recurrence(rule: Recurrence, first: date) -> dict[str, object]:
@@ -190,9 +190,7 @@ class OutlookMCP:
                 event_time(row.get("end")),
                 row.get("type") in SERIES_ITEMS,
                 row.get("is_all_day") is True,
-                row.get("show_as") != "free"
-                and str(row.get("response_status")).replace("_", "").lower()
-                in ACCEPTED,
+                occupies(row.get("show_as"), row.get("response_status")),
             )
             for row in items
         )

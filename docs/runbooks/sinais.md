@@ -30,7 +30,8 @@ Liga quando o provedor pessoal está configurado (`NEOSON_PERSONAL_PROVIDER` dif
   intervalo também não é avisada.
 - **Outlook fora do ar:** fica a última leitura, e os lembretes dela continuam.
 - Títulos podem ter sido escritos por outras pessoas: saem entre « », numa linha só, com até
-  80 caracteres. Ao ser entregue, o aviso entra no histórico da conversa como mensagem do
+  80 caracteres, sem as próprias aspas nem caracteres invisíveis (quebras, controles de
+  direção do texto). Ao ser entregue, o aviso entra no histórico da conversa como mensagem do
   NeoSon.
 - `NEOSON_AGENDA_LEAD_MINUTES=0` desliga os sinais da agenda (padrão 15, até 120).
 
