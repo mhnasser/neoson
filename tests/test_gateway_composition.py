@@ -17,6 +17,8 @@ from neoson_core.skills.registry import SqliteSkillRegistry
 from neoson_gateway.composition import (
     api_token,
     build_engine,
+    build_notifications,
+    build_signal_clock,
     build_tools,
     record_config,
 )
@@ -288,3 +290,22 @@ def test_runtime_hash_changes_with_the_mcp_servers_file(
     first = runtime_hash(load_settings(env_file=None))
     mcp_file(tmp_path, "sensitive_write")
     assert len({without, first, runtime_hash(load_settings(env_file=None))}) == 3
+
+
+def test_signal_clock_reads_the_agenda_only_with_a_personal_provider(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("NEOSON_DB_PATH", str(tmp_path / "neoson.db"))
+    settings = load_settings(env_file=None)
+    notifications = build_notifications(settings)
+    signals = build_signal_clock(settings, notifications)
+    assert signals is not None and signals._calendar is None  # provedor desligado
+    assert signals._health is not None
+    monkeypatch.setenv("NEOSON_PERSONAL_PROVIDER", "fake")
+    signals = build_signal_clock(load_settings(env_file=None), notifications)
+    assert signals is not None and signals._calendar is not None
+    monkeypatch.setenv("NEOSON_AGENDA_LEAD_MINUTES", "0")
+    signals = build_signal_clock(load_settings(env_file=None), notifications)
+    assert signals is not None and signals._calendar is None
+    monkeypatch.setenv("NEOSON_CLOCK_ENABLED", "false")
+    assert build_signal_clock(load_settings(env_file=None), notifications) is None

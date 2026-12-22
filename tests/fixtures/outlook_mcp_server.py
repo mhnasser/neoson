@@ -91,7 +91,20 @@ async def outlook_list_events(
                 "end": "2026-11-28T10:00:00 (UTC)",
                 "body": "PRIVATE_BODY",
                 "type": "occurrence",
-            }
+                "is_all_day": False,
+                "show_as": "busy",
+                "response_status": "organizer",
+            },
+            {
+                "id": "event-2",
+                "subject": "Convite recusado",
+                "start": "2026-11-28T03:00:00 (UTC)",
+                "end": "2026-11-29T03:00:00 (UTC)",
+                "type": "singleInstance",
+                "is_all_day": True,
+                "show_as": "busy",
+                "response_status": "declined",
+            },
         ],
         "has_more": True,
     }

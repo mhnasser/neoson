@@ -188,6 +188,9 @@ class OutlookMCP:
                 event_time(row.get("start")),
                 event_time(row.get("end")),
                 row.get("type") in SERIES_ITEMS,
+                row.get("is_all_day") is True,
+                row.get("show_as") != "free"
+                and row.get("response_status") != "declined",
             )
             for row in items
         )

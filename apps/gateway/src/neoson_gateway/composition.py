@@ -1,7 +1,7 @@
 """Montagem do motor a partir da configuração (composition root do gateway)."""
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
@@ -28,6 +28,7 @@ from neoson_core.engine.integrations import (
     IntegrationError,
 )
 from neoson_core.engine.notifications import NotificationStore, Quiet
+from neoson_core.engine.signals import SignalClock
 from neoson_core.engine.task_clock import TaskClock
 from neoson_core.engine.voice import (
     FallbackTranscriber,
@@ -39,6 +40,7 @@ from neoson_core.engine.voice import (
 from neoson_core.infrastructure.actions import SqliteActionStore
 from neoson_core.infrastructure.config import ConfigError, ServerSettings
 from neoson_core.infrastructure.config_changes import record_config_change
+from neoson_core.infrastructure.signals import SqliteCalendarWrites, SystemHealth
 from neoson_core.infrastructure.speech_usage import SqliteSpeechUsage
 from neoson_core.media.assets import MediaAssetStore
 from neoson_core.media.cutout import BiRefNetCutout
@@ -334,6 +336,29 @@ def build_game_clock(
         Quiet(settings.notify_quiet_start, settings.notify_quiet_end),
         settings.game_close_at,
         settings.game_interest_pct,
+    )
+
+
+def build_signal_clock(
+    settings: ServerSettings, notifications: NotificationStore
+) -> SignalClock | None:
+    if not settings.clock_enabled:
+        return None
+    zone = ZoneInfo(settings.timezone)
+
+    def clock() -> datetime:
+        return datetime.now(zone)
+
+    agenda = (
+        settings.agenda_lead_minutes > 0 and settings.personal_provider != "disabled"
+    )
+    return SignalClock(
+        notifications,
+        clock,
+        calendar=personal_readers(settings, clock)[0] if agenda else None,
+        lead=timedelta(minutes=settings.agenda_lead_minutes),
+        writes=SqliteCalendarWrites(settings.db_path),
+        health=SystemHealth(settings.db_path, settings.backup_path),
     )
 
 

@@ -25,6 +25,7 @@ from neoson_core.engine.actions import ActionConflict, ActionNotFound, ActionSer
 from neoson_core.engine.compute import ComputeQueue
 from neoson_core.engine.game_clock import GameClock
 from neoson_core.engine.notifications import NotificationStore
+from neoson_core.engine.signals import SignalClock
 from neoson_core.engine.task_clock import TaskClock
 from neoson_core.engine.tasks import TaskStore
 from neoson_core.engine.voice import VoicePipeline
@@ -172,6 +173,7 @@ def create_app(
     clock_interval_seconds: float = 30.0,
     tasks: TaskStore | None = None,
     game_clock: GameClock | None = None,
+    signals: SignalClock | None = None,
     media_store: MediaAssetStore | None = None,
 ) -> FastAPI:
     if not api_token:
@@ -197,8 +199,13 @@ def create_app(
             if game_clock is None
             else asyncio.create_task(game_clock.run(clock_interval_seconds))
         )
+        watching = (
+            None
+            if signals is None
+            else asyncio.create_task(signals.run(clock_interval_seconds))
+        )
         yield
-        for task in (warming, ticking, playing):
+        for task in (warming, ticking, playing, watching):
             if task is not None:
                 task.cancel()
 

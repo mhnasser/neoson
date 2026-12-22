@@ -21,6 +21,8 @@ class CalendarItem:
     start: datetime
     end: datetime
     series: bool = False  # ocorrência de compromisso que se repete
+    all_day: bool = False
+    busy: bool = True  # recusado ou marcado como livre: não ocupa o dono
 
 
 @dataclass(frozen=True, slots=True)

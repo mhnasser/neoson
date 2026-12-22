@@ -131,6 +131,8 @@ class ServerSettings(BaseSettings):
     # Relógio das tarefas no gateway e orçamento mensal do trabalho de fundo (USD).
     clock_enabled: bool = True
     clock_interval_seconds: PositiveFloat = 30.0
+    # Sinais da agenda: minutos de antecedência do lembrete (0 desliga os da agenda).
+    agenda_lead_minutes: int = Field(15, ge=0, le=120)
     background_monthly_usd: PositiveFloat = 15.0
     background_max_tokens: PositiveInt = 20000
 

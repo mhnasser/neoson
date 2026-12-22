@@ -58,6 +58,8 @@ modelo com contexto.
   [painel web](painel.md).
 - Com alguém perto do robô, os lembretes são falados por ele primeiro e só vêm pelo
   WhatsApp se ninguém ouvir ([lembretes falados](robot-voice.md#lembretes-falados)).
+- Avisos que o NeoSon gera sozinho, como o lembrete antes de um compromisso, um conflito na
+  agenda ou um serviço caído, estão em [sinais](sinais.md).
 
 ## Áudios
 

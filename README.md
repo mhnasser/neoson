@@ -21,7 +21,9 @@ as decisões de arquitetura, em [`docs/decisions/`](docs/decisions/).
 >   configuração, só com as ferramentas que o dono declara ([MCP](docs/runbooks/mcp.md));
 > - guarda tarefas e lembretes que sobrevivem a reinícios: um relógio próprio os executa no
 >   horário e o NeoSon inicia a conversa pelo WhatsApp ou pela voz, com orçamento mensal
->   para o trabalho de fundo ([ADR-023](docs/decisions/ADR-023-Companion.md));
+>   para o trabalho de fundo ([ADR-023](docs/decisions/ADR-023-Companion.md)); também avisa
+>   sozinho antes de cada compromisso, quando a agenda muda ou conflita e quando um serviço
+>   cai ou o backup atrasa ([sinais](docs/runbooks/sinais.md));
 > - lembra conversas e fatos com a fonte, mantém o perfil do dono e um grafo de conhecimento e lê
 >   textos, PDFs e imagens (OCR local);
 > - usa skills versionadas e avaliadas por fixtures, e propõe melhorias sem ativá-las sozinho;
@@ -31,9 +33,8 @@ as decisões de arquitetura, em [`docs/decisions/`](docs/decisions/).
 >
 > Por baixo há um Agent Loop próprio, com limites de passos, tempo e tokens, Policy Engine,
 > outbox com worker, SQLite com migrações e CI com Ruff, mypy estrito, Import Linter e pytest.
-> Próximos passos: sinais da agenda e da saúde do sistema, memória em camadas com consolidação
-> noturna, reconhecer a voz do dono, briefing diário e subagentes em paralelo com verificação
-> do resultado. A arquitetura atual está desenhada em
+> Próximos passos: memória em camadas com consolidação noturna, reconhecer a voz do dono,
+> briefing diário e subagentes em paralelo com verificação do resultado. A arquitetura atual está desenhada em
 > [`docs/architecture/`](docs/architecture/README.md).
 
 ## Requisitos

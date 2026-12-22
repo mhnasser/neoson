@@ -8,7 +8,7 @@ execução e onde cada parte roda.
 - **Data:** 2026-12-22.
 - **Código:** `main` em `5cd179e`; no mesmo dia, a linha "Outros servidores MCP" entrou em
   Integrações, com o MCP por configuração, e "Rosto do dono" entrou no cartão do robô, com a
-  presença pela câmera.
+  presença pela câmera; os sinais da agenda e da saúde entraram no relógio, sem caixa nova.
 - **Fontes:** código de `apps/` e `packages/`; ADR-001 a ADR-025 ([índice](../../decisions/README.md));
   runbooks em [`docs/runbooks/`](../../runbooks/); [`.env.example`](../../../.env.example) e
   `infrastructure/config.py` para o que vem ligado ou desligado por padrão; as chaves de recurso
@@ -50,7 +50,7 @@ execução, não uma dependência de import.
 | API v1 · FastAPI | Mensagens, consultas, tarefas, notificações, mídia e saúde, com token Bearer | `apps/gateway/src/neoson_gateway/app.py`, [ADR-005](../../decisions/ADR-005-API-Contracts.md) |
 | Voz em stream | WAV do robô ou nota do WhatsApp entra; resposta falada sai, em partes NDJSON | `voice.py`, [voz](../../runbooks/voice.md), [ADR-010](../../decisions/ADR-010-Voice.md) |
 | Aprovação de ações | Ação sensível vira pendência durável; aprovar ou negar e retomar | `actions.py`, [aprovações](../../runbooks/action-approvals.md), [ADR-003](../../decisions/ADR-003-Seguranca-Tools.md) |
-| Relógio de tarefas e notificações | Tarefa no `lifespan` que executa tarefas vencidas e o fechamento do jogo; notificações reservadas por canal | `app.py` (`clock.run`), `engine/task_clock.py`, `engine/game_clock.py`, `notifications.py`, [ADR-023](../../decisions/ADR-023-Companion.md) |
+| Relógio de tarefas e notificações | Tarefa no `lifespan` que executa tarefas vencidas e o fechamento do jogo; os sinais leem a agenda pelo mesmo outlook-mcp (sem seta própria, para o desenho continuar legível) e a saúde do sistema, e avisam por regra; notificações reservadas por canal | `app.py` (`clock.run`), `engine/task_clock.py`, `engine/game_clock.py`, `engine/signals.py`, `notifications.py`, [sinais](../../runbooks/sinais.md), [ADR-023](../../decisions/ADR-023-Companion.md) |
 
 ### Motor
 
