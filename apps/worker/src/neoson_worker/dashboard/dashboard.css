@@ -13,6 +13,9 @@
   --aviso: #fbb315;
   --critico: #dc3c3d;
   --vermelho-texto: #ff8a8a;
+  /* Par validado (dataviz) sobre o cartão: azul do painel e laranja. */
+  --cpu: #3b82f6;
+  --ram: #e76624;
   --degrade: linear-gradient(90deg, var(--azul), var(--agua));
 }
 
@@ -121,6 +124,7 @@ body {
   grid-template-areas:
     "mem disco"
     "cpu cpu"
+    "hist hist"
     "status status"
     "num num"
     "avisos avisos";
@@ -130,6 +134,7 @@ body {
     grid-template-columns: 1.3fr 1fr 1fr 1.2fr;
     grid-template-areas:
       "cpu mem disco status"
+      "hist hist hist hist"
       "num num avisos avisos";
   }
 }
@@ -147,6 +152,7 @@ body {
 .status { grid-area: status; }
 .numeros { grid-area: num; }
 .avisos { grid-area: avisos; }
+.historico { grid-area: hist; }
 
 .destaque { margin: 0 0 0.7rem; display: flex; align-items: baseline; gap: 0.5rem; }
 .destaque strong { font-size: 2rem; font-weight: 500; line-height: 1; }
@@ -215,6 +221,33 @@ progress.critico::-moz-progress-bar { background: var(--critico); }
 }
 .status .linha:first-of-type { margin-top: 0; }
 .linha span { color: var(--texto-2); }
+
+.historico-topo {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  margin-bottom: 0.4rem;
+}
+.historico-topo h3 { margin: 0; }
+.historico-topo h3 span { color: var(--texto-2); font-weight: 400; font-size: 0.9rem; }
+.leitura { margin: 0; color: var(--texto-2); display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; align-items: center; }
+.leitura strong { color: var(--texto); font-weight: 500; }
+.chave { display: inline-block; width: 0.9rem; height: 3px; border-radius: 2px; margin-right: 0.35rem; vertical-align: middle; }
+.chave.cpu { background: var(--cpu); }
+.chave.ram { background: var(--ram); }
+.grafico { display: block; width: 100%; height: 190px; touch-action: pan-y; }
+.grafico:focus-visible { outline: 2px solid var(--agua); outline-offset: 2px; border-radius: 4px; }
+.grafico .grade-linha { stroke: var(--borda); stroke-width: 1; }
+.grafico .eixo { fill: var(--texto-2); font-size: 12px; }
+.grafico .linha { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.grafico .linha.cpu { stroke: var(--cpu); }
+.grafico .linha.ram { stroke: var(--ram); }
+.grafico .mira { stroke: var(--texto-2); stroke-width: 1; }
+.grafico .marca { stroke: var(--cartao); stroke-width: 2; }
+.grafico .marca.cpu { fill: var(--cpu); }
+.grafico .marca.ram { fill: var(--ram); }
 
 .numeros { display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem; align-items: center; }
 .numeros p { margin: 0; display: flex; gap: 0.5rem; align-items: baseline; }

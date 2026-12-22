@@ -17,7 +17,13 @@ const NOMES = {
   "neoson-backup": "Backup diário",
 };
 const ORDEM = Object.keys(NOMES);
+const HISTORICO_MS = 60000;
+const SVG = "http://www.w3.org/2000/svg";
+const MARGEM = { esquerda: 40, direita: 10, topo: 10, base: 24 };
 let ultimosLogs = "";
+let historico = { interval_s: 60, points: [] }; // pontos: [unix, cpu %, ram %]
+let cursor = null; // índice sob o mouse ou o teclado; null = o mais novo
+let escala = null; // posição do gráfico para achar o ponto sob o mouse
 
 const $ = (id) => document.getElementById(id);
 const nome = (unidade) => NOMES[unidade] ?? unidade;
@@ -301,6 +307,128 @@ function mostrarLogs(logs) {
   }));
 }
 
+function svg(tag, atributos, texto) {
+  const item = document.createElementNS(SVG, tag);
+  for (const [nomeAtributo, valor] of Object.entries(atributos)) item.setAttribute(nomeAtributo, valor);
+  if (texto !== undefined) item.textContent = texto;
+  return item;
+}
+
+function horaCurta(unix) {
+  return new Date(unix * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+}
+
+function resumo(pontos, indice, rotulo) {
+  const valores = pontos.map((ponto) => ponto[indice]);
+  const media = valores.reduce((soma, valor) => soma + valor, 0) / valores.length;
+  return `${rotulo} agora ${numero(valores.at(-1))}%, média ${numero(media)}%, máxima ${numero(Math.max(...valores))}%`;
+}
+
+function desenharHistorico() {
+  const grafico = $("grafico");
+  const largura = grafico.clientWidth;
+  const altura = grafico.clientHeight;
+  if (!largura) return;
+  grafico.setAttribute("viewBox", `0 0 ${largura} ${altura}`);
+  const pontos = historico.points;
+  const w = largura - MARGEM.esquerda - MARGEM.direita;
+  const h = altura - MARGEM.topo - MARGEM.base;
+  const y = (valor) => MARGEM.topo + h - (Math.min(100, Math.max(0, valor)) / 100) * h;
+  const partes = [];
+  for (const porcento of [0, 50, 100]) {
+    partes.push(
+      svg("line", { x1: MARGEM.esquerda, x2: largura - MARGEM.direita, y1: y(porcento), y2: y(porcento), class: "grade-linha" }),
+      svg("text", { x: MARGEM.esquerda - 6, y: y(porcento) + 4, "text-anchor": "end", class: "eixo" }, `${porcento}%`),
+    );
+  }
+  if (pontos.length < 2) {
+    partes.push(svg("text", { x: MARGEM.esquerda + w / 2, y: MARGEM.topo + h / 2, "text-anchor": "middle", class: "eixo" },
+      "Coletando: um ponto por minuto"));
+    grafico.replaceChildren(...partes);
+    escala = null;
+    return;
+  }
+  const inicio = pontos[0][0];
+  const fim = pontos.at(-1)[0];
+  const x = (unix) => MARGEM.esquerda + ((unix - inicio) / (fim - inicio)) * w;
+  for (let passo = 0; passo <= 4; passo += 1) {
+    const ancora = ["start", "middle", "middle", "middle", "end"][passo];
+    const quando = inicio + ((fim - inicio) * passo) / 4;
+    partes.push(svg("text", { x: x(quando), y: altura - 6, "text-anchor": ancora, class: "eixo" }, horaCurta(quando)));
+  }
+  for (const [indice, serie] of [[1, "cpu"], [2, "ram"]]) {
+    // Um buraco maior que três intervalos (leitura que falhou) quebra a linha.
+    const caminho = pontos.map((ponto, i) => {
+      const salto = i === 0 || ponto[0] - pontos[i - 1][0] > 3 * historico.interval_s;
+      return `${salto ? "M" : "L"}${x(ponto[0]).toFixed(1)},${y(ponto[indice]).toFixed(1)}`;
+    }).join("");
+    partes.push(svg("path", { d: caminho, class: `linha ${serie}` }));
+  }
+  const atual = pontos[cursor ?? pontos.length - 1];
+  if (cursor !== null) {
+    partes.push(svg("line", { x1: x(atual[0]), x2: x(atual[0]), y1: MARGEM.topo, y2: MARGEM.topo + h, class: "mira" }));
+  }
+  partes.push(
+    svg("circle", { cx: x(atual[0]), cy: y(atual[1]), r: 4, class: "marca cpu" }),
+    svg("circle", { cx: x(atual[0]), cy: y(atual[2]), r: 4, class: "marca ram" }),
+  );
+  grafico.replaceChildren(...partes);
+  escala = { esquerda: MARGEM.esquerda, w, inicio, fim };
+
+  $("hist-hora").textContent = cursor === null ? "agora" : hora(atual[0]);
+  $("hist-cpu").textContent = `${numero(atual[1])}%`;
+  $("hist-ram").textContent = `${numero(atual[2])}%`;
+  const completo = fim - inicio >= 23.5 * 3600;
+  $("hist-periodo").textContent = completo ? "· últimas 24 h" : `· desde ${hora(inicio)}`;
+  grafico.setAttribute("aria-label", `Histórico de CPU e RAM ${$("hist-periodo").textContent.slice(2)}: `
+    + `${resumo(pontos, 1, "CPU")}; ${resumo(pontos, 2, "RAM")}. Setas mostram cada minuto.`);
+}
+
+function apontar(evento) {
+  if (!escala) return;
+  const caixa = $("grafico").getBoundingClientRect();
+  const parte = (evento.clientX - caixa.left - escala.esquerda) / escala.w;
+  const alvo = escala.inicio + Math.min(1, Math.max(0, parte)) * (escala.fim - escala.inicio);
+  let melhor = 0;
+  historico.points.forEach((ponto, i) => {
+    if (Math.abs(ponto[0] - alvo) < Math.abs(historico.points[melhor][0] - alvo)) melhor = i;
+  });
+  cursor = melhor;
+  desenharHistorico();
+}
+
+function teclado(evento) {
+  const ultimo = historico.points.length - 1;
+  if (ultimo < 1) return;
+  const agora = cursor ?? ultimo;
+  const destino = {
+    ArrowLeft: Math.max(0, agora - 1),
+    ArrowRight: Math.min(ultimo, agora + 1),
+    Home: 0,
+    End: ultimo,
+    Escape: null,
+  }[evento.key];
+  if (destino === undefined) return;
+  evento.preventDefault();
+  cursor = destino;
+  desenharHistorico();
+}
+
+async function buscarHistorico() {
+  try {
+    const resposta = await fetch("/api/historico", { cache: "no-store" });
+    if (resposta.ok) {
+      historico = await resposta.json();
+      if (cursor !== null) cursor = Math.min(cursor, historico.points.length - 1);
+      desenharHistorico();
+    }
+  } catch {
+    // O relógio do topo já avisa quando a Pi não responde.
+  } finally {
+    setTimeout(buscarHistorico, HISTORICO_MS);
+  }
+}
+
 async function atualizar() {
   const relogio = $("relogio");
   try {
@@ -322,4 +450,13 @@ async function atualizar() {
   }
 }
 
+const grafico = $("grafico");
+grafico.addEventListener("pointermove", apontar);
+grafico.addEventListener("pointerdown", apontar);
+grafico.addEventListener("pointerleave", () => { cursor = null; desenharHistorico(); });
+grafico.addEventListener("keydown", teclado);
+grafico.addEventListener("blur", () => { cursor = null; desenharHistorico(); });
+new ResizeObserver(desenharHistorico).observe(grafico);
+
 atualizar();
+buscarHistorico();

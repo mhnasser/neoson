@@ -80,6 +80,17 @@
           <progress max="100" id="wifi-barra"></progress>
           <p class="linha"><span>Alimentação</span><strong id="energia">--</strong></p>
         </article>
+        <article class="cartao historico">
+          <header class="historico-topo">
+            <h3>CPU e RAM <span id="hist-periodo"></span></h3>
+            <p class="leitura">
+              <span id="hist-hora">agora</span>
+              <span><span class="chave cpu" aria-hidden="true"></span>CPU <strong id="hist-cpu">--</strong></span>
+              <span><span class="chave ram" aria-hidden="true"></span>RAM <strong id="hist-ram">--</strong></span>
+            </p>
+          </header>
+          <svg class="grafico" id="grafico" role="img" tabindex="0" aria-label="Histórico de CPU e RAM: coletando"></svg>
+        </article>
         <article class="cartao numeros">
           <p><span>Processos</span><strong id="processos">--</strong></p>
           <p><span>Threads</span><strong id="threads">--</strong></p>

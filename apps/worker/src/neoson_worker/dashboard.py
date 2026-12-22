@@ -12,6 +12,7 @@ import socket
 import sqlite3
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import asdict
@@ -33,6 +34,8 @@ from neoson_worker.system_stats import LogLine, Stats, StatsReader, alerts, read
 logger = logging.getLogger("neoson_worker.dashboard")
 PI_SAMPLE_SECONDS = 2.0  # Vários navegadores abertos não encurtam a medida da CPU.
 SLOW_SECONDS = 30.0  # Journal de 24 h e contas do banco: lidos no máximo a cada 30 s.
+HISTORY_SECONDS = 60.0
+HISTORY_POINTS = 24 * 60  # 24 h de minuto em minuto; some quando o painel reinicia
 HOT_C = 75.0
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -60,7 +63,7 @@ GAME_HEADERS = {
         "frame-ancestors 'none'", "frame-ancestors app://obsidian.md"
     ),
 }
-SYSTEM_ROUTES = {*FILES, "/api/estado"}
+SYSTEM_ROUTES = {*FILES, "/api/estado", "/api/historico"}
 GAME_ROUTES = {*GAME_FILES, "/api/jogo"}
 PAGES = {"/", "/jogo"}
 GAME_UNAVAILABLE = "Jogo indisponível."
@@ -78,6 +81,40 @@ UsageReader = Callable[[], dict[str, object] | None]
 def view(stats: Stats) -> dict[str, object]:
     """Números da Pi com os avisos e o limite de temperatura que a página pinta."""
     return {**stats.model_dump(), "alerts": alerts(stats, HOT_C), "hot_c": HOT_C}
+
+
+class History:
+    """CPU e RAM (%) de minuto em minuto, só na memória do painel."""
+
+    def __init__(self) -> None:
+        self._points: deque[tuple[int, float, float]] = deque(maxlen=HISTORY_POINTS)
+        self._lock = threading.Lock()
+
+    def add(self, when: float, stats: Stats) -> None:
+        cpu = sum(stats.cpu) / len(stats.cpu)
+        ram = 100 * stats.memory_used / stats.memory_total if stats.memory_total else 0
+        with self._lock:
+            self._points.append((round(when), round(cpu, 1), round(ram, 1)))
+
+    def points(self) -> list[tuple[int, float, float]]:
+        with self._lock:
+            return list(self._points)
+
+
+def record_forever(
+    history: History, sample: Callable[[], Stats], interval: float = HISTORY_SECONDS
+) -> None:
+    """Com leitor próprio, a CPU de cada ponto é a média do minuto."""
+    healthy = True
+    while True:
+        time.sleep(interval)
+        try:
+            history.add(time.time(), sample())
+            healthy = True
+        except (OSError, ValueError) as error:
+            if healthy:  # Só a mudança de estado vai para o log.
+                logger.warning("Falha no histórico (%s).", type(error).__name__)
+            healthy = False
 
 
 def _host_name(header: str) -> str:
@@ -208,10 +245,11 @@ class Dashboard:
         allowed_hosts: frozenset[str] | None = None,
         usage: UsageReader = lambda: None,
         logs: Callable[[], list[LogLine]] = list,
+        history: History | None = None,
     ) -> None:
         self._sample, self._clock = sample, clock
         self._game, self._hosts = game, allowed_hosts
-        self._usage, self._logs = usage, logs
+        self._usage, self._logs, self._history = usage, logs, history
         self._lock = threading.Lock()
         self._pi: tuple[Stats, float] | None = None
         self._slow: tuple[dict[str, object] | None, list[LogLine], float] | None = None
@@ -239,6 +277,9 @@ class Dashboard:
             return self._file(*FILES[path], GAME_HEADERS)
         if path == "/api/estado":
             return self._json(200, self.state())
+        if path == "/api/historico":
+            points = self._history.points() if self._history else []
+            return self._json(200, {"interval_s": HISTORY_SECONDS, "points": points})
         if path in GAME_FILES:
             return self._file(*GAME_FILES[path], GAME_HEADERS)
         assert self._game is not None  # só /api/jogo sobra nas rotas
@@ -343,6 +384,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         backups=settings.log_backups,
     )
     reader = StatsReader()
+    history = History()
+    threading.Thread(
+        target=record_forever, args=(history, StatsReader().sample), daemon=True
+    ).start()
     try:
         zone = ZoneInfo(settings.timezone)
         game = game_reader(settings.db_path, zone, settings.game_interest_pct)
@@ -352,6 +397,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             allowed_hosts=allowed_hosts(url),
             usage=usage_reader(settings.db_path, zone),
             logs=read_logs,
+            history=history,
         )
         server = ThreadingHTTPServer((args.host, args.port), handler_for(board))
         logger.info("Painel do sistema em http://%s:%s", args.host, args.port)

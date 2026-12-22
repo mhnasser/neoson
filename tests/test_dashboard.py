@@ -3,6 +3,7 @@ import json
 import re
 import socket
 import threading
+import time
 from datetime import UTC, date, datetime, timedelta
 from http.server import ThreadingHTTPServer
 from importlib.resources import files
@@ -20,11 +21,14 @@ from neoson_core.infrastructure.config import ConfigError
 from neoson_core.memory.game import SqliteGameStore
 from neoson_core.memory.session_store import SqliteConversationStore
 from neoson_worker.dashboard import (
+    HISTORY_POINTS,
     Dashboard,
+    History,
     dashboard_url,
     game_reader,
     handler_for,
     main,
+    record_forever,
     usage_reader,
 )
 from neoson_worker.system_stats import LogLine, Stats
@@ -202,6 +206,46 @@ def test_usage_counts_today_the_week_and_the_queue(tmp_path: Path) -> None:
 def test_usage_without_database_is_none_and_creates_nothing(tmp_path: Path) -> None:
     assert usage_reader(tmp_path / "nao-existe.db", ZONE)() is None
     assert list(tmp_path.iterdir()) == []
+
+
+def test_history_keeps_one_day_of_minutes_and_serves_it() -> None:
+    history = History()
+    for minute in range(HISTORY_POINTS + 2):
+        history.add(1000 + 60 * minute, stats(cpu=[10.0, 30.0], memory_used=2))
+    points = history.points()
+    assert len(points) == HISTORY_POINTS and points[0][0] == 1000 + 120
+    assert points[-1][1:] == (20.0, 25.0)  # média dos núcleos; 2 de 8 de RAM
+    board = Dashboard(Sampler(), history=history)
+    status, _, body = board.respond("GET", "/api/historico", {}, b"")
+    data = json.loads(body)
+    assert status == 200 and data["interval_s"] == 60
+    assert len(data["points"]) == HISTORY_POINTS
+    empty = json.loads(dashboard().respond("GET", "/api/historico", {}, b"")[2])
+    assert empty["points"] == []
+
+
+def test_history_records_every_interval_and_survives_a_failed_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answers: list[Stats | OSError] = [stats(), OSError("proc"), stats()]
+    sleeps: list[float] = []
+
+    def sample() -> Stats:
+        answer = answers.pop(0)
+        if isinstance(answer, OSError):
+            raise answer
+        return answer
+
+    def sleep(seconds: float) -> None:
+        if len(sleeps) == 3:
+            raise KeyboardInterrupt
+        sleeps.append(seconds)
+
+    monkeypatch.setattr(time, "sleep", sleep)
+    history = History()
+    with pytest.raises(KeyboardInterrupt):
+        record_forever(history, sample, 60)
+    assert sleeps == [60, 60, 60] and len(history.points()) == 2
 
 
 def test_page_never_injects_html_or_inline_code() -> None:
@@ -474,6 +518,7 @@ def serve_main(
     monkeypatch.setattr(dashboard_module, "handler_for", handler)
     monkeypatch.setattr(dashboard_module, "configure_logging", lambda *a, **k: None)
     monkeypatch.setattr(dashboard_module, "StatsReader", lambda: Sampler())
+    monkeypatch.setattr(dashboard_module, "record_forever", lambda *a: None)
     monkeypatch.setattr(socket, "gethostname", lambda: "Neoson-Pi")
     assert main(["serve", "--port", "0"]) == 0
     return seen, boards
@@ -538,7 +583,13 @@ def test_game_only_answers_on_allowed_hosts(game_db: Path) -> None:
 def test_system_page_and_data_only_answer_on_allowed_hosts() -> None:
     """Logs e uso do NeoSon também ficam fora do alcance do DNS rebinding."""
     board = Dashboard(Sampler(), allowed_hosts=frozenset({"192.0.2.10"}))
-    for path in ("/", "/dashboard.js", "/dashboard.css", "/api/estado"):
+    for path in (
+        "/",
+        "/dashboard.js",
+        "/dashboard.css",
+        "/api/estado",
+        "/api/historico",
+    ):
         assert board.respond("GET", path, {"Host": "192.0.2.10:8090"}, b"")[0] == 200
         wrong = {"Host": "evil.example"}
         status, headers, body = board.respond("GET", path, wrong, b"")

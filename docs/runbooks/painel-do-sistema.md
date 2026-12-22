@@ -10,6 +10,8 @@ http://<ip-da-pi>:8090
 O bloco da Pi mostra:
 
 - CPU: uso total, cada núcleo e a carga média de 1, 5 e 15 min;
+- gráfico do histórico de CPU e RAM (%) no mesmo eixo, um ponto por minuto, até 24 h.
+  Passando o mouse (ou com as setas do teclado) a legenda mostra o minuto apontado;
 - medidores de memória (com o swap) e de disco (com o tamanho do banco do NeoSon);
 - temperatura da CPU, frequência atual e máxima, sinal do Wi-Fi em dBm e alimentação:
   subtensão ou limitação agora ou desde o boot (`vcgencmd get_throttled`);
@@ -27,8 +29,8 @@ Abaixo da Pi:
   São as mesmas contas das notas diárias do vault.
 - **Logs das últimas 24 h:** avisos e erros das unidades `neoson-*`, os 100 mais novos.
 
-A página se atualiza a cada 5 s e não guarda histórico. Se a Pi não responder, a página
-avisa no topo e continua tentando.
+A página se atualiza a cada 5 s, e o gráfico, a cada 60 s. Se a Pi não responder, a
+página avisa no topo e continua tentando.
 
 Este painel é separado do [painel web](painel.md) do gateway. Aquele mostra conversas e
 aprovações, fica só em `127.0.0.1` e pede o token. Este mostra números da Pi, serviços,
@@ -93,6 +95,10 @@ as setas trocam de janela.
   `text` ou `json`), os eventos da ponte do WhatsApp (menos `connected`, só o nome do evento
   e o código do motivo) e as mensagens de aviso ou erro do systemd sobre as unidades, como
   "Failed with result". Rotina (`INFO`, acessos HTTP, tracebacks linha a linha) fica de fora.
+- **Histórico:** um leitor próprio em segundo plano guarda, a cada minuto, a CPU média do
+  minuto e a RAM em uso, até 24 h (1440 pontos), só na memória do painel. Ele junta pontos
+  mesmo com a página fechada; reiniciar o `neoson-dashboard` zera o gráfico, que volta a
+  encher a partir daí. `GET /api/historico` devolve `[unix, cpu %, ram %]`.
 - **Uso do NeoSon:** abre o `NEOSON_DB_PATH` em modo só leitura e usa as mesmas contas do
   vault (`daily_metrics` e `system_metrics`). Sem o banco, o bloco mostra que o uso está
   indisponível e o resto da página continua.
