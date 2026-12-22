@@ -70,6 +70,14 @@ test('ignores history, handles the entire live batch once, and reuses persisted 
   assert.throws(() => new Store(f.directory), /locked/);
 });
 
+test('a message delivered after a reconnect is answered only while recent', async t => {
+  const texts = [];
+  const f = fixture(t, { request: async (path, body) => { texts.push(body.text); return response; } });
+  const sent = (id, secondsAgo) => ({ ...message(id, id), messageTimestamp: Math.floor(Date.now() / 1000) - secondsAgo });
+  await f.bridge.accept({ type: 'append', messages: [sent('old', 11 * 60), sent('recent', 60), message('undated')] });
+  assert.deepEqual(texts, ['recent']);
+});
+
 test('concurrent events keep one consumer and one request per message', async t => {
   let release, entered;
   const started = new Promise(resolve => { entered = resolve; });
