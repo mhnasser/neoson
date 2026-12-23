@@ -32,6 +32,22 @@ VOICE_REPLY = "voice_reply"
 WHATSAPP_ONLY_TOOLS = frozenset({CAMERA_PHOTO, VOICE_REPLY})
 # Ferramentas de servidores MCP declarados pelo dono: `mcp_<servidor>_<ferramenta>`.
 MCP_PREFIX = "mcp_"
+# Ferramentas cuja saída vem de fora (e-mails, páginas, documentos, conversas antigas).
+EXTERNAL_CONTENT_TOOLS = frozenset(
+    {
+        "calendar_list",
+        "email_list",
+        "web_fetch",
+        "memory_search",
+        "weather_forecast",
+        "camera_look",
+    }
+)
+
+
+def from_outside(tool_name: str) -> bool:
+    """A saída da ferramenta é conteúdo de fora (inclui todo servidor MCP)."""
+    return tool_name in EXTERNAL_CONTENT_TOOLS or tool_name.startswith(MCP_PREFIX)
 
 
 def offered(name: str, channel: str) -> bool:

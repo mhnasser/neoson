@@ -79,9 +79,9 @@ class RunRecord:
     pending_actions: tuple[PendingAction, ...] = ()
     spans: tuple[Span, ...] = ()
     error_code: str | None = None
-    # A execução viu conteúdo de fora (no histórico ou numa ferramenta): as respostas
-    # dela são derivadas dele.
-    derived: bool = False
+    # A execução escreveu com conteúdo de fora no contexto: nível da marca das respostas
+    # dela (0: limpa).
+    derived: int = 0
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "messages", tuple(self.messages))

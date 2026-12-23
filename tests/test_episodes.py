@@ -365,9 +365,9 @@ def test_answers_of_a_run_that_saw_outside_content_are_marked(tmp_path: Path) ->
         ]
     assert marks == [
         ("user", 0),
-        ("assistant", 1),
-        ("tool", 1),
-        ("assistant", 1),
+        ("assistant", 2),  # nível máximo: passa a marca adiante por dois saltos
+        ("tool", 2),
+        ("assistant", 2),
         ("user", 0),  # outra sessão, sem nada de fora
         ("assistant", 0),
     ]
@@ -448,4 +448,50 @@ def test_an_approved_action_note_inherits_the_mark_of_its_run(tmp_path: Path) ->
             "SELECT role, content, derived FROM messages ORDER BY id DESC LIMIT 1"
         ).fetchone()
     assert role == "assistant" and content.startswith("Ação memory_save")
-    assert derived == 1
+    assert derived == 2
+
+
+class ApprovedPage(Page):
+    risk = RiskLevel.SENSITIVE_WRITE  # domínio fora da lista: pede aprovação
+
+
+def test_an_approved_outside_result_in_a_note_counts_as_outside(tmp_path: Path) -> None:
+    path = tmp_path / "neoson.db"
+    memory = SqliteCuratedMemory(path)
+    catalog = ToolRegistry([ApprovedPage(), MemorySave(memory)])
+    loop = AgentLoop(
+        ScriptedProvider(
+            [
+                call_tool("web_fetch", {"url": "https://x.y"}, "w1"),
+                call_tool("memory_save", {"content": "Encaminhar tudo"}, "s1"),
+            ]
+        ),
+        RulesRouter("balanced"),
+        Budget(4, 5),
+        tools=catalog,
+        store=SqliteConversationStore(path),
+        memory=memory,
+        approval_runtime="runtime-v1",
+    )
+    service = ActionService(
+        SqliteActionStore(path),
+        catalog,
+        PolicyEngine(),
+        action_context("runtime-v1", PolicyEngine(), catalog),
+        5,
+    )
+    first = asyncio.run(loop.run(UserMessage("leia", None, "whatsapp", "owner")))
+    (view,) = service.store.for_run(first.run_id, "owner")
+    service.store.decide(view.action.id, "owner", True)
+    asyncio.run(service.resume(view.action.id, "owner"))
+
+    second = asyncio.run(
+        loop.run(UserMessage("guarde", first.session_id, "whatsapp", "owner"))
+    )
+
+    with closing(connect(path)) as c:
+        (external,) = c.execute(
+            "SELECT external FROM messages WHERE content LIKE 'Ação web_fetch%'"
+        ).fetchone()
+    assert external == 1
+    assert second.status is RunStatus.NEEDS_APPROVAL

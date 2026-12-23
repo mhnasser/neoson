@@ -133,7 +133,7 @@ class SqliteConversationStore:
                         _tool_calls_json(message),
                         message.tool_call_id,
                         record.ended_at.isoformat(),
-                        int(record.derived and message.role is not Role.USER),
+                        0 if message.role is Role.USER else record.derived,
                     ),
                 )
             for skill in record.skills:
@@ -207,5 +207,5 @@ def message_from_row(row: sqlite3.Row) -> Message:
         tool_calls=calls,
         tool_call_id=row["tool_call_id"],
         external=bool(row["external"]),
-        derived=bool(row["derived"]),
+        derived=int(row["derived"]),
     )

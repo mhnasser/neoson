@@ -61,7 +61,6 @@ from neoson_core.engine.skills import SkillIntegrityError, SkillRef, SkillRegist
 from neoson_core.engine.tools import (
     CAMERA_TOOLS,
     END_CONVERSATION,
-    MCP_PREFIX,
     SCREEN_VIEW,
     VOICE_REPLY,
     PolicyEngine,
@@ -70,6 +69,7 @@ from neoson_core.engine.tools import (
     ToolContext,
     ToolRejected,
     Verdict,
+    from_outside,
     offered,
 )
 
@@ -128,16 +128,6 @@ TOOL_DENIED = "Ação não permitida pela política de segurança."
 # em todo prompt futuro, nem nas tarefas, que rodam depois sozinhas: uma injeção ali
 # ficaria permanente. Em turnos seguintes, enquanto essa saída ainda estiver no
 # histórico, essas gravações pedem o sim do dono (`CONFIRMED_WRITES`).
-EXTERNAL_CONTENT_TOOLS = frozenset(
-    {
-        "calendar_list",
-        "email_list",
-        "web_fetch",
-        "memory_search",
-        "weather_forecast",
-        "camera_look",
-    }
-)
 INTERNAL_WRITE_TOOLS = frozenset(
     {
         "memory_save",
@@ -177,6 +167,10 @@ RUN_CANCELLED = "A execução foi cancelada antes de terminar."
 # Fatos ligados à mensagem, além dos que já vão no início do prompt.
 MAX_RELATED_FACTS = 8
 MAX_EPISODES = 2  # o resumo do que saiu da janela; o resto fica na busca
+# shortcut: a marca de resposta escrita com conteúdo de fora vale por 2 saltos e some,
+# para a confirmação não ficar para sempre na conversa; aumentar se aparecer injeção
+# que sobreviva a duas paráfrases.
+DERIVED_HOPS = 2
 WEEKDAYS = (
     "segunda-feira",
     "terça-feira",
@@ -278,7 +272,8 @@ class AgentLoop:
         episodes = await self._recent_episodes(session_id, history)
         outside = direct(history) or any(e.external for e in episodes)
         run.history_tainted = outside or tainted(history)
-        run.outside_in_context = outside
+        inherited = max((m.derived for m in history), default=0) - 1
+        run.derived = DERIVED_HOPS if outside else max(inherited, 0)
         user = Message(role=Role.USER, content=message.text)
         try:
             text, model = await self._execute(run, message, history, user, episodes)
@@ -378,9 +373,9 @@ class AgentLoop:
                 pending_actions=tuple(run.pending_actions),
                 spans=tuple(run.spans),
                 error_code=run.error_code,
-                # Só conteúdo de fora direto marca a resposta: se resposta marcada
-                # também marcasse, a confirmação nunca mais sairia da conversa.
-                derived=run.outside_in_context or run.external_seen,
+                # Conteúdo de fora direto marca com o máximo; resposta marcada passa a
+                # marca adiante com um salto a menos (`DERIVED_HOPS`).
+                derived=DERIVED_HOPS if run.external_seen else run.derived,
             )
         )
 
@@ -649,9 +644,7 @@ class AgentLoop:
                 if self._tools is None:
                     raise _Stop("no_catalog", TOOL_UNAVAILABLE)
                 result = await run.execute(self._tools, call)
-                if call.name in EXTERNAL_CONTENT_TOOLS or call.name.startswith(
-                    MCP_PREFIX
-                ):
+                if from_outside(call.name):
                     run.external_seen = True
                 if run.on_activity:
                     run.on_activity("thinking")
@@ -752,7 +745,7 @@ class _Run:
         self.error_code: str | None = None
         self.external_seen = False
         self.history_tainted = False
-        self.outside_in_context = False
+        self.derived = 0
         self.shown_facts: frozenset[int] = frozenset()
         self._on_state = on_state
         self._notify()
@@ -959,15 +952,13 @@ def _no_markup(data: str) -> str:
 
 def tainted(history: Sequence[Message]) -> bool:
     """O histórico ainda traz conteúdo de fora ou uma resposta escrita com ele."""
-    return direct(history) or any(message.derived for message in history)
+    return direct(history) or any(message.derived > 0 for message in history)
 
 
 def direct(history: Sequence[Message]) -> bool:
     """O histórico traz conteúdo de fora em si (saída de ferramenta ou aviso)."""
     return any(message.external for message in history) or any(
-        call.name in EXTERNAL_CONTENT_TOOLS or call.name.startswith(MCP_PREFIX)
-        for message in history
-        for call in message.tool_calls
+        from_outside(call.name) for message in history for call in message.tool_calls
     )
 
 

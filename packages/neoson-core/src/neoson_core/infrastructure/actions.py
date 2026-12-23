@@ -18,7 +18,7 @@ from neoson_core.engine.actions import (
 )
 from neoson_core.engine.messages import ToolCall
 from neoson_core.engine.persistence import OutboxEvent
-from neoson_core.engine.tools import RiskLevel
+from neoson_core.engine.tools import RiskLevel, from_outside
 from neoson_core.infrastructure import outbox
 from neoson_core.infrastructure.db import connect, migrate, now_iso, transaction
 
@@ -174,20 +174,22 @@ def _note(
     summary: str | None = None,
 ) -> None:
     # Sem o desfecho no histórico, o modelo propõe a mesma ação a cada mensagem; com o
-    # resumo do resultado, a próxima mensagem continua de onde a ação parou. Só escrita
-    # sensível chega aqui, e o resumo dela é texto fixo da ferramenta, sem dado externo.
+    # resumo do resultado, a próxima mensagem continua de onde a ação parou.
     call = action.call
     result = f" Resultado: {' '.join(summary.split())[:300]}" if summary else ""
     # Os argumentos vêm do modelo: a nota herda a marca da execução que propôs a ação.
+    # Com o resultado de uma ferramenta de fora (página aprovada, servidor MCP), a nota
+    # é conteúdo de fora.
     c.execute(
-        "INSERT INTO messages (session_id, role, content, created_at, derived)"
-        " VALUES (?, 'assistant', ?, ?, (SELECT COALESCE(MAX(derived), 0)"
+        "INSERT INTO messages (session_id, role, content, created_at, external,"
+        " derived) VALUES (?, 'assistant', ?, ?, ?, (SELECT COALESCE(MAX(derived), 0)"
         " FROM messages WHERE run_id = ?))",
         (
             str(action.session_id),
             f"Ação {call.name} {canonical(dict(call.arguments))}: {OUTCOMES[state]}."
             + result,
             now_iso(),
+            int(bool(result) and from_outside(call.name)),
             str(action.run_id),
         ),
     )
