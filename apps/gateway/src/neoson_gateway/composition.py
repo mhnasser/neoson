@@ -19,6 +19,7 @@ from neoson_core.engine.actions import ActionService, action_context
 from neoson_core.engine.circuit import CircuitBreakerProvider
 from neoson_core.engine.compute import ComputeQueue
 from neoson_core.engine.delegation import DelegationLimits
+from neoson_core.engine.episodes import EpisodeClock
 from neoson_core.engine.game_clock import GameClock
 from neoson_core.engine.integrations import (
     CalendarReader,
@@ -50,6 +51,7 @@ from neoson_core.memory.curated import SqliteCuratedMemory
 from neoson_core.memory.document_jobs import DocumentExtractor
 from neoson_core.memory.document_search import SqliteDocumentSearch
 from neoson_core.memory.documents import DocumentLimits, DocumentStore
+from neoson_core.memory.episodes import SqliteEpisodeStore
 from neoson_core.memory.game import SqliteGameStore
 from neoson_core.memory.graph_backend import graph_store
 from neoson_core.memory.notifications import SqliteNotificationStore
@@ -198,6 +200,7 @@ def build_engine(settings: ServerSettings, *, background: bool = False) -> Engin
         profile=SqliteOwnerProfile(settings.db_path),
         skills=SqliteSkillRegistry(settings.db_path),
         system_prompt=system_prompt(),
+        episodes=SqliteEpisodeStore(settings.db_path),
         approval_runtime=runtime_hash(settings),
         delegation_limits=delegation_limits(settings),
     )
@@ -297,11 +300,25 @@ def build_clock(
         return None
     zone = ZoneInfo(settings.timezone)
     agents = settings.llm_provider == "openai"
-    prices = {
+    return TaskClock(
+        SqliteTaskStore(settings.db_path),
+        notifications,
+        lambda: datetime.now(zone),
+        lease_seconds=settings.run_timeout_seconds + 30,
+        engine=build_engine(settings, background=True) if agents else None,
+        budget=_background_budget(settings) if agents else None,
+    )
+
+
+def _prices(settings: ServerSettings) -> dict[str, Price]:
+    return {
         m: Price(p.input, p.output, p.cached_input)
         for m, p in settings.llm_prices.items()
     }
-    price = price_for(settings.llm_model, prices) if agents else None
+
+
+def _background_budget(settings: ServerSettings) -> SqliteBackgroundBudget:
+    price = price_for(settings.llm_model, _prices(settings))
     worst = (
         None
         if price is None
@@ -309,17 +326,26 @@ def build_clock(
         * max(price.input, price.output, price.cached_input or 0)
         / 1e6
     )
-    return TaskClock(
-        SqliteTaskStore(settings.db_path),
-        notifications,
+    return SqliteBackgroundBudget(
+        settings.db_path,
+        ZoneInfo(settings.timezone),
+        settings.background_monthly_usd,
+        worst,
+    )
+
+
+def build_episode_clock(settings: ServerSettings) -> EpisodeClock | None:
+    """Resume o que sai da janela do histórico; só com modelo de verdade e preço."""
+    if not settings.clock_enabled or settings.llm_provider != "openai":
+        return None
+    zone = ZoneInfo(settings.timezone)
+    return EpisodeClock(
+        SqliteEpisodeStore(settings.db_path, _prices(settings), settings.llm_model),
+        build_provider(settings),
         lambda: datetime.now(zone),
-        lease_seconds=settings.run_timeout_seconds + 30,
-        engine=build_engine(settings, background=True) if agents else None,
-        budget=SqliteBackgroundBudget(
-            settings.db_path, zone, settings.background_monthly_usd, worst
-        )
-        if agents
-        else None,
+        _background_budget(settings),
+        window=settings.history_max_messages,
+        profile=settings.primary_model_profile,
     )
 
 
@@ -578,7 +604,7 @@ def build_tools(
         CalendarDelete(calendar_writer, destination),
         EmailDraft(draft_writer, destination),
         MemorySearch(
-            SqliteHistorySearch(settings.db_path),
+            SqliteHistorySearch(settings.db_path, settings.history_max_messages),
             ZoneInfo(settings.timezone),
             # Só fatos revisados; desligado, a ferramenta fica como antes.
             graph_store(settings) if settings.memory_graph_enabled else None,

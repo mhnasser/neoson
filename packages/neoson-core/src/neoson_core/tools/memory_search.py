@@ -22,9 +22,10 @@ logger = logging.getLogger(__name__)
 
 _WHO = {Role.USER: "usuário", Role.ASSISTANT: "NeoSon"}
 GRAPH_DESCRIPTION = (
-    "Busca em conversas anteriores com o usuário (outras sessões) e em fatos revisados "
-    "sobre pessoas, projetos e temas citados na consulta. Use quando ele perguntar "
-    "sobre algo dito ou decidido antes que não esteja nesta conversa. Cite na "
+    "Busca em conversas anteriores com o usuário (outras sessões e o começo desta, que "
+    "já não aparece aqui) e em fatos revisados sobre pessoas, projetos e temas citados "
+    "na consulta. Use quando ele perguntar sobre algo dito ou decidido antes que não "
+    "esteja nas mensagens visíveis. Cite na "
     "resposta a data e a fonte do trecho ou fato usado."
 )
 GRAPH_UNAVAILABLE = "Fatos revisados indisponíveis no momento."
@@ -52,8 +53,9 @@ class MemorySearchArguments(BaseModel):
 class MemorySearch(Tool[MemorySearchArguments]):
     name = "memory_search"
     description = (
-        "Busca em conversas anteriores com o usuário (outras sessões). Use quando ele "
-        "perguntar sobre algo dito ou decidido antes que não esteja nesta conversa. "
+        "Busca em conversas anteriores com o usuário (outras sessões e o começo "
+        "desta, que já não aparece aqui). Use quando ele perguntar sobre algo dito ou "
+        "decidido antes que não esteja nas mensagens visíveis. "
         "Cite na resposta a data do trecho usado como fonte."
     )
     risk = RiskLevel.READ

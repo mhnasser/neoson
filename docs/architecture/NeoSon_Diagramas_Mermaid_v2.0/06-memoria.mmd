@@ -5,6 +5,7 @@ flowchart LR
       PROFILE[Perfil do dono]
       FACTS[Fatos fixos: preferências, necessidades e os mais recentes]
       SKILL[Skill ativa]
+      EPIS[Resumo do que saiu da janela]
       HIST[Histórico da sessão]
       RELATED[Fatos ligados à mensagem]
     end
@@ -21,6 +22,8 @@ flowchart LR
     DB --> PROFILE
     DB --> FACTS
     DB --> HIST
+    DB -->|dois últimos episódios| EPIS
+    CLOCK[Gateway: resumo a cada 5 min] -->|mensagens fora da janela| DB
     DB -->|FTS5 nos fatos| RELATED
     SEARCH --> FTS
     SEARCH --> DOCS

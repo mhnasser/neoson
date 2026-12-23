@@ -12,6 +12,7 @@ from uuid import UUID
 from neoson_core.engine import Role
 from neoson_core.engine.recall import HistoryHit
 from neoson_core.infrastructure.db import connect, migrate
+from neoson_core.memory.session_store import window_start
 
 _WORD = re.compile(r"\w{3,}", re.UNICODE)
 MAX_TERMS = 12
@@ -29,8 +30,9 @@ def fts_query(text: str) -> str | None:
 
 
 class SqliteHistorySearch:
-    def __init__(self, path: Path) -> None:
-        self._path = path
+    def __init__(self, path: Path, window: int = 40) -> None:
+        """`window`: a janela do histórico; da sessão excluída, só ela fica de fora."""
+        self._path, self._window = path, window
         with self._connection() as connection:
             migrate(connection)
 
@@ -54,17 +56,16 @@ class SqliteHistorySearch:
         if match is None:
             return []
         with self._connection() as connection:
+            sid = None if exclude_session is None else str(exclude_session)
+            # O que já está no prompt não volta; o que saiu da janela, sim.
+            start = 0 if sid is None else window_start(connection, sid, self._window)
             rows = connection.execute(
                 "SELECT m.session_id, m.role, m.created_at,"
                 " snippet(messages_fts, 0, '«', '»', '…', 16) AS snippet"
                 " FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid"
-                " WHERE messages_fts MATCH ? AND m.session_id IS NOT ?"
+                " WHERE messages_fts MATCH ? AND NOT (m.session_id IS ? AND m.id >= ?)"
                 " ORDER BY bm25(messages_fts) LIMIT ?",
-                (
-                    match,
-                    None if exclude_session is None else str(exclude_session),
-                    limit,
-                ),
+                (match, sid, start, limit),
             ).fetchall()
         return [
             HistoryHit(

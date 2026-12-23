@@ -200,10 +200,19 @@ Ferramentas disponíveis:
   escolhidos, com tentativas, prazo e tokens limitados por execução e custo contabilizado
   inclusive em falhas. Desativada por padrão; veja o [runbook](docs/runbooks/delegation.md)
   e o [ADR-013](docs/decisions/ADR-013-Delegation.md).
-- `memory_search`: busca em conversas anteriores (índice FTS5 no SQLite, sem diferenciar acentos)
-  e devolve trechos com data e autor, para o modelo citar a fonte. Com o grafo de conhecimento
+- `memory_search`: busca em conversas anteriores e no começo da conversa atual que já saiu da
+  janela do histórico (índice FTS5 no SQLite, sem diferenciar acentos) e devolve trechos com data
+  e autor, para o modelo citar a fonte. Com o grafo de conhecimento
   ligado, acrescenta fatos revisados com fonte e data; veja o
   [runbook do grafo](docs/runbooks/knowledge-graph.md).
+
+Quando uma conversa passa da janela do histórico (`NEOSON_HISTORY_MAX_MESSAGES`, 40 por padrão),
+o gateway resume em segundo plano, a cada 5 minutos, até as 40 mensagens que saíram dela num
+episódio (resumo, importância de 1 a 5 e as mensagens de origem). Os dois últimos episódios entram
+no prompt da mesma conversa, antes do histórico, como dado. Um trecho com conteúdo de fora conta
+como o histórico: enquanto ele aparece, gravar memória ou tarefa pede o sim do dono. Cada resumo
+grava tokens e custo e entra no orçamento mensal de fundo; sem preço do modelo, nada é resumido.
+
 - `game_log`, `game_spend`, `game_correct`, `game_report` e `game_setup`: jogo pessoal de missões
   com moedas, consumo, saque e relatório, só pelo chat (fora do microfone do robô e do canal
   `task`); veja o [ADR-025](docs/decisions/ADR-025-Jogo-Pessoal.md).

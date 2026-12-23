@@ -162,7 +162,7 @@ flowchart TB
 
 ## 06 — Memória e recuperação
 
-O início do prompt leva o contexto fixo, igual entre turnos para aproveitar o cache do provedor; os fatos ligados à mensagem entram depois do histórico, e o resto o modelo busca com ferramentas. Depois de conteúdo externo na mesma execução, a escrita de memória e perfil fica travada; nos turnos seguintes, enquanto essa saída (ou um aviso entregue pelo NeoSon) estiver no histórico, guardar ou esquecer memória e perfil, e mexer em tarefas, pede o sim do dono. Origem: `engine/loop.py`, `engine/recall.py`, `tools/memory_search.py`, `tools/memory_facts.py`, `tools/owner_profile.py`, [ADR-016](../../decisions/ADR-016-Hybrid-Retrieval.md).
+O início do prompt leva o contexto fixo, igual entre turnos para aproveitar o cache do provedor; o que saiu da janela do histórico volta como resumo (episódios que o gateway faz em segundo plano), antes do histórico; os fatos ligados à mensagem entram depois dele, e o resto o modelo busca com ferramentas, inclusive o começo da conversa atual. Depois de conteúdo externo na mesma execução, a escrita de memória e perfil fica travada; nos turnos seguintes, enquanto essa saída (ou um aviso entregue pelo NeoSon) estiver no histórico, guardar ou esquecer memória e perfil, e mexer em tarefas, pede o sim do dono. Origem: `engine/loop.py`, `engine/recall.py`, `engine/episodes.py`, `tools/memory_search.py`, `tools/memory_facts.py`, `tools/owner_profile.py`, [ADR-016](../../decisions/ADR-016-Hybrid-Retrieval.md).
 
 Fonte: [06-memoria.mmd](06-memoria.mmd)
 
@@ -174,6 +174,7 @@ flowchart LR
       PROFILE[Perfil do dono]
       FACTS[Fatos fixos: preferências, necessidades e os mais recentes]
       SKILL[Skill ativa]
+      EPIS[Resumo do que saiu da janela]
       HIST[Histórico da sessão]
       RELATED[Fatos ligados à mensagem]
     end
@@ -190,6 +191,8 @@ flowchart LR
     DB --> PROFILE
     DB --> FACTS
     DB --> HIST
+    DB -->|dois últimos episódios| EPIS
+    CLOCK[Gateway: resumo a cada 5 min] -->|mensagens fora da janela| DB
     DB -->|FTS5 nos fatos| RELATED
     SEARCH --> FTS
     SEARCH --> DOCS

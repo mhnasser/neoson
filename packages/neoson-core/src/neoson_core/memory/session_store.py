@@ -65,27 +65,13 @@ class SqliteConversationStore:
         with self._connection() as connection:
             if not _exists(connection, session_id):
                 raise SessionNotFound(sid)
-            oldest = connection.execute(
-                "SELECT id FROM messages WHERE session_id = ?"
-                " ORDER BY id DESC LIMIT 1 OFFSET ?",
-                (sid, max(max_messages, 1) - 1),
-            ).fetchone()
-            start = 0
-            if oldest is not None:
-                # Recua até a mensagem do usuário que abriu a troca, para não deixar
-                # pedidos ou resultados de ferramenta órfãos (pode passar do limite).
-                user = connection.execute(
-                    "SELECT MAX(id) FROM messages"
-                    " WHERE session_id = ? AND role = 'user' AND id <= ?",
-                    (sid, oldest["id"]),
-                ).fetchone()[0]
-                start = user if user is not None else oldest["id"]
+            start = window_start(connection, sid, max_messages)
             rows = connection.execute(
                 "SELECT role, content, tool_calls, tool_call_id, external FROM messages"
                 " WHERE session_id = ? AND id >= ? ORDER BY id",
                 (sid, start),
             ).fetchall()
-        messages = [_message(row) for row in rows]
+        messages = [message_from_row(row) for row in rows]
         while messages and messages[0].role is not Role.USER:
             messages.pop(0)
         return tuple(messages)
@@ -170,6 +156,25 @@ class SqliteConversationStore:
             )
 
 
+def window_start(connection: sqlite3.Connection, sid: str, max_messages: int) -> int:
+    """Id da primeira mensagem da janela do histórico (0: a sessão inteira cabe)."""
+    oldest = connection.execute(
+        "SELECT id FROM messages WHERE session_id = ?"
+        " ORDER BY id DESC LIMIT 1 OFFSET ?",
+        (sid, max(max_messages, 1) - 1),
+    ).fetchone()
+    if oldest is None:
+        return 0
+    # Recua até a mensagem do usuário que abriu a troca, para não deixar pedidos ou
+    # resultados de ferramenta órfãos (pode passar do limite).
+    user = connection.execute(
+        "SELECT MAX(id) FROM messages"
+        " WHERE session_id = ? AND role = 'user' AND id <= ?",
+        (sid, oldest["id"]),
+    ).fetchone()[0]
+    return int(user if user is not None else oldest["id"])
+
+
 def _exists(connection: sqlite3.Connection, session_id: UUID) -> bool:
     row = connection.execute(
         "SELECT 1 FROM sessions WHERE id = ?", (str(session_id),)
@@ -189,7 +194,7 @@ def _tool_calls_json(message: Message) -> str | None:
     )
 
 
-def _message(row: sqlite3.Row) -> Message:
+def message_from_row(row: sqlite3.Row) -> Message:
     calls = tuple(
         ToolCall(id=c["id"], name=c["name"], arguments=c["arguments"])
         for c in json.loads(row["tool_calls"] or "[]")

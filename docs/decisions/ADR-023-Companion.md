@@ -93,7 +93,8 @@ da ADR-003 e da ADR-012.
 O teto mensal é configurável; o dono escolheu US$ 15.
 
 - **O que conta:** o gasto do mês soma o uso das sessões `task` com as reservas da curadoria e do
-  grafo.
+  grafo. Emenda (2026-12-23): soma também o custo dos resumos de episódios (o real, ou a reserva
+  enquanto a chamada não termina), que param no teto como o resto do fundo.
 - **Reserva:** antes de cada trabalho, uma reserva de pior caso (`max_tokens` e preço) precisa
   caber no saldo. No teto, o fundo para e avisa o dono.
 - **Uma execução por vez:** o custo real chega atrasado, pelo worker.

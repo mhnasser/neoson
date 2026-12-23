@@ -38,3 +38,20 @@ class HistorySearch(Protocol):
     async def search(
         self, query: str, limit: int, exclude_session: UUID | None = None
     ) -> Sequence[HistoryHit]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class Episode:
+    """Resumo de um trecho da conversa que saiu da janela do histórico."""
+
+    id: int
+    summary: str
+    importance: int
+    ended_at: datetime
+    external: bool  # o trecho tinha conteúdo de fora: conta como no histórico
+
+
+class EpisodeReader(Protocol):
+    async def recent(self, session_id: UUID, limit: int) -> Sequence[Episode]:
+        """Os últimos episódios prontos da sessão, do mais antigo ao mais novo."""
+        ...

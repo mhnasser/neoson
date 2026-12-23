@@ -1,7 +1,8 @@
 """Orçamento mensal do trabalho de fundo (ADR-023), com reserva de pior caso.
 
 O gasto do mês, no fuso do dono, soma o custo real das execuções de tarefa (ou a
-reserva, enquanto o worker não gravou o uso) com as reservas da curadoria e do grafo.
+reserva, enquanto o worker não gravou o uso) com as reservas da curadoria e do grafo e
+o custo dos resumos de episódios.
 """
 
 import asyncio
@@ -26,6 +27,10 @@ class SqliteBackgroundBudget:
 
     async def spent(self, now: datetime) -> float:
         return await asyncio.to_thread(self._spent, now)
+
+    async def fits(self, now: datetime) -> bool:
+        """Cabe mais uma execução de pior caso no mês; `False` sem preço."""
+        return await asyncio.to_thread(self._fits, now)
 
     async def reserve(self, task_id: int, claim_id: str, now: datetime) -> bool:
         """Reserva o pior caso se cabe no mês; `False` se não cabe ou não há preço."""
@@ -56,10 +61,19 @@ class SqliteBackgroundBudget:
                 ).fetchone()[0]
                 for table in ("curation_attempts", "graph_attempts")
             )
-        return float(tasks) + float(others)
+            episodes = c.execute(
+                "SELECT COALESCE(SUM(COALESCE(cost_usd, reserved_cost_usd)), 0)"
+                " FROM episodes WHERE created_at >= ?",
+                (start,),
+            ).fetchone()[0]
+        return float(tasks) + float(others) + float(episodes)
+
+    def _fits(self, now: datetime) -> bool:
+        worst = self._worst
+        return worst is not None and self._spent(now) + worst <= self._monthly
 
     def _reserve(self, task_id: int, claim_id: str, now: datetime) -> bool:
-        if self._worst is None or self._spent(now) + self._worst > self._monthly:
+        if not self._fits(now):
             return False
         with closing(connect(self._path)) as connection, transaction(connection):
             connection.execute(
