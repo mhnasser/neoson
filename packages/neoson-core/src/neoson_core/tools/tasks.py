@@ -35,6 +35,10 @@ DUE_HELP = "Prazo opcional, 'AAAA-MM-DD HH:MM' no horário local."
 PRIORITY_HELP = "Prioridade: 'low', 'normal' ou 'high'."
 STATUS_NAMES = {"active": "ativa", "paused": "pausada"}
 PAST = "Esse horário já passou. Escolha outro."
+GOAL_HELP = "Número do objetivo a que a tarefa serve, se houver (ver goal_list)."
+DEPENDS_HELP = (
+    "Número de outra tarefa que precisa estar concluída antes desta rodar, se houver."
+)
 
 
 class CreateArguments(BaseModel):
@@ -54,6 +58,10 @@ class CreateArguments(BaseModel):
     )
     priority: Priority = Field(default="normal", description=PRIORITY_HELP)
     due: str | None = Field(default=None, max_length=20, description=DUE_HELP)
+    goal_id: int | None = Field(default=None, ge=1, strict=True, description=GOAL_HELP)
+    depends_on: int | None = Field(
+        default=None, ge=1, strict=True, description=DEPENDS_HELP
+    )
     expected_result: str | None = Field(
         default=None,
         max_length=300,
@@ -74,6 +82,10 @@ class UpdateArguments(BaseModel):
     priority: Priority | None = Field(default=None, description=PRIORITY_HELP)
     due: str | None = Field(default=None, max_length=20, description=DUE_HELP)
     expected_result: str | None = Field(default=None, max_length=300)
+    goal_id: int | None = Field(default=None, ge=1, strict=True, description=GOAL_HELP)
+    depends_on: int | None = Field(
+        default=None, ge=1, strict=True, description=DEPENDS_HELP
+    )
     status: Literal["active", "paused"] | None = Field(
         default=None, description="'paused' para pausar; 'active' para retomar."
     )
@@ -222,6 +234,8 @@ async def create_task(
         first,
         due,
         arguments.expected_result,
+        arguments.goal_id,
+        arguments.depends_on,
     )
     return await store.create(draft, session_id, run_id)
 
@@ -243,6 +257,8 @@ async def update_task(
         due_at=due,
         expected_result=arguments.expected_result or task.expected_result,
         status=arguments.status or task.status,
+        goal_id=arguments.goal_id or task.goal_id,
+        depends_on=arguments.depends_on or task.depends_on,
     )
     resumed = task.status == "paused" and updated.status == "active"
     if updated.status == "active" and (arguments.rule or resumed):
@@ -276,6 +292,10 @@ def _line(task: Task, zone: tzinfo) -> str:
         parts.append(f"prazo {_when(task.due_at, zone)}")
     if task.kind == "agent":
         parts.append("trabalho do NeoSon")
+    if task.goal_id is not None:
+        parts.append(f"objetivo #{task.goal_id}")
+    if task.depends_on is not None:
+        parts.append(f"depois da tarefa #{task.depends_on}")
     return "; ".join(parts)
 
 

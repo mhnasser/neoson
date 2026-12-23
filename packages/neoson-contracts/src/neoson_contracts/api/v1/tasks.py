@@ -50,3 +50,21 @@ class TaskStatusChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     protocol_version: Literal[1] = 1
     status: Literal["active", "paused", "cancelled"]
+
+
+class GoalItem(BaseModel):
+    id: int
+    title: str
+    horizon: Literal["short", "medium", "long"]
+    status: Literal["active", "done", "dropped"]
+    progress: int
+    blocker: str | None
+    target_date: str | None
+    tasks_done: int
+    tasks_open: int
+    tasks_blocked: int = Field(description="Abertas esperando outra tarefa.")
+
+
+class GoalBoard(BaseModel):
+    protocol_version: Literal[1] = 1
+    items: list[GoalItem]

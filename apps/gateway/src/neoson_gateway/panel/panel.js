@@ -304,9 +304,25 @@ const isOpen = (task) => task.status === "active" || task.status === "paused";
 const emptyItem = (title, text) => el("li", { class: "empty-state" }, el("strong", {}, title), el("span", {}, text));
 
 async function loadTasks() {
-  const [board, notes] = await Promise.all([api("/tasks"), api("/notifications?limit=50")]);
+  const [board, notes, goals] = await Promise.all([api("/tasks"), api("/notifications?limit=50"), api("/goals")]);
   renderTasks(board.items);
   renderNotes(notes.items);
+  renderGoals(goals.items);
+}
+
+const HORIZONS = { short: "curto prazo", medium: "médio prazo", long: "longo prazo" };
+const GOAL_STATES = { active: "ativo", done: "concluído", dropped: "abandonado" };
+
+function renderGoals(items) {
+  $("goal-list").replaceChildren(...(items.length ? items.map((g) => {
+    const total = g.tasks_done + g.tasks_open;
+    return el("article", { class: "action" },
+      el("p", { class: "eyebrow" }, `#${g.id} · ${HORIZONS[g.horizon]} · ${GOAL_STATES[g.status]}${g.target_date ? ` · até ${new Date(`${g.target_date}T12:00`).toLocaleDateString("pt-BR")}` : ""}`),
+      el("h3", {}, g.title),
+      el("p", {}, `Progresso: ${g.progress}%${total ? ` · tarefas: ${g.tasks_done} de ${total} concluídas` : ""}${g.tasks_blocked ? ` · ${g.tasks_blocked} esperando outra` : ""}`),
+      ...(g.blocker ? [el("p", { class: "hint" }, `Impedimento: ${g.blocker}`)] : []),
+    );
+  }) : [emptyItem("Nenhum objetivo.", "Peça ao NeoSon: “meu objetivo é correr 10 km até março”.")]));
 }
 
 function renderTasks(items) {

@@ -8,11 +8,13 @@ from pathlib import Path
 from uuid import uuid4
 
 from neoson_core.engine.curated import KIND_LABELS, CuratedMemory
+from neoson_core.engine.goals import goal_line
 from neoson_core.engine.integrations import CalendarReader, EmailReader
 from neoson_core.engine.tools import ToolContext
 from neoson_core.infrastructure.db import connect
 from neoson_core.infrastructure.outbox import iso
 from neoson_core.memory.episodes import SqliteEpisodeStore
+from neoson_core.memory.goals import SqliteGoalStore
 from neoson_core.memory.queries import task_board
 from neoson_core.tools.weather import WEEKDAYS, WeatherArguments, WeatherForecast
 
@@ -38,6 +40,7 @@ class GatewaySleepSources:
     ) -> None:
         self._db, self._zone, self._memory = db, zone, memory
         self._episodes = SqliteEpisodeStore(db)
+        self._goals = SqliteGoalStore(db)
         self._calendar, self._email, self._weather = calendar, email, weather
 
     async def memory(self, now: datetime) -> str:
@@ -120,6 +123,13 @@ class GatewaySleepSources:
                 parts.append(f"Tempo: {output.summary}")
             except Exception:
                 logger.warning("previsão do tempo indisponível para o briefing")
+        if now.weekday() == 0:  # segunda: revisão da semana
+            goals = await self._goals.goals()
+            if goals:
+                parts.append(
+                    "Objetivos (revisão da semana):\n"
+                    + "\n".join(f"- {goal_line(g)}" for g in goals)
+                )
         failures = await asyncio.to_thread(self._failures, now)
         if failures:
             parts.append(f"Falhas do NeoSon nas últimas 24 h: {failures}.")

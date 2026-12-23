@@ -54,6 +54,7 @@ from neoson_core.memory.document_search import SqliteDocumentSearch
 from neoson_core.memory.documents import DocumentLimits, DocumentStore
 from neoson_core.memory.episodes import SqliteEpisodeStore
 from neoson_core.memory.game import SqliteGameStore
+from neoson_core.memory.goals import SqliteGoalStore
 from neoson_core.memory.graph_backend import graph_store
 from neoson_core.memory.notifications import SqliteNotificationStore
 from neoson_core.memory.profile import SqliteOwnerProfile
@@ -81,6 +82,7 @@ from neoson_core.tools.game import (
     GameSetup,
     GameSpend,
 )
+from neoson_core.tools.goals import GoalCreate, GoalList, GoalUpdate
 from neoson_core.tools.media import StickerBatch, StickerCreate
 from neoson_core.tools.memory_facts import MemoryForget, MemorySave
 from neoson_core.tools.memory_search import MemorySearch
@@ -139,6 +141,9 @@ TOOL_NAMES = (
     TaskList.name,
     TaskUpdate.name,
     TaskCancel.name,
+    GoalCreate.name,
+    GoalUpdate.name,
+    GoalList.name,
     GameLog.name,
     GameSpend.name,
     GameCorrect.name,
@@ -645,6 +650,7 @@ def build_tools(
         "outlook_mcp": "conta Microsoft vinculada no servidor Outlook MCP",
     }[settings.personal_write_provider]
     tasks = SqliteTaskStore(settings.db_path)
+    goals = SqliteGoalStore(settings.db_path)
     game = SqliteGameStore(settings.db_path)
     media = (
         MediaAssetStore(
@@ -679,6 +685,9 @@ def build_tools(
         TaskList(tasks, clock),
         TaskUpdate(tasks, clock),
         TaskCancel(tasks),
+        GoalCreate(goals),
+        GoalUpdate(goals),
+        GoalList(goals),
         GameLog(game, clock),
         GameSpend(
             game, clock, settings.game_coins_per_real, settings.game_interest_pct

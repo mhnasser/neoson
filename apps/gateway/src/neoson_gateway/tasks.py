@@ -14,12 +14,15 @@ from neoson_contracts.api.v1.notifications import (
     NotificationRecord,
 )
 from neoson_contracts.api.v1.tasks import (
+    GoalBoard,
+    GoalItem,
     TaskBoard,
     TaskCreateRequest,
     TaskItem,
     TaskStatusChange,
 )
 from neoson_core.engine.tasks import TaskFull, TaskStore, describe, parse_rule
+from neoson_core.memory.goals import SqliteGoalStore
 from neoson_core.memory.queries import notification_history, task_board
 from neoson_core.tools.tasks import (
     CreateArguments,
@@ -36,6 +39,29 @@ def tasks_router(
     config: QueryConfig, store: TaskStore, auth: Callable[..., Awaitable[None]]
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1", tags=["tasks"], dependencies=[Depends(auth)])
+    goals = SqliteGoalStore(config.db)
+
+    @router.get("/goals", response_model=GoalBoard)
+    async def goal_board() -> GoalBoard:
+        return GoalBoard(
+            items=[
+                GoalItem(
+                    id=g.id,
+                    title=g.title,
+                    horizon=g.horizon,
+                    status=g.status,
+                    progress=g.progress,
+                    blocker=g.blocker,
+                    target_date=None
+                    if g.target_date is None
+                    else g.target_date.isoformat(),
+                    tasks_done=g.tasks_done,
+                    tasks_open=g.tasks_open,
+                    tasks_blocked=g.tasks_blocked,
+                )
+                for g in await goals.goals(include_closed=True)
+            ]
+        )
 
     async def board() -> TaskBoard:
         views = await asyncio.to_thread(task_board, config.db)

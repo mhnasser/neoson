@@ -260,6 +260,13 @@ como execução de fundo, com custo, e conta no mesmo orçamento mensal.
   US$ 15): cada execução reserva o pior caso antes de rodar e, sem espaço, para e avisa uma vez.
   Numa conversa que ainda traz conteúdo de fora no histórico, criar, mudar ou cancelar tarefa
   pede o seu sim (veja a memória curada acima).
+- `goal_create`, `goal_update` e `goal_list`: objetivos de curto, médio ou longo prazo, com
+  progresso (0–100), impedimento e data-alvo. Uma tarefa pode servir a um objetivo (`goal_id`) e
+  esperar outra (`depends_on`): ela só roda depois que a outra estiver concluída, e a dependência
+  não pode apontar para ela mesma nem fechar um ciclo. A lista mostra quantas tarefas de cada
+  objetivo estão concluídas e quantas esperam outra; às segundas, o briefing da manhã traz a
+  revisão dos objetivos. Criar e atualizar objetivos seguem a mesma regra de confirmação das
+  tarefas.
 
 Para desenvolver sem
 chave da OpenAI, use `NEOSON_LLM_PROVIDER=echo`: o motor devolve o próprio texto recebido. Os

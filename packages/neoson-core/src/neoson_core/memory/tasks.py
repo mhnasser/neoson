@@ -77,6 +77,8 @@ class SqliteTaskStore:
             row = connection.execute(
                 "SELECT * FROM tasks WHERE status = 'active' AND next_run_at <= ?"
                 f" AND kind IN {kinds} AND (lease_until IS NULL OR lease_until <= ?)"
+                " AND (depends_on IS NULL OR depends_on IN"
+                " (SELECT id FROM tasks WHERE status = 'done'))"
                 " ORDER BY next_run_at, id LIMIT 1",
                 (stamp, stamp),
             ).fetchone()
@@ -150,10 +152,12 @@ class SqliteTaskStore:
             count = connection.execute(f"SELECT COUNT(*) FROM tasks WHERE {_OPEN}")
             if count.fetchone()[0] >= MAX_OPEN_TASKS:
                 raise TaskFull(f"Já há {MAX_OPEN_TASKS} tarefas abertas.")
+            check_links(connection, None, task.goal_id, task.depends_on)
             cursor = connection.execute(
                 "INSERT INTO tasks (kind, title, rule, next_run_at, status, priority,"
                 " due_at, expected_result, source_session_id, source_run_id,"
-                " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " created_at, updated_at, goal_id, depends_on)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     task.kind,
                     task.title,
@@ -167,6 +171,8 @@ class SqliteTaskStore:
                     None if run_id is None else str(run_id),
                     now,
                     now,
+                    task.goal_id,
+                    task.depends_on,
                 ),
             )
             task_id = int(cursor.lastrowid or 0)
@@ -189,10 +195,24 @@ class SqliteTaskStore:
 
     def _save(self, task: Task) -> bool:
         with closing(connect(self._path)) as connection, transaction(connection):
+            old = connection.execute(
+                "SELECT goal_id, depends_on FROM tasks WHERE id = ?", (task.id,)
+            ).fetchone()
+            # Só confere o que mudou: pausar uma tarefa de objetivo já encerrado segue.
+            if old is not None and (old["goal_id"], old["depends_on"]) != (
+                task.goal_id,
+                task.depends_on,
+            ):
+                check_links(
+                    connection,
+                    task.id,
+                    task.goal_id if task.goal_id != old["goal_id"] else None,
+                    task.depends_on,
+                )
             cursor = connection.execute(
                 "UPDATE tasks SET title = ?, rule = ?, next_run_at = ?, status = ?,"
-                " priority = ?, due_at = ?, expected_result = ?, updated_at = ?"
-                f" WHERE id = ? AND {_OPEN}",
+                " priority = ?, due_at = ?, expected_result = ?, updated_at = ?,"
+                f" goal_id = ?, depends_on = ? WHERE id = ? AND {_OPEN}",
                 (
                     task.title,
                     task.rule,
@@ -202,6 +222,8 @@ class SqliteTaskStore:
                     _iso(task.due_at),
                     task.expected_result,
                     iso(datetime.now(UTC)),
+                    task.goal_id,
+                    task.depends_on,
                     task.id,
                 ),
             )
@@ -219,7 +241,42 @@ def task_from_row(row: sqlite3.Row) -> Task:
         next_run_at=_moment(row["next_run_at"]),
         due_at=_moment(row["due_at"]),
         expected_result=row["expected_result"],
+        goal_id=row["goal_id"],
+        depends_on=row["depends_on"],
     )
+
+
+MAX_CHAIN = 20
+
+
+def check_links(
+    c: sqlite3.Connection,
+    task_id: int | None,
+    goal_id: int | None,
+    depends_on: int | None,
+) -> None:
+    """ValueError, com texto para o dono, se o objetivo ou a dependência não servem."""
+    if goal_id is not None:
+        row = c.execute("SELECT status FROM goals WHERE id = ?", (goal_id,)).fetchone()
+        if row is None or row["status"] != "active":
+            raise ValueError(f"Objetivo #{goal_id} não existe ou já foi encerrado.")
+    if depends_on is None:
+        return
+    if depends_on == task_id:
+        raise ValueError("Uma tarefa não pode depender dela mesma.")
+    current: int | None = depends_on
+    for _ in range(MAX_CHAIN):
+        row = c.execute(
+            "SELECT status, depends_on FROM tasks WHERE id = ?", (current,)
+        ).fetchone()
+        if row is None or (current == depends_on and row["status"] == "cancelled"):
+            raise ValueError(f"Tarefa #{depends_on} não existe ou foi cancelada.")
+        current = row["depends_on"]
+        if current is None:
+            return
+        if current == task_id:
+            raise ValueError("Essa dependência faria um ciclo entre tarefas.")
+    raise ValueError(f"Cadeia de dependências longa demais (máximo {MAX_CHAIN}).")
 
 
 def _iso(moment: datetime | None) -> str | None:

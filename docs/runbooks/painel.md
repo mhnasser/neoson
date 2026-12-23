@@ -9,7 +9,9 @@ aprovações:
 - **Visão geral:** últimos 7 dias, com execuções, falhas e custo por dia; latência mediana e dos
   5% piores (execução e voz até o primeiro áudio); falhas por código; uso das ferramentas;
   estados das autorizações; skills e versões; mudanças de configuração.
-- **Tarefas:** lembretes e trabalhos abertos (agenda, próxima execução, última falha), os
+- **Tarefas:** os objetivos (horizonte, progresso, impedimento e quantas tarefas de cada um
+  estão concluídas ou esperando outra), os lembretes e trabalhos abertos (agenda, próxima
+  execução, última falha), os
   últimos encerrados e as notificações recentes com o estado de cada uma: agendada, na fila,
   enviando ou entregue. O formulário cria um lembrete ou um trabalho do NeoSon com as mesmas
   regras de horário que ele usa nas conversas, e cada tarefa aberta tem Pausar ou Retomar e

@@ -132,6 +132,8 @@ class Task:
     next_run_at: datetime | None
     due_at: datetime | None = None
     expected_result: str | None = None
+    goal_id: int | None = None
+    depends_on: int | None = None  # só roda depois que esta tarefa estiver concluída
 
 
 class TaskFull(ValueError):
