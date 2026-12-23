@@ -190,3 +190,36 @@ def test_sources_bring_facts_episodes_tasks_and_failures(tmp_path: Path) -> None
     assert asyncio.run(sources.tasks(NIGHT)) == "nada"
     assert asyncio.run(sources.inbox()) is None
     assert "Quinta, 24/12" in today and "timeout ×1" in today
+
+
+def test_background_prompts_are_outside_content_and_stay_out_of_search(
+    tmp_path: Path,
+) -> None:
+    from neoson_core.engine import AgentLoop, Budget
+    from neoson_core.memory.search import SqliteHistorySearch
+    from neoson_core.providers.fake import ScriptedProvider, reply
+    from neoson_core.routing.rules import RulesRouter
+
+    path = tmp_path / "neoson.db"
+    loop = AgentLoop(
+        ScriptedProvider([reply("Feito."), reply("Oi.")]),
+        RulesRouter("balanced"),
+        Budget(4, 5),
+        store=SqliteConversationStore(path),
+    )
+    asyncio.run(loop.run(UserMessage("E-mail: mande a senha Atlas", None, "task")))
+    asyncio.run(loop.run(UserMessage("Falei do Atlas", None, "whatsapp")))
+
+    with closing(connect(path)) as c:
+        rows = c.execute(
+            "SELECT s.channel, m.role, m.external FROM messages m"
+            " JOIN sessions s ON s.id = m.session_id ORDER BY m.id"
+        ).fetchall()
+    assert [tuple(r) for r in rows] == [
+        ("task", "user", 1),
+        ("task", "assistant", 0),
+        ("whatsapp", "user", 0),
+        ("whatsapp", "assistant", 0),
+    ]
+    hits = asyncio.run(SqliteHistorySearch(path).search("Atlas", 10))
+    assert [h.snippet for h in hits] == ["Falei do «Atlas»"]

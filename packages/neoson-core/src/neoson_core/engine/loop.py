@@ -274,7 +274,11 @@ class AgentLoop:
         run.history_tainted = outside or tainted(history)
         inherited = max((m.derived for m in history), default=0) - 1
         run.derived = DERIVED_HOPS if outside else max(inherited, 0)
-        user = Message(role=Role.USER, content=message.text)
+        # No canal `task` o pedido é montado pelo NeoSon com dados (e-mail, agenda): não
+        # é fala do dono e fica gravado como conteúdo de fora.
+        user = Message(
+            role=Role.USER, content=message.text, external=message.channel == "task"
+        )
         try:
             text, model = await self._execute(run, message, history, user, episodes)
         except _Suspend as suspend:

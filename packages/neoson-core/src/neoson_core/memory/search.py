@@ -63,7 +63,11 @@ class SqliteHistorySearch:
                 "SELECT m.session_id, m.role, m.created_at,"
                 " snippet(messages_fts, 0, '«', '»', '…', 16) AS snippet"
                 " FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid"
-                " WHERE messages_fts MATCH ? AND NOT (m.session_id IS ? AND m.id >= ?)"
+                " JOIN sessions s ON s.id = m.session_id"
+                # Execuções de fundo não são conversa com o dono: o pedido delas leva
+                # dados de fora e sairia na busca como se o dono tivesse dito.
+                " WHERE messages_fts MATCH ? AND s.channel != 'task'"
+                " AND NOT (m.session_id IS ? AND m.id >= ?)"
                 " ORDER BY bm25(messages_fts) LIMIT ?",
                 (match, sid, start, limit),
             ).fetchall()
