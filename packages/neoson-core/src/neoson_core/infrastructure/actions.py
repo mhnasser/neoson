@@ -178,14 +178,17 @@ def _note(
     # sensível chega aqui, e o resumo dela é texto fixo da ferramenta, sem dado externo.
     call = action.call
     result = f" Resultado: {' '.join(summary.split())[:300]}" if summary else ""
+    # Os argumentos vêm do modelo: a nota herda a marca da execução que propôs a ação.
     c.execute(
-        "INSERT INTO messages (session_id, role, content, created_at)"
-        " VALUES (?, 'assistant', ?, ?)",
+        "INSERT INTO messages (session_id, role, content, created_at, derived)"
+        " VALUES (?, 'assistant', ?, ?, (SELECT COALESCE(MAX(derived), 0)"
+        " FROM messages WHERE run_id = ?))",
         (
             str(action.session_id),
             f"Ação {call.name} {canonical(dict(call.arguments))}: {OUTCOMES[state]}."
             + result,
             now_iso(),
+            str(action.run_id),
         ),
     )
 

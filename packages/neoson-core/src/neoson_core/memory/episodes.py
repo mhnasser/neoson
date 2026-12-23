@@ -126,7 +126,6 @@ class SqliteEpisodeStore:
                             last_id=rows[-1]["id"],
                             ended_at=datetime.fromisoformat(rows[-1]["created_at"]),
                             messages=tuple(message_from_row(row) for row in rows),
-                            derived=any(row["derived"] for row in rows),
                         )
                     )
         return chunks

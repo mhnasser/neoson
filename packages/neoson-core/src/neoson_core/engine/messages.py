@@ -66,6 +66,9 @@ class Message:
     # Lida do histórico, gravada sem execução e com texto de fora (aviso de tarefa ou da
     # agenda): conta como conteúdo externo para as gravações internas.
     external: bool = False
+    # Lida do histórico: resposta escrita com conteúdo de fora no contexto. Também conta
+    # como de fora, mas não passa a marca adiante (ver `tainted` e `direct` no loop).
+    derived: bool = False
 
     def __post_init__(self) -> None:
         role = Role(self.role)

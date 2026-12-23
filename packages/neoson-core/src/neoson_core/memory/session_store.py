@@ -67,7 +67,8 @@ class SqliteConversationStore:
                 raise SessionNotFound(sid)
             start = window_start(connection, sid, max_messages)
             rows = connection.execute(
-                "SELECT role, content, tool_calls, tool_call_id, external FROM messages"
+                "SELECT role, content, tool_calls, tool_call_id, external, derived"
+                " FROM messages"
                 " WHERE session_id = ? AND id >= ? ORDER BY id",
                 (sid, start),
             ).fetchall()
@@ -206,4 +207,5 @@ def message_from_row(row: sqlite3.Row) -> Message:
         tool_calls=calls,
         tool_call_id=row["tool_call_id"],
         external=bool(row["external"]),
+        derived=bool(row["derived"]),
     )

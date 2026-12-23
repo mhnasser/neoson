@@ -232,8 +232,8 @@ grava tokens e custo e entra no orçamento mensal de fundo; sem preço do modelo
   (busca FTS5). Os fatos aparecem no vault em `Memoria/Usuario/` e `Memoria/NeoSon/` para
   revisão; para corrigir, peça ao NeoSon que esqueça o fato pelo número. Se a conversa ainda
   tiver no histórico conteúdo de fora (resposta de e-mail, agenda, páginas ou servidores MCP, ou
-  um aviso entregue pelo NeoSon), guardar ou esquecer memória e perfil, e criar, mudar ou
-  cancelar tarefas, pede o seu sim.
+  um aviso entregue pelo NeoSon), ou uma resposta do NeoSon escrita com esse conteúdo à vista,
+  guardar ou esquecer memória e perfil, e criar, mudar ou cancelar tarefas, pede o seu sim.
 - `profile_save` e `profile_forget`: perfil do dono, por seção (como chamar, família, trabalho,
   rotina, preferências, pessoas). Fica só no banco, separado da persona do NeoSon, e entra no
   prompt apenas no engine do dono; veja o [runbook do perfil](docs/runbooks/perfil-do-dono.md).

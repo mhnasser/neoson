@@ -250,15 +250,21 @@ def test_save_without_external_content_or_after_it_leaves_history_is_direct(
             reply("Li."),
             reply("Certo."),
             SAVE,
+            reply("Beleza."),
+            SAVE,
             reply("Anotado."),
         ],
         history=2,
     )
     first = turn(loop, "Leia a página")
     turn(loop, "obrigado", first.session_id)
+    # A leitura saiu da janela, mas "Certo." foi escrito com ela no contexto: pede.
     third = turn(loop, "guarde", first.session_id)
+    assert third.status is RunStatus.NEEDS_APPROVAL
+    turn(loop, "deixa", first.session_id)  # escrito sem nada de fora: não marca
+    fifth = turn(loop, "guarde", first.session_id)
 
-    assert third.status is RunStatus.COMPLETED
+    assert fifth.status is RunStatus.COMPLETED
     assert len(asyncio.run(memory.active(10))) == 1
 
 
