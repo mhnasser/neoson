@@ -48,14 +48,13 @@ def export_wiki(
     _entity_pages(connection, zone, now, pages)
     if pages:  # sem grafo ou sem fato ativo, nada de pasta vazia
         pages[ROOT / "Indice.md"] = _index(pages)
-    changed = []
+    changed: list[Path] = []
+    failed = 0
     # Primeiro o que deixou de existir (fato retirado): uma página que falhe ao gravar
-    # não pode segurar a remoção.
+    # não pode segurar a remoção. Os erros não levam o caminho, que tem nomes.
     for old in (vault / ROOT).rglob("*.md"):
         if old.relative_to(vault) not in pages:
-            old.unlink()
-            changed.append(old)
-    failed = 0
+            failed += not _remove(old, changed)
     for path, text in pages.items():
         try:
             if write_atomic(vault / path, text):
@@ -63,11 +62,20 @@ def export_wiki(
         except OSError:
             # A versão antiga pode ter fato já retirado: sai, e o worker tenta de novo.
             failed += 1
-            (vault / path).unlink(missing_ok=True)
-            logger.warning("página da wiki não gravada: %s", path.parent.name)
+            _remove(vault / path, changed)
     if failed:
-        raise OSError(f"{failed} página(s) da wiki não gravada(s)")
+        logger.warning("wiki: %d página(s) com falha; o worker tenta de novo", failed)
+        raise OSError(f"{failed} página(s) da wiki com falha")
     return changed
+
+
+def _remove(path: Path, changed: list[Path]) -> bool:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        return False
+    changed.append(path)
+    return True
 
 
 def _entity_pages(

@@ -152,3 +152,26 @@ def test_a_page_that_fails_to_rewrite_is_removed_and_the_event_retries(
     with pytest.raises(OSError):
         export(db, vault)
     assert not page.exists()
+
+
+def test_failures_never_stop_other_pages_or_leak_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from neoson_core.memory import wiki
+
+    db, vault = tmp_path / "neoson.db", tmp_path / "vault"
+    activate(SqliteGraphStore(db), works_on("Lia", NOW), works_on("Bruno", NOW))
+    from neoson_core.telemetry.vault import write_atomic as real
+
+    def lia_breaks(path: Path, text: str) -> bool:
+        if path.name == "Lia.md":
+            raise OSError(f"disco cheio em {path}")
+        return real(path, text)
+
+    monkeypatch.setattr(wiki, "write_atomic", lia_breaks)
+    monkeypatch.setattr(wiki, "_remove", lambda path, changed: False)
+    with pytest.raises(OSError) as error:
+        export(db, vault)
+
+    assert "Lia" not in str(error.value) and error.value.__context__ is None
+    assert (vault / "Wiki/Pessoas/Bruno.md").exists()  # as outras seguem
