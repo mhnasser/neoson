@@ -6,12 +6,15 @@ desatualização. A pasta é gerada: edições no Obsidian são sobrescritas (a 
 NeoSon fica fora do escopo). O perfil do dono fica só no banco e não entra aqui.
 """
 
+import logging
 import re
 import sqlite3
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 
 from neoson_core.telemetry.vault import frontmatter, write_atomic
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path("Wiki")
 STALE = timedelta(days=180)
@@ -32,6 +35,8 @@ RELATIONS = {
     "USES_SKILL": "usa a skill",
 }
 _UNSAFE = re.compile(r'[\\/:*?"<>|#^\[\]]+')
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_MARKDOWN = re.compile(r"([\\\[\]|()!`*_#~])")
 STALE_NOTE = "⚠️ pode estar desatualizado"
 GENERATED = "Gerado pelo NeoSon a partir da memória; edições aqui são sobrescritas."
 
@@ -43,12 +48,19 @@ def export_wiki(
     _entity_pages(connection, zone, now, pages)
     if pages:  # sem grafo ou sem fato ativo, nada de pasta vazia
         pages[ROOT / "Indice.md"] = _index(pages)
-    changed = [vault / p for p, text in pages.items() if write_atomic(vault / p, text)]
-    # O que deixou de existir (item esquecido, fato retirado) sai da wiki.
+    changed = []
+    # Primeiro o que deixou de existir (fato retirado): uma página que falhe ao gravar
+    # não pode segurar a remoção.
     for old in (vault / ROOT).rglob("*.md"):
         if old.relative_to(vault) not in pages:
             old.unlink()
             changed.append(old)
+    for path, text in pages.items():
+        try:
+            if write_atomic(vault / path, text):
+                changed.append(vault / path)
+        except OSError:
+            logger.warning("página da wiki não gravada: %s", path.parent.name)
     return changed
 
 
@@ -88,7 +100,7 @@ def _entity_pages(
             row["valid_to"] is not None
             and datetime.fromisoformat(row["valid_to"]) < now
         )
-        note = f"fonte: {row['source_id']} · visto em {seen.astimezone(zone):%d/%m/%Y}"
+        note = f"fonte: {_md(row['source_id'])} · visto em {seen.astimezone(zone):%d/%m/%Y}"
         note += f" · {STALE_NOTE}" if old else ""
         for here, there, there_name, forward in (
             (subject, obj, row["oname"], True),
@@ -115,7 +127,7 @@ def _index(pages: dict[Path, str]) -> str:
     groups: dict[str, list[str]] = {}
     for path in sorted(pages):
         groups.setdefault(path.parent.name, []).append(
-            f"- [[{path.with_suffix('').as_posix()}|{path.stem}]]"
+            f"- [[{path.with_suffix('').as_posix()}|{_md(path.stem)}]]"
         )
     body = [
         line for group, links in groups.items() for line in (f"\n## {group}", *links)
@@ -130,15 +142,25 @@ def _index(pages: dict[Path, str]) -> str:
 def _page(meta: dict[str, object], title: str, lines: list[str]) -> str:
     return (
         frontmatter(meta)
-        + f"\n# {title}\n\n_{GENERATED}_\n\n"
+        + f"\n# {_md(title)}\n\n_{GENERATED}_\n\n"
         + "\n".join(lines)
         + "\n"
     )
 
 
 def _link(path: Path | None, name: str) -> str:
-    return name if path is None else f"[[{path.with_suffix('').as_posix()}|{name}]]"
+    text = _md(name)
+    return text if path is None else f"[[{path.with_suffix('').as_posix()}|{text}]]"
+
+
+def _md(text: str) -> str:
+    """Texto vindo do grafo vira texto, nunca link, imagem ou HTML no Obsidian."""
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return _MARKDOWN.sub(r"\\\1", " ".join(_CONTROL.sub(" ", text).split()))
 
 
 def _safe(name: str) -> str:
-    return " ".join(_UNSAFE.sub(" ", name).split())[:80].strip(" .") or "sem nome"
+    """Nome de arquivo sem separador, controle ou excesso (até 150 bytes em UTF-8)."""
+    clean = " ".join(_UNSAFE.sub(" ", _CONTROL.sub(" ", name)).split())
+    cut = clean.encode("utf-8")[:150].decode("utf-8", "ignore")
+    return cut.strip(" .") or "sem nome"

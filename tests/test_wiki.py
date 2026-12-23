@@ -107,3 +107,26 @@ def test_no_active_facts_means_no_wiki_and_events_carry_no_names(
             )
         ]
     assert payloads == [{"action": "graph"}]
+
+
+def test_names_are_text_not_markdown_and_odd_names_do_not_block_cleanup(
+    tmp_path: Path,
+) -> None:
+    db, vault = tmp_path / "neoson.db", tmp_path / "vault"
+    store = SqliteGraphStore(db)
+    trick = works_on("Eve](javascript:x) <img src=x> ![a](b)", NOW)
+    odd = works_on("Zé\x07" + "ç" * 120, NOW)
+    activate(store, trick, odd)
+
+    export(db, vault)
+
+    atlas = (vault / "Wiki/Projetos/Atlas.md").read_text(encoding="utf-8")
+    assert "<img" not in atlas and "](javascript" not in atlas
+    assert "&lt;img src=x&gt;" in atlas and "\\]\\(javascript:x\\)" in atlas
+    people = sorted(p.name for p in (vault / "Wiki/Pessoas").iterdir())
+    assert all(len(name.encode()) <= 153 and "\x07" not in name for name in people)
+    # Retirar os dois remove as páginas, mesmo com nomes estranhos.
+    for fact in (trick, odd):
+        asyncio.run(store.set_status(fact.id, FactStatus.RETRACTED))
+    export(db, vault)
+    assert not (vault / "Wiki").exists() or not list((vault / "Wiki").rglob("*.md"))
