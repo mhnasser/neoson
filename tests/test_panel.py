@@ -7,6 +7,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from neoson_core.engine import (
@@ -175,3 +176,19 @@ def test_observability_aggregates_failures_tools_and_config(tmp_path: Path) -> N
     assert body["config_changes"][0]["keys"] == ["binding"]
     assert "detalhe do fornecedor" not in str(body)
     assert api.get("/api/v1/observability?days=99", headers=AUTH).status_code == 422
+
+
+def test_panel_script_parses() -> None:
+    # Um erro de sintaxe (ex.: `const` declarada duas vezes) apaga o painel inteiro,
+    # inclusive as autorizações.
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node ausente")
+    script = (
+        Path(__file__).parents[1] / "apps/gateway/src/neoson_gateway/panel/panel.js"
+    )
+    result = subprocess.run([node, "--check", str(script)], capture_output=True)
+    assert result.returncode == 0, result.stderr.decode(errors="replace")

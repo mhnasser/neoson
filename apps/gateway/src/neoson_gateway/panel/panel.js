@@ -460,13 +460,13 @@ function actionCard(action) {
 }
 
 // ---------- memória ----------
-const KINDS = { preference: "preferência", habit: "hábito", need: "necessidade", fact: "fato", reflection: "reflexão", autobiographical: "autobiográfico" };
+const MEMORY_KINDS = { preference: "preferência", habit: "hábito", need: "necessidade", fact: "fato", reflection: "reflexão", autobiographical: "autobiográfico" };
 
 async function loadMemory() {
   const m = await api("/memory");
   const groups = [
     memoryGroup("Fatos", "Sobre você e regras do próprio NeoSon.", m.facts.map((f) => memoryRow(
-      `#${f.id} · ${f.namespace === "user" ? "você" : "NeoSon"} · ${KINDS[f.kind] || f.kind}${f.evidence > 1 ? ` · dito ${f.evidence} vezes` : ""}`,
+      `#${f.id} · ${f.namespace === "user" ? "você" : "NeoSon"} · ${MEMORY_KINDS[f.kind] || f.kind}${f.evidence > 1 ? ` · dito ${f.evidence} vezes` : ""}`,
       f.content,
       [["Esquecer", "deny", () => memoryAction(`/memory/facts/${f.id}/forget`, {}, "Fato esquecido.")]],
     ))),
