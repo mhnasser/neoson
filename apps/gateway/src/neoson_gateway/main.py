@@ -13,6 +13,7 @@ from neoson_gateway.composition import (
     build_engine,
     build_episode_clock,
     build_game_clock,
+    build_memory_review,
     build_notifications,
     build_queries,
     build_signal_clock,
@@ -70,6 +71,7 @@ def main() -> None:
             signals=signals,
             episodes=episodes,
             sleep=sleep,
+            memory=build_memory_review(settings),
             clock_interval_seconds=settings.clock_interval_seconds,
             tasks=SqliteTaskStore(settings.db_path),
             voice_replay=VoiceReplayGuard(

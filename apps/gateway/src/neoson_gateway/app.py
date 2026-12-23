@@ -37,6 +37,7 @@ from neoson_gateway import __version__
 from neoson_gateway.actions import HTTP_OWNER, actions_router
 from neoson_gateway.compute import compute_router
 from neoson_gateway.media import media_router
+from neoson_gateway.memory import MemoryBackends, memory_router
 from neoson_gateway.notifications import notifications_router
 from neoson_gateway.panel import panel_router
 from neoson_gateway.queries import QueryConfig, queries_router
@@ -183,6 +184,7 @@ def create_app(
     signals: SignalClock | None = None,
     episodes: EpisodeClock | None = None,
     sleep: SleepCycle | None = None,
+    memory: MemoryBackends | None = None,
     media_store: MediaAssetStore | None = None,
 ) -> FastAPI:
     if not api_token:
@@ -241,6 +243,8 @@ def create_app(
         app.include_router(panel_router())
         if tasks is not None:
             app.include_router(tasks_router(queries, tasks, require_token(api_token)))
+        if memory is not None:
+            app.include_router(memory_router(memory, require_token(api_token)))
 
     @app.get(
         "/api/v1/health/ready",

@@ -37,6 +37,7 @@ por banco.
 Os fatos extraídos ficam pendentes e não são usados em nenhuma resposta.
 
 ```bash
+# ou no painel web, na aba Memória (Ativar/Retirar)
 uv run --no-sync neoson-graph pending --limit 20
 uv run --no-sync neoson-graph activate <id> [<id> ...]
 uv run --no-sync neoson-graph retract <id> [<id> ...] --reason "incorreto"

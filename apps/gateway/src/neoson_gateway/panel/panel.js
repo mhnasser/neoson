@@ -32,6 +32,7 @@ async function api(path, options = {}) {
     const body = await response.json().catch(() => ({}));
     throw new Error(body.message || body.detail || `Erro ${response.status} em ${path}.`);
   }
+  if (response.status === 204) return null;
   return response.json();
 }
 
@@ -60,7 +61,7 @@ function setStatus(text, isError = false) {
 }
 
 // ---------- navegação ----------
-const TABS = ["runs", "overview", "tasks", "actions"];
+const TABS = ["runs", "overview", "tasks", "actions", "memory"];
 let current = "runs";
 
 function show(tab) {
@@ -82,6 +83,7 @@ async function load(tab) {
     if (tab === "overview") await loadOverview();
     if (tab === "tasks") await loadTasks();
     if (tab === "actions") await loadActions();
+    if (tab === "memory") await loadMemory();
     setStatus("");
   } catch (error) {
     if (error instanceof Unauthorized) return logout("Token recusado. Confira o NEOSON_API_TOKEN e cole de novo.");
@@ -455,6 +457,62 @@ function actionCard(action) {
     el("button", { type: "button", class: "approve", on: { click: () => decide(true) } }, "Aprovar e executar"),
   ));
   return card;
+}
+
+// ---------- memória ----------
+const KINDS = { preference: "preferência", habit: "hábito", need: "necessidade", fact: "fato", reflection: "reflexão", autobiographical: "autobiográfico" };
+
+async function loadMemory() {
+  const m = await api("/memory");
+  const groups = [
+    memoryGroup("Fatos", "Sobre você e regras do próprio NeoSon.", m.facts.map((f) => memoryRow(
+      `#${f.id} · ${f.namespace === "user" ? "você" : "NeoSon"} · ${KINDS[f.kind] || f.kind}${f.evidence > 1 ? ` · dito ${f.evidence} vezes` : ""}`,
+      f.content,
+      [["Esquecer", "deny", () => memoryAction(`/memory/facts/${f.id}/forget`, {}, "Fato esquecido.")]],
+    ))),
+    memoryGroup("Perfil", "Como o NeoSon te conhece, por seção.", m.profile.map((p) => memoryRow(
+      `#${p.id} · ${p.section}`,
+      p.content,
+      [["Esquecer", "deny", () => memoryAction(`/memory/profile/${p.id}/forget`, {}, "Item do perfil esquecido.")]],
+    ))),
+  ];
+  if (m.graph_pending) {
+    groups.push(memoryGroup("Grafo: fatos pendentes", "Extraídos das conversas; só entram na busca depois do seu sim.", m.graph_pending.map((g) => memoryRow(
+      `${g.confirmed ? "já ativado por outra fonte" : g.rejected ? "já retirado por outra fonte" : "novo"}`,
+      `${g.subject} — ${g.relation} — ${g.object}`,
+      [
+        ["Retirar", "deny", () => memoryAction(`/memory/graph/${encodeURIComponent(g.id)}/decision`, { activate: false }, "Fato retirado.")],
+        ["Ativar", "approve", () => memoryAction(`/memory/graph/${encodeURIComponent(g.id)}/decision`, { activate: true }, "Fato ativado.")],
+      ],
+    ))));
+  }
+  $("memory-list").replaceChildren(...groups);
+}
+
+function memoryGroup(title, hint, rows) {
+  return el("section", { class: "chart-card" },
+    el("div", { class: "card-heading" }, el("div", {}, el("h3", {}, title), el("p", { class: "hint" }, hint))),
+    ...(rows.length ? rows : [el("p", { class: "hint" }, "Nada por aqui.")]),
+  );
+}
+
+function memoryRow(meta, text, actions) {
+  return el("article", { class: "action" },
+    el("p", { class: "eyebrow" }, meta),
+    el("p", {}, text),
+    el("div", { class: "choices" }, ...actions.map(([label, kind, run]) => el("button", { type: "button", class: kind, on: { click: run } }, label))),
+  );
+}
+
+async function memoryAction(path, body, done) {
+  try {
+    await api(path, { method: "POST", body: JSON.stringify(body) });
+    setStatus(done);
+    await loadMemory();
+  } catch (error) {
+    if (error instanceof Unauthorized) return logout("Token recusado.");
+    setStatus(error.message, true);
+  }
 }
 
 // ---------- entrada ----------

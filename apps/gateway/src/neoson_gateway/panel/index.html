@@ -15,6 +15,7 @@
       <button type="button" data-tab="overview">Visão geral</button>
       <button type="button" data-tab="tasks">Tarefas</button>
       <button type="button" data-tab="actions">Autorizações</button>
+      <button type="button" data-tab="memory">Memória</button>
     </nav>
     <button type="button" id="logout" class="quiet">Sair</button>
   </header>
@@ -164,6 +165,17 @@
         </div>
       </div>
       <div id="action-list" aria-live="polite"></div>
+    </section>
+
+    <section id="memory" class="view" hidden>
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Aprendizado</p>
+          <h2>Memória</h2>
+          <p class="lede compact">Revise o que o NeoSon guardou. Esquecer tira do prompt e da busca; o registro fica.</p>
+        </div>
+      </div>
+      <div id="memory-list" aria-live="polite"></div>
     </section>
 
     <p id="status" class="status" role="status"></p>

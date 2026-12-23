@@ -109,6 +109,7 @@ if TYPE_CHECKING:
     from neoson_core.tools.outlook_mcp import OutlookMCP
 from neoson_core.tools.web_fetch import WebFetch, WebFetcher
 from neoson_gateway.camera import CameraLook, CameraPhoto
+from neoson_gateway.memory import MemoryBackends
 from neoson_gateway.persona import system_prompt
 from neoson_gateway.queries import QueryConfig
 from neoson_gateway.routing_runtime import (
@@ -380,6 +381,17 @@ def build_sleep_cycle(
         budget,
         worst_usd=budget.worst_usd or 0.0,
         episodes=episodes,
+    )
+
+
+def build_memory_review(settings: ServerSettings) -> MemoryBackends | None:
+    """Revisão da memória pelo painel; só com o motor que grava (o eco não grava)."""
+    if settings.llm_provider == "echo":
+        return None
+    return MemoryBackends(
+        SqliteCuratedMemory(settings.db_path),
+        SqliteOwnerProfile(settings.db_path),
+        graph_store(settings) if settings.memory_graph_enabled else None,
     )
 
 

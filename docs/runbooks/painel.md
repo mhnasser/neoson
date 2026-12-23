@@ -17,6 +17,11 @@ aprovações:
   mesmo orçamento mensal das tarefas de fundo ([mensagens proativas](mensagens.md#mensagens-proativas)).
 - **Autorizações:** ações esperando decisão, com os argumentos completos, e os botões Negar e
   Aprovar. Aprovar já executa a ação, como no painel da tela touch.
+- **Memória:** fatos guardados (tipo e quantas vezes foram ditos) e itens do perfil, cada um com
+  o botão Esquecer, que tira o item do prompt e da busca sem apagar o registro. Com o grafo
+  ligado, mostra também os fatos pendentes de revisão, com Ativar e Retirar (a mesma decisão da
+  CLI `neoson-graph`). Pelo WhatsApp, a revisão continua pela conversa: "esqueça o fato 3",
+  "guarde a 1" (sugestão do briefing da manhã).
 
 Os passos e códigos estão descritos em [logs e resiliência](logs-e-resiliencia.md#trace-das-execuções).
 
