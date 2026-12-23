@@ -20,7 +20,8 @@ GAME_TOOLS = frozenset(
 )
 # shortcut: sem reconhecer o dono pela voz, o jogo fica fora dela; liberar quando
 # houver reconhecimento.
-NO_VOICE_TOOLS = GAME_TOOLS
+# O registro de decisão custaria mais uma ida ao modelo no caminho da fala.
+NO_VOICE_TOOLS = GAME_TOOLS | {"decision_record"}
 CAMERA_LOOK = "camera_look"
 CAMERA_PHOTO = "camera_photo"
 # Tiram foto: o robô solta a prévia ao vivo, porque a câmera atende um programa por vez.

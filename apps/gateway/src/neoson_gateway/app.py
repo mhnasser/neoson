@@ -35,6 +35,7 @@ from neoson_core.media.assets import MediaAssetStore
 from neoson_core.memory.queries import readiness
 from neoson_gateway import __version__
 from neoson_gateway.actions import HTTP_OWNER, actions_router
+from neoson_gateway.autonomy import autonomy_router
 from neoson_gateway.compute import compute_router
 from neoson_gateway.media import media_router
 from neoson_gateway.memory import MemoryBackends, memory_router
@@ -241,6 +242,7 @@ def create_app(
     if queries is not None:
         app.include_router(queries_router(queries, require_token(api_token)))
         app.include_router(panel_router())
+        app.include_router(autonomy_router(queries.db, require_token(api_token)))
         if tasks is not None:
             app.include_router(tasks_router(queries, tasks, require_token(api_token)))
         if memory is not None:

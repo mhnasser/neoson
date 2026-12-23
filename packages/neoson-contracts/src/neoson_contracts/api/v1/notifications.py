@@ -66,6 +66,7 @@ class NotificationRecord(BaseModel):
     deliver_after: datetime
     acked_at: datetime | None
     state: Literal["scheduled", "queued", "sending", "delivered"]
+    feedback: Literal["useful", "not_useful"] | None = None
 
 
 class NotificationHistory(BaseModel):

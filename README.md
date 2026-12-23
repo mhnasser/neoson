@@ -274,6 +274,11 @@ como execução de fundo, com custo, e conta no mesmo orçamento mensal.
   objetivo estão concluídas e quantas esperam outra; às segundas, o briefing da manhã traz a
   revisão dos objetivos. Criar e atualizar objetivos seguem a mesma regra de confirmação das
   tarefas.
+- `decision_record` e `initiative_feedback`: o NeoSon registra as decisões que toma por
+  iniciativa própria (alternativas com risco, custo, benefício e reversibilidade; urgência e
+  confiança) e guarda o que o dono achou do último aviso ou de uma decisão. Na aba Decisões do
+  painel, o dono escolhe, por categoria de escrita interna, se ele pergunta antes, faz e avisa ou
+  faz sem avisar; escrita externa sempre pede o sim.
 
 Para desenvolver sem
 chave da OpenAI, use `NEOSON_LLM_PROVIDER=echo`: o motor devolve o próprio texto recebido. Os

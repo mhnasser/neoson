@@ -406,6 +406,7 @@ class NotificationView:
     deliver_after: datetime
     acked_at: datetime | None
     state: str  # scheduled, queued, sending ou delivered
+    feedback: str | None = None  # useful ou not_useful, dado pelo dono
 
 
 def notification_history(
@@ -440,6 +441,7 @@ def notification_history(
                 deliver_after,
                 acked,
                 state,
+                r["feedback"],
             )
         )
     return items

@@ -16,6 +16,7 @@
       <button type="button" data-tab="tasks">Tarefas</button>
       <button type="button" data-tab="actions">Autorizações</button>
       <button type="button" data-tab="memory">Memória</button>
+      <button type="button" data-tab="autonomy">Decisões</button>
     </nav>
     <button type="button" id="logout" class="quiet">Sair</button>
   </header>
@@ -178,6 +179,19 @@
         </div>
       </div>
       <div id="memory-list" aria-live="polite"></div>
+    </section>
+
+    <section id="autonomy" class="view" hidden>
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Autonomia</p>
+          <h2>Decisões</h2>
+          <p class="lede compact">Escolha o que o NeoSon pode mudar sozinho. Vale só para o que fica dentro dele; agenda e e-mail sempre pedem o seu sim.</p>
+        </div>
+      </div>
+      <div id="autonomy-levels" class="chart-card" aria-live="polite"></div>
+      <h3>Decisões registradas</h3>
+      <div id="decision-list" aria-live="polite"></div>
     </section>
 
     <p id="status" class="status" role="status"></p>

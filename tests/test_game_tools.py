@@ -17,6 +17,7 @@ from neoson_core.infrastructure.db import connect
 from neoson_core.memory.game import SqliteGameStore
 from neoson_core.providers.fake import ScriptedProvider, call_tool, reply
 from neoson_core.routing.rules import RulesRouter
+from neoson_core.tools.decisions import DecisionRecord
 from neoson_core.tools.game import (
     CorrectArguments,
     GameCorrect,
@@ -431,4 +432,5 @@ def test_no_voice_tools_match_the_tool_classes() -> None:
         GameCorrect.name,
         GameReport.name,
         GameSetup.name,
+        DecisionRecord.name,
     }

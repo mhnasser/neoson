@@ -47,6 +47,7 @@ from neoson_core.infrastructure.speech_usage import SqliteSpeechUsage
 from neoson_core.media.assets import MediaAssetStore
 from neoson_core.media.cutout import BiRefNetCutout
 from neoson_core.media.generation import ImageProvider
+from neoson_core.memory.autonomy import SqliteAutonomy
 from neoson_core.memory.background_budget import SqliteBackgroundBudget
 from neoson_core.memory.curated import SqliteCuratedMemory
 from neoson_core.memory.document_jobs import DocumentExtractor
@@ -75,6 +76,7 @@ from neoson_core.routing.session_router import SessionRouter
 from neoson_core.skills.registry import SqliteSkillRegistry
 from neoson_core.telemetry.pricing import Price, price_for
 from neoson_core.tools.conversation import EndConversation, ScreenView, VoiceReply
+from neoson_core.tools.decisions import DecisionRecord, InitiativeFeedback
 from neoson_core.tools.documents import DocumentSave
 from neoson_core.tools.game import (
     GameCorrect,
@@ -146,6 +148,8 @@ TOOL_NAMES = (
     GoalCreate.name,
     GoalUpdate.name,
     GoalList.name,
+    DecisionRecord.name,
+    InitiativeFeedback.name,
     GameLog.name,
     GameSpend.name,
     GameCorrect.name,
@@ -222,6 +226,7 @@ def build_engine(
         episodes=SqliteEpisodeStore(settings.db_path),
         approval_runtime=runtime_hash(settings),
         delegation_limits=delegation_limits(settings),
+        autonomy=SqliteAutonomy(settings.db_path),
     )
 
 
@@ -657,6 +662,7 @@ def build_tools(
     }[settings.personal_write_provider]
     tasks = SqliteTaskStore(settings.db_path)
     goals = SqliteGoalStore(settings.db_path)
+    autonomy = SqliteAutonomy(settings.db_path)
     game = SqliteGameStore(settings.db_path)
     media = (
         MediaAssetStore(
@@ -694,6 +700,8 @@ def build_tools(
         GoalCreate(goals),
         GoalUpdate(goals),
         GoalList(goals),
+        DecisionRecord(autonomy),
+        InitiativeFeedback(autonomy, clock),
         GameLog(game, clock),
         GameSpend(
             game, clock, settings.game_coins_per_real, settings.game_interest_pct

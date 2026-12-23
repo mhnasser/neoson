@@ -61,7 +61,7 @@ function setStatus(text, isError = false) {
 }
 
 // ---------- navegação ----------
-const TABS = ["runs", "overview", "tasks", "actions", "memory"];
+const TABS = ["runs", "overview", "tasks", "actions", "memory", "autonomy"];
 let current = "runs";
 
 function show(tab) {
@@ -84,6 +84,7 @@ async function load(tab) {
     if (tab === "tasks") await loadTasks();
     if (tab === "actions") await loadActions();
     if (tab === "memory") await loadMemory();
+    if (tab === "autonomy") await loadAutonomy();
     setStatus("");
   } catch (error) {
     if (error instanceof Unauthorized) return logout("Token recusado. Confira o NEOSON_API_TOKEN e cole de novo.");
@@ -388,6 +389,7 @@ function renderNotes(items) {
       el("span", { class: `badge ${note.state}` }, note.state === "scheduled" ? `agendada para ${when(note.deliver_after)}` : NOTE_STATES[note.state] || note.state),
     ),
     el("p", { class: "note-text" }, note.text),
+    note.state === "delivered" ? feedbackChoices(note.feedback, `/notifications/${note.id}/feedback`, loadTasks) : null,
   )) : [emptyItem("Nenhuma notificação ainda.", "Lembretes e resultados de trabalhos aparecem aqui.")]));
 }
 
@@ -528,6 +530,79 @@ async function memoryAction(path, body, done) {
   } catch (error) {
     if (error instanceof Unauthorized) return logout("Token recusado.");
     setStatus(error.message, true);
+  }
+}
+
+// ---------- autonomia ----------
+const CATEGORIES = { memory: "Memória", profile: "Perfil", tasks: "Tarefas e objetivos", documents: "Documentos", game: "Jogo" };
+const LEVELS = { ask: "Perguntar antes", notify: "Fazer e avisar", silent: "Fazer sem avisar" };
+const RATINGS = { low: "baixo", medium: "médio", high: "alto" };
+const FEEDBACK = { useful: "útil", not_useful: "não foi útil" };
+
+async function loadAutonomy() {
+  const board = await api("/autonomy");
+  renderAutonomy(board);
+}
+
+function renderAutonomy(board) {
+  $("autonomy-levels").replaceChildren(
+    el("div", { class: "card-heading" }, el("div", {}, el("h3", {}, "O que ele faz sozinho"), el("p", { class: "hint" }, "“Fazer e avisar” acrescenta um aviso no fim da resposta."))),
+    el("div", { class: "filters" }, ...board.levels.map((item) => {
+      const select = el("select", { "aria-label": `Nível de ${CATEGORIES[item.category]}`, on: { change: () => setLevel(item.category, select) } },
+        ...Object.entries(LEVELS).map(([value, label]) => el("option", { value }, label)));
+      select.value = item.level;
+      return el("label", { class: "field" }, el("span", {}, CATEGORIES[item.category] || item.category), select);
+    })),
+  );
+  $("decision-list").replaceChildren(...(board.decisions.length ? board.decisions.map(decisionCard)
+    : [el("p", { class: "hint" }, "Nenhuma decisão registrada. Ele registra quando age por iniciativa própria ou escolhe entre caminhos.")]));
+}
+
+function decisionCard(d) {
+  return el("article", { class: "action" },
+    el("p", { class: "eyebrow" }, [`#${d.id}`, when(d.created_at), d.channel ? CHANNELS[d.channel] || d.channel : null, `urgência ${URGENCY[d.urgency] || d.urgency}`, `confiança ${percent(d.confidence * 100)}`].filter(Boolean).join(" · ")),
+    el("h3", {}, d.title),
+    el("table", { class: "steps decision-table" },
+      el("thead", {}, el("tr", {}, ...["Alternativa", "Risco", "Custo", "Benefício", "Reversível"].map((h) => el("th", { scope: "col" }, h)))),
+      el("tbody", {}, ...d.alternatives.map((a, i) => el("tr", i === d.chosen ? { class: "chosen" } : {},
+        el("td", {}, i === d.chosen ? `✔ ${a.option} (escolhida)` : a.option),
+        el("td", {}, RATINGS[a.risk]), el("td", {}, RATINGS[a.cost]), el("td", {}, RATINGS[a.benefit]),
+        el("td", {}, a.reversible ? "sim" : "não"),
+      ))),
+    ),
+    d.reason ? el("p", { class: "hint" }, `Por quê: ${d.reason}`) : null,
+    feedbackChoices(d.feedback, `/decisions/${d.id}/feedback`, loadAutonomy, d.feedback_note),
+  );
+}
+
+// Útil ou não: o feedback do dono sobre uma iniciativa (decisão ou aviso).
+function feedbackChoices(feedback, path, reload, note = null) {
+  if (feedback) return el("p", { class: "meta" }, `Seu feedback: ${FEEDBACK[feedback] || feedback}${note ? ` — ${note}` : ""}`);
+  const send = async (useful) => {
+    try {
+      await api(path, { method: "POST", body: JSON.stringify({ useful }) });
+      setStatus("Feedback guardado.");
+      await reload();
+    } catch (error) {
+      if (error instanceof Unauthorized) return logout("Token recusado.");
+      setStatus(error.message, true);
+    }
+  };
+  return el("div", { class: "choices" },
+    el("button", { type: "button", class: "approve", on: { click: () => send(true) } }, "Útil"),
+    el("button", { type: "button", class: "deny", on: { click: () => send(false) } }, "Não foi útil"),
+  );
+}
+
+async function setLevel(category, select) {
+  select.disabled = true;
+  try {
+    renderAutonomy(await api(`/autonomy/${category}`, { method: "PUT", body: JSON.stringify({ level: select.value }) }));
+    setStatus(`${CATEGORIES[category]}: ${LEVELS[select.value].toLowerCase()}.`);
+  } catch (error) {
+    if (error instanceof Unauthorized) return logout("Token recusado.");
+    setStatus(error.message, true);
+    select.disabled = false;
   }
 }
 

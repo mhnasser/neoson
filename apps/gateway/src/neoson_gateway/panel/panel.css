@@ -108,6 +108,8 @@ main { max-width: 1240px; margin: 0 auto; padding: 2rem 1.5rem 3rem; }
 .steps .num, .steps td:first-child { white-space: nowrap; }
 .steps .num { text-align: right; }
 .steps tr.error td, .steps tr.timeout td, .steps tr.denied td, .steps tr.rejected td { color: var(--fail); }
+.decision-table td:first-child { white-space: normal; }
+.decision-table tr.chosen td { font-weight: 700; }
 .detail-cell { color: var(--muted); max-width: 22rem; overflow-wrap: anywhere; }
 .dot { display: inline-block; width: 0.625rem; height: 0.625rem; border-radius: 50%; margin-right: 0.5rem; }
 .answer { white-space: pre-wrap; max-width: 70ch; }

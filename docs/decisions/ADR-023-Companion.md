@@ -111,6 +111,30 @@ anteriores; por isso ela nunca grava memória, perfil ou tarefas. As notificaç�
 pelo relógio com o resultado da execução. `sensitive_write` sempre pede aprovação. Níveis de autonomia por categoria,
 no futuro, valem só para escrita interna.
 
+Emenda (2026-12-23): os níveis existem, escolhidos pelo dono no painel, por categoria de escrita
+interna (memória, perfil, tarefas e objetivos, documentos, jogo):
+
+- **Perguntar:** a gravação vira ação aprovável, como `sensitive_write`.
+- **Fazer e avisar:** grava e acrescenta um aviso fixo ao fim da resposta (e da fala em
+  streaming). Não é notificação: um aviso entregue entra no histórico como conteúdo de fora e
+  faria as gravações seguintes pedirem o sim.
+- **Silencioso:** grava sem aviso extra; é o padrão, igual ao comportamento anterior.
+
+Um nível só pode apertar a política: nunca dispensa a aprovação de escrita externa, a trava
+depois de conteúdo externo na mesma execução nem o sim de `CONFIRMED_WRITES` com histórico
+contaminado, e o canal `task` continua sem gravar memória, perfil ou tarefas.
+
+O modelo registra as decisões que toma por iniciativa própria ou entre caminhos com risco
+(`decision_record`): alternativas com risco, custo, benefício e reversibilidade; urgência e
+confiança. É só um registro para o dono ler no painel, como texto; não entra em prompt nem
+libera ação, e fica fora da voz para não somar uma ida ao modelo na fala. O dono avalia decisões
+e avisos entregues (útil ou não) no painel ou pela conversa (`initiative_feedback`, só o último
+aviso da própria conversa nas últimas 24 h, travado depois de conteúdo externo na mesma
+execução).
+
+Aprovar falando, com a voz do dono reconhecida, continua fora: depende da escolha do dono e de
+uma nova decisão.
+
 ### Identidade e observação
 
 - **Persona:** a personalidade, os valores e o estilo ficam num arquivo versionado, carregado como

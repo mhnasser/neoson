@@ -24,6 +24,15 @@ aprovações:
   ligado, mostra também os fatos pendentes de revisão, com Ativar e Retirar (a mesma decisão da
   CLI `neoson-graph`). Pelo WhatsApp, a revisão continua pela conversa: "esqueça o fato 3",
   "guarde a 1" (sugestão do briefing da manhã).
+- **Decisões:** o que o NeoSon pode mudar sozinho, por categoria de escrita interna (memória,
+  perfil, tarefas e objetivos, documentos, jogo): *Perguntar antes* (pede o seu sim, como uma
+  autorização), *Fazer e avisar* (faz e acrescenta "Aviso: alterei … sem perguntar." no fim da
+  resposta) ou *Fazer sem avisar* (o padrão, como antes). Agenda, e-mail e qualquer escrita
+  externa sempre pedem o sim, e conversa com conteúdo de fora no histórico continua pedindo o sim
+  para gravar. Abaixo, as decisões que ele registrou ao agir por iniciativa própria ou escolher
+  entre caminhos (alternativas com risco, custo, benefício e se dá para desfazer; urgência e
+  confiança), com os botões Útil e Não foi útil. As notificações entregues, na aba Tarefas, têm
+  os mesmos botões; pelo WhatsApp, basta dizer se o último aviso foi útil.
 
 Os passos e códigos estão descritos em [logs e resiliência](logs-e-resiliencia.md#trace-das-execuções).
 

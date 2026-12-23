@@ -9,6 +9,14 @@ from time import monotonic
 from uuid import UUID, uuid4
 
 from neoson_core.engine.actions import PendingAction, action_context, skill_binding
+from neoson_core.engine.autonomy import (
+    CATEGORY_TOOLS,
+    DEFAULT_LEVEL,
+    AutonomySettings,
+    Category,
+    Level,
+    notice,
+)
 from neoson_core.engine.conversation import (
     ActivityObserver,
     RunResult,
@@ -111,7 +119,8 @@ CHANNEL_NOTES.update(
         "task": (
             "Canal desta execução: tarefa de fundo. Trabalhe com objetividade, não "
             "finja que está conversando ao vivo e não crie ações externas sensíveis "
-            "sem a aprovação prevista pela política."
+            "sem a aprovação prevista pela política. Ao escolher entre caminhos, "
+            "registre a decisão com decision_record."
         ),
     }
 )
@@ -144,6 +153,7 @@ INTERNAL_WRITE_TOOLS = frozenset(
         "game_spend",
         "game_correct",
         "game_setup",
+        "initiative_feedback",
     }
 )
 # Ficam após a conversa (memória e perfil em todo prompt, tarefas que rodam sozinhas):
@@ -237,6 +247,7 @@ class AgentLoop:
         approval_runtime: str | None = None,
         delegation_limits: DelegationLimits | None = None,
         episodes: EpisodeReader | None = None,
+        autonomy: AutonomySettings | None = None,
     ) -> None:
         self._provider = provider
         self._router = router
@@ -253,6 +264,7 @@ class AgentLoop:
         self._skills = skills
         self._system_prompt = system_prompt
         self._episodes = episodes
+        self._autonomy = autonomy
         self._on_state = on_state
         self._delegation_limits = delegation_limits
         self._approval_context = (
@@ -270,7 +282,14 @@ class AgentLoop:
         context = RunContext(session_id=session_id, budget=self._budget)
         run = _Run(context, self._on_state, self._skills, self._delegation_limits)
         run.on_activity = message.on_activity
-        run.on_text = message.on_text
+        if message.on_text is not None:
+            sink = message.on_text
+
+            def stream(piece: str) -> None:
+                run.streamed = True
+                sink(piece)
+
+            run.on_text = stream
         run.channel = message.channel
         # Tarefa de fundo roda sem ninguém olhando e herda o histórico de execuções que
         # leram conteúdo externo: nunca grava memória, perfil ou tarefas.
@@ -336,6 +355,14 @@ class AgentLoop:
         else:
             run.advance(RunState.COMPLETED)
             run.model = model
+            # shortcut: o aviso só sai em execução concluída; numa que pede aprovação
+            # ou falha depois da escrita, o registro fica só no trace.
+            if run.notices:
+                told = notice(run.notices)
+                text = f"{text}\n\n{told}" if text else told
+                # A voz fala o que veio em streaming; sem streaming, fala o texto todo.
+                if run.streamed and run.on_text is not None:
+                    run.on_text(told + "\n")
             result = run.result(text, RunStatus.COMPLETED)
             transcript = run.transcript
         await self._record(run, result, transcript)
@@ -582,6 +609,7 @@ class AgentLoop:
     ) -> list[Message]:
         """Valida e consulta a política de todos os pedidos antes de executar algum."""
         decisions: list[tuple[ToolCall, Verdict | None, str | None]] = []
+        levels = await self._levels(calls)
         for call in calls:
             if not offered(call.name, run.channel):
                 decisions.append((call, None, TOOL_UNAVAILABLE))
@@ -619,6 +647,8 @@ class AgentLoop:
                 and run.history_tainted
                 and risk is RiskLevel.READ
             ):
+                risk = RiskLevel.SENSITIVE_WRITE
+            if _level(levels, call.name) == "ask" and risk is RiskLevel.READ:
                 risk = RiskLevel.SENSITIVE_WRITE
             evaluated = self._policy.evaluate(call, risk)
             if call.name == DELEGATE and evaluated is Verdict.REQUIRE_APPROVAL:
@@ -669,9 +699,17 @@ class AgentLoop:
                         )
                     elif call.name == VOICE_REPLY:
                         run.voice_reply = True
+                    if _level(levels, call.name) == "notify":
+                        run.notices.append(CATEGORY_TOOLS[call.name])
                 text = result.summary
             replies.append(_tool_message(call, text))
         return replies
+
+    async def _levels(self, calls: Sequence[ToolCall]) -> Mapping[Category, Level]:
+        """Níveis do dono, lidos só quando há escrita interna entre os pedidos."""
+        if self._autonomy is None or not any(c.name in CATEGORY_TOOLS for c in calls):
+            return {}
+        return await self._autonomy.levels()
 
     async def _delegate(self, run: "_Run", call: ToolCall) -> str:
         manager = run.delegation
@@ -747,6 +785,9 @@ class _Run:
         self.pending_actions: list[PendingAction] = []
         self.on_activity: ActivityObserver | None = None
         self.on_text: TextObserver | None = None
+        self.streamed = False
+        # Categorias escritas no nível `notify`: viram o aviso no fim da resposta.
+        self.notices: list[Category] = []
         self.channel = ""
         self.end_conversation = False
         self.screen: ScreenChoice | None = None
@@ -958,6 +999,11 @@ def _episode_messages(
 def _no_markup(data: str) -> str:
     # Continua JSON válido, e o resumo não consegue fechar a marca por conta própria.
     return data.replace("<", "\\u003c").replace(">", "\\u003e")
+
+
+def _level(levels: Mapping[Category, Level], tool: str) -> Level | None:
+    category = CATEGORY_TOOLS.get(tool)
+    return None if category is None else levels.get(category, DEFAULT_LEVEL)
 
 
 def tainted(history: Sequence[Message]) -> bool:
