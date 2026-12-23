@@ -242,8 +242,11 @@ como execução de fundo, com custo, e conta no mesmo orçamento mensal.
   autobiográfico) e a confiança. Guardar de novo o mesmo fato soma uma evidência, sem criar
   cópia. O prompt leva, marcados como dados, as preferências e necessidades e os fatos mais
   recentes (`NEOSON_MEMORY_MAX_FACTS`) e, à parte, até 8 fatos com palavras da mensagem atual
-  (busca FTS5). Os fatos aparecem no vault em `Memoria/Usuario/` e `Memoria/NeoSon/` para
-  revisão; para corrigir, peça ao NeoSon que esqueça o fato pelo número. Se a conversa ainda
+  (busca FTS5). Com o grafo ligado, o vault ganha também a pasta `Wiki/`: uma página por pessoa,
+  projeto, assunto, decisão ou evento com fatos ativos, cada fato com a fonte e a data e um aviso
+  quando tem mais de 180 dias; a pasta é gerada e refeita a cada mudança (edições nela são
+  sobrescritas). O perfil do dono não entra. Os fatos aparecem no vault em `Memoria/Usuario/` e
+  `Memoria/NeoSon/` para revisão; para corrigir, peça ao NeoSon que esqueça o fato pelo número. Se a conversa ainda
   tiver no histórico conteúdo de fora (resposta de e-mail, agenda, páginas ou servidores MCP, ou
   um aviso entregue pelo NeoSon), ou uma resposta do NeoSon escrita com esse conteúdo à vista,
   guardar ou esquecer memória e perfil, e criar, mudar ou cancelar tarefas, pede o seu sim.

@@ -66,3 +66,15 @@ de índice sem mudar a porta.
 ## Emenda (2026-12-16): sem notebook
 
 O notebook citado acima saiu do projeto em 2026-12-16: tudo roda na Raspberry Pi 5 e o PC guarda uma cópia do backup ([ADR-022](ADR-022-Pi-Core-Compute-Node.md)). O grafo continua no SQLite, que é o padrão.
+
+## Emenda (2026-12-23): wiki no vault
+
+O dono aprovou (roadmap de 2026-12-08) uma wiki no vault local com páginas por pessoa, projeto,
+assunto, decisão e evento. A regra de nomes muda só para o vault:
+- **Vault:** os nomes das entidades com fatos **ativos**, isto é, revisados pelo dono, entram em
+  `Wiki/`, com a fonte e a data de cada fato.
+- **Pendentes e retirados:** não entram, e a página some quando o fato é retirado.
+- **Vault fora do Git:** ele continua local e fora do Git, como `Memoria/`.
+- **Eventos e logs:** continuam sem nomes. A mudança de estado de um fato só emite
+  `neoson.memory.updated` com `{"action": "graph"}`, para o worker refazer a wiki.
+

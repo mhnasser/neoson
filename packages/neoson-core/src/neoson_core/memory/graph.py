@@ -24,6 +24,8 @@ from neoson_core.engine.graph import (
     search_key,
     status_values,
 )
+from neoson_core.engine.persistence import OutboxEvent
+from neoson_core.infrastructure import outbox
 from neoson_core.infrastructure.db import connect, migrate, now_iso, transaction
 
 _SELECT = (
@@ -32,6 +34,9 @@ _SELECT = (
     " JOIN graph_entities s ON s.id = f.subject_id"
     " JOIN graph_entities o ON o.id = f.object_id"
 )
+
+
+MEMORY_EVENT = "neoson.memory.updated"  # o mesmo da memória curada
 
 
 class SqliteGraphStore:
@@ -145,6 +150,12 @@ class SqliteGraphStore:
                 "UPDATE graph_facts SET status = ?, reason = ?, updated_at = ?"
                 " WHERE id = ?",
                 (target.value, reason, now_iso(), fact_id),
+            )
+            # Sem nomes no evento: só avisa o worker para refazer a wiki do vault. A
+            # extração do grafo só reage a `saved`/`forgotten` com `fact_id` inteiro.
+            outbox.insert(
+                connection,
+                OutboxEvent(type=MEMORY_EVENT, payload={"action": "graph"}),
             )
             return True
 

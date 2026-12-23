@@ -5,12 +5,13 @@ Diferente das métricas, aqui vai o texto dos fatos: é a interface humana da me
 """
 
 import sqlite3
-from datetime import tzinfo
+from datetime import datetime, tzinfo
 from pathlib import Path
 
 from neoson_core.engine import MemoryFact, OutboxEvent
 from neoson_core.engine.curated import KIND_LABELS
 from neoson_core.memory.curated import fact_from_row
+from neoson_core.memory.wiki import export_wiki
 from neoson_core.telemetry.memory_metrics import PANEL as MEMORY_PANEL
 from neoson_core.telemetry.memory_metrics import memory_metrics, render_memory
 from neoson_core.telemetry.vault import frontmatter, write_atomic
@@ -61,6 +62,9 @@ class MemoryVaultExporter:
             )
             if write_atomic(self._vault / relative, text):
                 changed.append(self._vault / relative)
+        changed.extend(
+            export_wiki(connection, self._vault, self._zone, datetime.now(self._zone))
+        )
         panel = render_memory(memory_metrics(connection))
         if write_atomic(self._vault / MEMORY_PANEL, panel):
             changed.append(self._vault / MEMORY_PANEL)
