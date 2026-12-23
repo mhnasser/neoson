@@ -55,12 +55,18 @@ def export_wiki(
         if old.relative_to(vault) not in pages:
             old.unlink()
             changed.append(old)
+    failed = 0
     for path, text in pages.items():
         try:
             if write_atomic(vault / path, text):
                 changed.append(vault / path)
         except OSError:
+            # A versão antiga pode ter fato já retirado: sai, e o worker tenta de novo.
+            failed += 1
+            (vault / path).unlink(missing_ok=True)
             logger.warning("página da wiki não gravada: %s", path.parent.name)
+    if failed:
+        raise OSError(f"{failed} página(s) da wiki não gravada(s)")
     return changed
 
 

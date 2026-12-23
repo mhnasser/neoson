@@ -6,6 +6,8 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from neoson_core.engine.graph import (
     Entity,
     EntityKind,
@@ -130,3 +132,23 @@ def test_names_are_text_not_markdown_and_odd_names_do_not_block_cleanup(
         asyncio.run(store.set_status(fact.id, FactStatus.RETRACTED))
     export(db, vault)
     assert not (vault / "Wiki").exists() or not list((vault / "Wiki").rglob("*.md"))
+
+
+def test_a_page_that_fails_to_rewrite_is_removed_and_the_event_retries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from neoson_core.memory import wiki
+
+    db, vault = tmp_path / "neoson.db", tmp_path / "vault"
+    activate(SqliteGraphStore(db), works_on("Lia", NOW))
+    export(db, vault)
+    page = vault / "Wiki/Pessoas/Lia.md"
+    assert page.exists()
+
+    def broken(path: Path, text: str) -> bool:
+        raise OSError("disco cheio")
+
+    monkeypatch.setattr(wiki, "write_atomic", broken)
+    with pytest.raises(OSError):
+        export(db, vault)
+    assert not page.exists()
