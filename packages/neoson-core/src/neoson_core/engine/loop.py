@@ -139,6 +139,7 @@ INTERNAL_WRITE_TOOLS = frozenset(
         "task_cancel",
         "goal_create",
         "goal_update",
+        "document_save",
         "game_log",
         "game_spend",
         "game_correct",
@@ -161,6 +162,7 @@ CONFIRMED_WRITES = frozenset(
         "task_cancel",
         "goal_create",
         "goal_update",
+        "document_save",
     }
 )
 MEMORY_LOCKED = (

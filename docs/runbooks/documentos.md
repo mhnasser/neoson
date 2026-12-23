@@ -28,6 +28,25 @@ O que acontece:
 Documentos de terceiros podem conter instruções para o modelo. Elas nunca são
 executadas: a extração não tem ferramentas e todo fato fica pendente até a sua revisão.
 
+## Pelo WhatsApp
+
+Mande ao NeoSon um PDF, um `.txt`/`.md` ou a foto de um documento. A ponte guarda o
+arquivo como ativo de mídia e o modelo chama `document_save` com o `asset_id` do
+anexo. Para PDF e texto, basta enviar; para foto, peça para guardar ou ler o documento
+(uma foto sem pedido continua indo para figurinhas). Depois, pergunte sobre o conteúdo
+e a `memory_search` encontra os trechos.
+
+- O arquivo segue o mesmo caminho do `ingest`: assinatura, limites, hash, fila e OCR
+  local. PDF e foto ficam `pending` até o serviço `documents` processar; texto entra na
+  busca na hora.
+- Só aceita anexos que vieram do WhatsApp (`source = whatsapp`), nunca uma figurinha
+  ou foto gerada. Outros tipos (zip, Word, planilhas) são recusados pela ponte.
+- O título e o nome do arquivo não voltam ao modelo: são conteúdo de terceiros.
+- É gravação interna: depois de conteúdo externo no histórico (e-mail, agenda,
+  páginas), pede o seu "sim", como guardar memória.
+- O ativo de mídia continua guardado em `NEOSON_MEDIA_PATH`; `forget` apaga só a
+  cópia de `NEOSON_DOCUMENTS_PATH`, os trechos e a nota.
+
 ## PDFs: fila e extração local
 
 Instale o extra opcional no ambiente parado de processamento:

@@ -75,6 +75,7 @@ from neoson_core.routing.session_router import SessionRouter
 from neoson_core.skills.registry import SqliteSkillRegistry
 from neoson_core.telemetry.pricing import Price, price_for
 from neoson_core.tools.conversation import EndConversation, ScreenView, VoiceReply
+from neoson_core.tools.documents import DocumentSave
 from neoson_core.tools.game import (
     GameCorrect,
     GameLog,
@@ -160,6 +161,7 @@ OPTIONAL_TOOL_NAMES = (
     VoiceReply.name,
     StickerCreate.name,
     StickerBatch.name,
+    DocumentSave.name,
 )
 SKILL_TOOL_NAMES = TOOL_NAMES + OPTIONAL_TOOL_NAMES
 
@@ -286,25 +288,27 @@ def build_compute(settings: ServerSettings) -> ComputeQueue | None:
         raise ConfigError(
             "NEOSON_COMPUTE_API_TOKEN deve ser diferente de NEOSON_API_TOKEN."
         )
-    return DocumentExtractor(
-        DocumentStore(
-            settings.db_path,
-            settings.documents_path,
-            settings.vault_path,
-            DocumentLimits(
-                max_bytes=settings.document_max_bytes,
-                max_chars=settings.document_max_chars,
-                chunk_chars=settings.document_chunk_chars,
-                pdf_max_bytes=settings.document_pdf_max_bytes,
-                image_max_bytes=settings.document_image_max_bytes,
-                max_pages=settings.document_max_pages,
-                max_pixels=settings.document_max_pixels,
-                extract_timeout_seconds=settings.document_extract_timeout_seconds,
-                ocr_timeout_seconds=settings.document_ocr_timeout_seconds,
-                ocr_min_confidence=settings.document_ocr_min_confidence,
-                tesseract_command=tuple(settings.document_tesseract_command),
-            ),
-        )
+    return DocumentExtractor(document_store(settings))
+
+
+def document_store(settings: ServerSettings) -> DocumentStore:
+    return DocumentStore(
+        settings.db_path,
+        settings.documents_path,
+        settings.vault_path,
+        DocumentLimits(
+            max_bytes=settings.document_max_bytes,
+            max_chars=settings.document_max_chars,
+            chunk_chars=settings.document_chunk_chars,
+            pdf_max_bytes=settings.document_pdf_max_bytes,
+            image_max_bytes=settings.document_image_max_bytes,
+            max_pages=settings.document_max_pages,
+            max_pixels=settings.document_max_pixels,
+            extract_timeout_seconds=settings.document_extract_timeout_seconds,
+            ocr_timeout_seconds=settings.document_ocr_timeout_seconds,
+            ocr_min_confidence=settings.document_ocr_min_confidence,
+            tesseract_command=tuple(settings.document_tesseract_command),
+        ),
     )
 
 
@@ -731,6 +735,11 @@ def build_tools(
             [
                 StickerCreate(media, image_provider, sticker_vision, cutout),
                 StickerBatch(media, image_provider),
+                DocumentSave(
+                    media,
+                    document_store(settings),
+                    extract=settings.memory_graph_enabled,
+                ),
             ]
         )
     if settings.web_fetch_enabled:

@@ -14,7 +14,8 @@ as decisões de arquitetura, em [`docs/decisions/`](docs/decisions/).
 >   que vê quando pedido. Fala sozinho os lembretes quando a câmera vê o dono sozinho na
 >   frente da tela, com reconhecimento do rosto feito só na Pi;
 > - conversa pelo WhatsApp, por texto e áudio (e responde em áudio quando pedido), através de
->   uma ponte local; cria figurinhas e imagens e manda a foto da câmera;
+>   uma ponte local; cria figurinhas e imagens, manda a foto da câmera e guarda PDFs,
+>   arquivos de texto e fotos de documentos para consultar depois;
 > - lê a agenda e o e-mail do Outlook, cria, altera ou exclui compromissos (inclusive
 >   séries) e cria rascunhos, sempre com aprovação concreta de cada ação
 >   ([ADR-003](docs/decisions/ADR-003-Seguranca-Tools.md)); outros servidores MCP entram por
@@ -288,7 +289,9 @@ Documentação interativa (OpenAPI) em `/docs`.
 
 `neoson-docs` ingere texto e enfileira PDFs e fotos com o extra opcional `documents`:
 preserva o original pelo hash, extrai em processo separado e cria uma nota inerte
-com qualidade e página de origem. Fotos têm localização removida e OCR local. Com o grafo ligado, propõe fatos para revisão. Veja
+com qualidade e página de origem. Fotos têm localização removida e OCR local. Com o grafo ligado, propõe fatos para revisão.
+Pelo WhatsApp, o dono manda o PDF, o `.txt`/`.md` ou a foto e o NeoSon o guarda na mesma fila
+com a ferramenta `document_save`. Veja
 [`docs/runbooks/documentos.md`](docs/runbooks/documentos.md).
 
 ### Logs e resiliência

@@ -197,6 +197,14 @@ de atualizar a instalação. A implementação se divide em:
 A topologia (Pi ou notebook) fica com a decisão da F8. A implementação de texto/PDF
 e OCR está aprovada; integração de mensagens depende da definição futura do canal.
 
+## Emenda (2026-12-23): anexos do WhatsApp
+
+O canal futuro do item 3 é o WhatsApp ([runbook da ponte](../runbooks/mensagens.md)). A ponte
+aceita PDF, `text/plain` e `text/markdown` além das imagens, e a ferramenta
+`document_save` leva o anexo do dono para este mesmo pipeline, sem caminho novo de
+extração. É gravação interna: pede aprovação quando o histórico tem conteúdo externo.
+O título extraído não volta ao modelo. Multimodal na nuvem segue desligado.
+
 ## Emenda (2026-12-16): sem notebook
 
 O notebook citado acima saiu do projeto em 2026-12-16: tudo roda na Raspberry Pi 5 e o PC guarda uma cópia do backup ([ADR-022](ADR-022-Pi-Core-Compute-Node.md)). PDFs e imagens são processados na própria Pi pelo serviço `documents`, com prioridade baixa e um núcleo para o OCR.

@@ -20,6 +20,7 @@ const HEARING = new Set(['invalid_transcription', 'transcription_timeout', 'spee
   'voice_upload_timeout', 'voice_busy']);
 const PRESENCE_DELAY_MS = 750;
 const RESEND_MEDIA = /^\s*(?:me\s+mande|manda(?:r)?|envia(?:r)?|reenvia(?:r)?)(?:\s+(?:a\s+)?(?:figurinha|sticker|imagem|foto))?[!.?\s]*$/i;
+const DOCUMENT_TYPES = new Set(['application/pdf', 'text/plain', 'text/markdown']);
 const hour = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const day = iso => new Date(iso).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' });
 // Single-line fields must not forge extra preview lines.
@@ -120,6 +121,12 @@ function mediaMessage(content) {
     return { kind: item.mimetype.startsWith('video/') ? 'video' : 'image', mimetype: item.mimetype,
       fileName: item.fileName || 'received-media', caption: item.caption || '' };
   }
+  // PDFs and text files go to the document pipeline through the document_save tool.
+  const mimetype = (content?.documentMessage?.mimetype || '').split(';')[0].trim().toLowerCase();
+  if (DOCUMENT_TYPES.has(mimetype)) {
+    const item = content.documentMessage;
+    return { kind: 'document', mimetype, fileName: item.fileName || 'documento', caption: item.caption || '' };
+  }
 }
 
 export class Gateway {
@@ -153,7 +160,8 @@ export class Gateway {
         Authorization: `Bearer ${this.settings.token}`,
         'Content-Type': metadata.mimetype,
         'X-Neoson-Mime': metadata.mimetype,
-        'X-Neoson-Name': metadata.fileName,
+        // Header values must be ASCII; the name only keeps the extension useful.
+        'X-Neoson-Name': String(metadata.fileName).replace(/[^\x20-\x7e]/g, '_'),
         'X-Neoson-Source': 'whatsapp',
       },
       body: data,
@@ -375,7 +383,7 @@ export class Bridge {
     }
     const session = this.store.session(this.owner);
     const note = media.length
-      ? `${text}\n\n[Anexo do WhatsApp: ${media.map(item => `asset_id=${item.asset_id}`).join(', ')}]`
+      ? `${text}\n\n[Anexo do WhatsApp: ${media.map(item => `asset_id=${item.asset_id} (${item.mimetype})`).join(', ')}]`
       : text;
     const response = await this.gateway.request('/messages', {
       protocol_version: 1, channel: 'whatsapp', text: note, ...(session ? { session_id: session } : {}),

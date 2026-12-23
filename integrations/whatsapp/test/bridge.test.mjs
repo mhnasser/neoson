@@ -50,6 +50,14 @@ test('only the configured private owner can submit text, including authenticated
   const image = await incoming({ ...message(), message: { imageMessage: { caption: 'Olá' } } }, owner);
   assert.equal(image.media.kind, 'image');
   assert.equal(image.text, 'Olá');
+  const pdf = await incoming({ ...message(), message: { documentMessage: {
+    mimetype: 'application/pdf', fileName: 'plano.pdf', caption: 'guarda' } } }, owner);
+  assert.deepEqual([pdf.media.kind, pdf.media.mimetype, pdf.media.fileName, pdf.text],
+    ['document', 'application/pdf', 'plano.pdf', 'guarda']);
+  assert.equal((await incoming({ ...message(), message: { documentMessage: {
+    mimetype: 'text/plain; charset=utf-8' } } }, owner)).media.mimetype, 'text/plain');
+  assert.equal(await incoming({ ...message(), message: { documentMessage: {
+    mimetype: 'application/zip', fileName: 'x.zip' } } }, owner), undefined);
   assert.equal((await incoming({ ...message(), message: {
     ephemeralMessage: { message: { conversation: 'Texto temporário' } },
   } }, owner)).text, 'Texto temporário');
@@ -344,6 +352,16 @@ test('HTTP errors and redirects are refused without exposing content', async () 
   assert.equal(options.redirect, 'error'); assert.ok(options.signal instanceof AbortSignal);
 });
 
+test('uploads keep the file name header ASCII so fetch accepts any name', async () => {
+  let options;
+  const gateway = new Gateway({ url: 'http://127.0.0.1', token: 'secret' }, async (_, opts) => {
+    options = opts; return { ok: true, json: async () => ({ id: 'a'.repeat(32) }) };
+  });
+  await gateway.upload(Buffer.from('%PDF-'), { mimetype: 'application/pdf', fileName: 'relatório 📄.pdf' });
+  assert.equal(options.headers['X-Neoson-Name'], 'relat_rio __.pdf');
+  assert.equal(options.headers['X-Neoson-Mime'], 'application/pdf');
+});
+
 const voiceMessage = (id = 'V1', audio = {}) => ({ key: { id, remoteJid: phone, fromMe: false },
   message: { audioMessage: { seconds: 5, ptt: true, ...audio } } });
 const media = { download: async () => Buffer.from('ogg'), toWav: async () => Buffer.from('wav'),
@@ -386,7 +404,7 @@ test('receives an image, uploads it and sends the generated sticker output', asy
   const gateway = {
     request: async (path, body) => {
       assert.equal(path, '/messages');
-      assert.match(body.text, /asset_id=media-asset/);
+      assert.match(body.text, /asset_id=media-asset-a+ \(image\/png\)/);
       return { ...response, text: 'Pronto!', media: [{ id: 'b'.repeat(32), kind: 'sticker', mime_type: 'image/webp', file_name: 'sticker.webp', size_bytes: 4 }] };
     },
     upload: async (data, metadata) => { uploads.push([data, metadata]); return { id: 'media-asset-' + 'a'.repeat(22) }; },
