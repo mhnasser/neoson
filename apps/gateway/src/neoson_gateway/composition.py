@@ -30,6 +30,7 @@ from neoson_core.engine.integrations import (
 )
 from neoson_core.engine.notifications import NotificationStore, Quiet
 from neoson_core.engine.signals import SignalClock
+from neoson_core.engine.sleep import SleepCycle
 from neoson_core.engine.task_clock import TaskClock
 from neoson_core.engine.voice import (
     FallbackTranscriber,
@@ -58,6 +59,7 @@ from neoson_core.memory.notifications import SqliteNotificationStore
 from neoson_core.memory.profile import SqliteOwnerProfile
 from neoson_core.memory.search import SqliteHistorySearch
 from neoson_core.memory.session_store import SqliteConversationStore
+from neoson_core.memory.sleep import SqliteSleepSteps
 from neoson_core.memory.tasks import SqliteTaskStore
 from neoson_core.providers.fake_speech import FakeSpeech
 from neoson_core.providers.openai_images import OpenAIImageProvider, OpenAIStickerVision
@@ -116,6 +118,7 @@ from neoson_gateway.routing_runtime import (
     runtime_parts,
     write_binding,
 )
+from neoson_gateway.sleep import GatewaySleepSources
 
 # Ferramentas que o gateway registra; as skills só podem declarar estas.
 TOOL_NAMES = (
@@ -155,8 +158,14 @@ OPTIONAL_TOOL_NAMES = (
 SKILL_TOOL_NAMES = TOOL_NAMES + OPTIONAL_TOOL_NAMES
 
 
-def build_engine(settings: ServerSettings, *, background: bool = False) -> Engine:
-    """`background`: engine das tarefas, com teto de tokens e breaker próprios."""
+def build_engine(
+    settings: ServerSettings, *, background: bool = False, with_tools: bool = True
+) -> Engine:
+    """`background`: engine das tarefas, com teto de tokens e breaker próprios.
+
+    `with_tools=False`: só conversa, para pedidos que levam os dados no texto (ciclo de
+    sono), sem nada que conteúdo de fora possa acionar.
+    """
     if settings.llm_provider == "echo":
         return EchoEngine()
     if settings.openai_api_key is None:
@@ -190,7 +199,7 @@ def build_engine(settings: ServerSettings, *, background: bool = False) -> Engin
             timeout_seconds=settings.run_timeout_seconds,
             max_tokens=settings.background_max_tokens if background else None,
         ),
-        tools=build_tools(settings, memory, clock),
+        tools=build_tools(settings, memory, clock) if with_tools else None,
         policy=PolicyEngine(settings.approval_mode),
         clock=clock,
         store=SqliteConversationStore(settings.db_path),
@@ -331,6 +340,46 @@ def _background_budget(settings: ServerSettings) -> SqliteBackgroundBudget:
         ZoneInfo(settings.timezone),
         settings.background_monthly_usd,
         worst,
+    )
+
+
+def build_sleep_cycle(
+    settings: ServerSettings,
+    notifications: NotificationStore,
+    episodes: EpisodeClock | None,
+) -> SleepCycle | None:
+    """Ciclo de sono de madrugada; só com modelo de verdade (sem preço, não roda)."""
+    if not settings.clock_enabled or settings.llm_provider != "openai":
+        return None
+    zone = ZoneInfo(settings.timezone)
+
+    def clock() -> datetime:
+        return datetime.now(zone)
+
+    personal = settings.personal_provider != "disabled"
+    calendar, email = personal_readers(settings, clock) if personal else (None, None)
+    latitude, longitude = settings.weather_latitude, settings.weather_longitude
+    budget = _background_budget(settings)
+    return SleepCycle(
+        SqliteSleepSteps(settings.db_path),
+        GatewaySleepSources(
+            settings.db_path,
+            zone,
+            SqliteCuratedMemory(settings.db_path),
+            calendar=calendar,
+            email=email,
+            weather=WeatherForecast(
+                latitude, longitude, settings.timezone, settings.weather_place
+            )
+            if latitude is not None and longitude is not None
+            else None,
+        ),
+        build_engine(settings, background=True, with_tools=False),
+        notifications,
+        clock,
+        budget,
+        worst_usd=budget.worst_usd or 0.0,
+        episodes=episodes,
     )
 
 

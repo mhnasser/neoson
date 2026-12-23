@@ -27,6 +27,7 @@ from neoson_core.engine.episodes import EpisodeClock
 from neoson_core.engine.game_clock import GameClock
 from neoson_core.engine.notifications import NotificationStore
 from neoson_core.engine.signals import SignalClock
+from neoson_core.engine.sleep import SleepCycle
 from neoson_core.engine.task_clock import TaskClock
 from neoson_core.engine.tasks import TaskStore
 from neoson_core.engine.voice import VoicePipeline
@@ -161,6 +162,7 @@ def messages_router(
 
 # Resumir não tem pressa: cada ciclo varre as sessões ativas no banco.
 EPISODES_INTERVAL_SECONDS = 300.0
+SLEEP_INTERVAL_SECONDS = 60.0  # um passo por volta; o resto da madrugada é ocioso
 
 
 def create_app(
@@ -180,6 +182,7 @@ def create_app(
     game_clock: GameClock | None = None,
     signals: SignalClock | None = None,
     episodes: EpisodeClock | None = None,
+    sleep: SleepCycle | None = None,
     media_store: MediaAssetStore | None = None,
 ) -> FastAPI:
     if not api_token:
@@ -215,8 +218,13 @@ def create_app(
             if episodes is None
             else asyncio.create_task(episodes.run(EPISODES_INTERVAL_SECONDS))
         )
+        sleeping = (
+            None
+            if sleep is None
+            else asyncio.create_task(sleep.run(SLEEP_INTERVAL_SECONDS))
+        )
         yield
-        for task in (warming, ticking, playing, watching, summarizing):
+        for task in (warming, ticking, playing, watching, summarizing, sleeping):
             if task is not None:
                 task.cancel()
 

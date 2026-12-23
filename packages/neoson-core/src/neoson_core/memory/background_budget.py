@@ -2,7 +2,7 @@
 
 O gasto do mês, no fuso do dono, soma o custo real das execuções de tarefa (ou a
 reserva, enquanto o worker não gravou o uso) com as reservas da curadoria e do grafo e
-o custo dos resumos de episódios.
+o custo dos resumos de episódios e do ciclo de sono.
 """
 
 import asyncio
@@ -27,6 +27,10 @@ class SqliteBackgroundBudget:
 
     async def spent(self, now: datetime) -> float:
         return await asyncio.to_thread(self._spent, now)
+
+    @property
+    def worst_usd(self) -> float | None:
+        return self._worst
 
     async def fits(self, now: datetime) -> bool:
         """Cabe mais uma execução de pior caso no mês; `False` sem preço."""
@@ -66,7 +70,13 @@ class SqliteBackgroundBudget:
                 " FROM episodes WHERE created_at >= ?",
                 (start,),
             ).fetchone()[0]
-        return float(tasks) + float(others) + float(episodes)
+            sleep = c.execute(
+                "SELECT COALESCE(SUM(COALESCE(u.cost_usd, s.reserved_cost_usd)), 0)"
+                " FROM sleep_steps s LEFT JOIN usage_records u ON u.run_id = s.run_id"
+                " WHERE s.started_at >= ?",
+                (start,),
+            ).fetchone()[0]
+        return float(tasks) + float(others) + float(episodes) + float(sleep)
 
     def _fits(self, now: datetime) -> bool:
         worst = self._worst

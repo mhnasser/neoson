@@ -215,6 +215,19 @@ no contexto, conta como o histórico: enquanto ele aparece, gravar memória ou t
 dono. Cada resumo
 grava tokens e custo e entra no orçamento mensal de fundo; sem preço do modelo, nada é resumido.
 
+De madrugada (a partir das 3h; com a Pi desligada à noite, até o meio-dia), o ciclo de sono roda
+em passos, um por minuto, e grava cada tentativa; depois de um reinício, retoma do passo que
+faltava, com até 3 tentativas por passo:
+1. resume o que faltava dos episódios;
+2. revê a memória: contradições, fatos novos e mudanças no perfil, só como sugestão;
+3. lista tarefas atrasadas, pausadas ou com erro;
+4. faz a triagem dos e-mails recentes;
+5. escreve o briefing da manhã, que sai pelo WhatsApp quando termina o horário de silêncio.
+
+Os passos com modelo rodam sem ferramentas, com os dados no pedido: um e-mail malicioso não tem o
+que acionar, e nada é gravado sem o dono (ele responde "guarde a 1"). Cada passo aparece no painel
+como execução de fundo, com custo, e conta no mesmo orçamento mensal.
+
 - `game_log`, `game_spend`, `game_correct`, `game_report` e `game_setup`: jogo pessoal de missões
   com moedas, consumo, saque e relatório, só pelo chat (fora do microfone do robô e do canal
   `task`); veja o [ADR-025](docs/decisions/ADR-025-Jogo-Pessoal.md).
