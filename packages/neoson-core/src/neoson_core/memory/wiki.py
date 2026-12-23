@@ -100,7 +100,8 @@ def _entity_pages(
             row["valid_to"] is not None
             and datetime.fromisoformat(row["valid_to"]) < now
         )
-        note = f"fonte: {_md(row['source_id'])} · visto em {seen.astimezone(zone):%d/%m/%Y}"
+        day = f"{seen.astimezone(zone):%d/%m/%Y}"
+        note = f"fonte: {_md(row['source_id'])} · visto em {day}"
         note += f" · {STALE_NOTE}" if old else ""
         for here, there, there_name, forward in (
             (subject, obj, row["oname"], True),
