@@ -111,6 +111,7 @@ from neoson_core.tools.weather import WeatherForecast
 if TYPE_CHECKING:
     from neoson_core.tools.outlook_mcp import OutlookMCP
 from neoson_core.tools.web_fetch import WebFetch, WebFetcher
+from neoson_core.tools.web_search import WebSearch
 from neoson_gateway.camera import CameraLook, CameraPhoto
 from neoson_gateway.memory import MemoryBackends
 from neoson_gateway.persona import system_prompt
@@ -154,6 +155,7 @@ TOOL_NAMES = (
 # Registradas só quando ligadas; skills podem declará-las mesmo assim.
 OPTIONAL_TOOL_NAMES = (
     WebFetch.name,
+    WebSearch.name,
     WeatherForecast.name,
     CameraLook.name,
     CameraPhoto.name,
@@ -753,6 +755,8 @@ def build_tools(
                 settings.web_fetch_max_chars,
             )
         )
+    if settings.brave_api_key is not None and settings.brave_api_key.get_secret_value():
+        tools.append(WebSearch(settings.brave_api_key.get_secret_value()))
     latitude, longitude = settings.weather_latitude, settings.weather_longitude
     if (latitude is None) != (longitude is None):
         raise ConfigError(

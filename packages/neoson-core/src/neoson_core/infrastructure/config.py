@@ -185,6 +185,8 @@ class ServerSettings(BaseSettings):
     web_fetch_timeout_seconds: float = Field(default=10, gt=0, le=60)
     web_fetch_max_bytes: int = Field(default=1_000_000, ge=1024, le=5_000_000)
     web_fetch_max_chars: int = Field(default=6000, ge=200, le=20000)
+    # Busca na web (Brave Search API): ligada só com a chave.
+    brave_api_key: SecretStr | None = None
 
     # Previsão do tempo (Open-Meteo, sem chave): ligada só com as duas coordenadas.
     weather_latitude: float | None = Field(default=None, ge=-90, le=90)

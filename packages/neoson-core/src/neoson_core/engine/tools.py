@@ -38,6 +38,7 @@ EXTERNAL_CONTENT_TOOLS = frozenset(
         "calendar_list",
         "email_list",
         "web_fetch",
+        "web_search",
         "memory_search",
         "weather_forecast",
         "camera_look",

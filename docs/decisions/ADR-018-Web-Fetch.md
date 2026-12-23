@@ -52,3 +52,12 @@ Ler fora da lista pede uma aprovação por URL, o que é mais lento e é intenci
 primeiro endereço resolvido é o usado; não há fallback entre endereços. Páginas que
 dependem de JavaScript ficam com pouco ou nenhum texto. Operação no
 [runbook](../runbooks/web-fetch.md).
+
+## Emenda (2026-12-23): busca na Brave
+
+O dono escolheu a Brave Search API como fornecedor da busca, a alternativa que ficou
+pendente acima. A ferramenta `web_search` chama só o endereço fixo da Brave, com a
+chave em `NEOSON_BRAVE_API_KEY`, e não abre URLs; por isso não pede aprovação. O
+resultado é conteúdo externo (`EXTERNAL_CONTENT_TOOLS`), e a regra de aprovação desta
+ADR continua valendo para abrir os links com a `web_fetch`. Operação no
+[runbook](../runbooks/web-search.md).
