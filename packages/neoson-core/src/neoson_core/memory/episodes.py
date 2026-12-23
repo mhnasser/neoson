@@ -110,7 +110,7 @@ class SqliteEpisodeStore:
                 ).fetchone()[0]
                 rows = c.execute(
                     "SELECT id, role, content, tool_calls, tool_call_id, external,"
-                    " created_at FROM messages"
+                    " derived, created_at FROM messages"
                     " WHERE session_id = ? AND id > ? AND id < ?"
                     " ORDER BY id DESC LIMIT ?",
                     (sid, covered, window_start(c, sid, window), MAX_CHUNK),
@@ -126,6 +126,7 @@ class SqliteEpisodeStore:
                             last_id=rows[-1]["id"],
                             ended_at=datetime.fromisoformat(rows[-1]["created_at"]),
                             messages=tuple(message_from_row(row) for row in rows),
+                            derived=any(row["derived"] for row in rows),
                         )
                     )
         return chunks

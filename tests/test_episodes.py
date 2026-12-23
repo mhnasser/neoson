@@ -8,10 +8,13 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
+from pydantic import BaseModel, ConfigDict
 
-from neoson_core.engine import AgentLoop, Budget, RunStatus, UserMessage
+from neoson_core.engine import AgentLoop, Budget, RiskLevel, RunStatus, UserMessage
 from neoson_core.engine.episodes import EpisodeClock, parse
 from neoson_core.engine.llm import LLMResponse, Usage
+from neoson_core.engine.messages import Role
+from neoson_core.engine.tools import ToolContext
 from neoson_core.infrastructure.db import connect
 from neoson_core.memory.background_budget import SqliteBackgroundBudget
 from neoson_core.memory.curated import SqliteCuratedMemory
@@ -22,7 +25,7 @@ from neoson_core.providers.fake import FAKE_MODEL, ScriptedProvider, call_tool, 
 from neoson_core.routing.rules import RulesRouter
 from neoson_core.telemetry.pricing import Price
 from neoson_core.tools.memory_facts import MemorySave
-from neoson_core.tools.registry import ToolRegistry
+from neoson_core.tools.registry import Tool, ToolOutput, ToolRegistry
 
 NOW = datetime(2026, 12, 23, 9, 0, tzinfo=UTC)
 PRICES = {FAKE_MODEL: Price(input=1.0, output=4.0)}  # US$ por milhão de tokens
@@ -252,8 +255,12 @@ def test_the_summary_comes_before_the_history_and_carries_its_taint(
     )
 
     summary = provider.requests[0].messages[1]
-    assert summary.content.startswith("Resumo do que veio antes")
-    assert "lembrar do dentista" in summary.content
+    # Histórico comprimido: papel de assistente, em JSON entre marcas, nunca sistema.
+    assert summary.role is Role.ASSISTANT
+    data = summary.content.split("<resumos>")[1].removesuffix("</resumos>")
+    assert json.loads(data) == [
+        {"ate": "20/12", "resumo": "O dono pediu para lembrar do dentista."}
+    ]
     assert "mensagem 3" in provider.requests[0].messages[2].content
     # Trecho com conteúdo de fora vale como o histórico: escrever pede o sim do dono.
     expected = RunStatus.NEEDS_APPROVAL if external else RunStatus.COMPLETED
@@ -277,7 +284,7 @@ def test_a_session_that_fits_the_window_skips_the_episode_read(tmp_path: Path) -
     asyncio.run(loop.run(UserMessage("oi", session, "whatsapp", "owner")))
 
     assert not any(
-        m.content.startswith("Resumo do que veio antes")
+        m.content.startswith("Resumo do que conversamos antes")
         for m in provider.requests[0].messages
     )
 
@@ -295,3 +302,63 @@ def test_search_reaches_the_start_of_this_chat_but_not_the_window(
 
     assert len(hits) == 1 and hits[0].session_id == session
     assert hits[0].created_at == NOW - timedelta(minutes=49)
+
+
+def test_an_answer_written_with_outside_content_taints_its_episode(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "neoson.db"
+    chat(path, 60)
+    with closing(connect(path)) as c:
+        c.execute("UPDATE messages SET derived = 1 WHERE id = 10")
+    clock, _ = clock_for(path, [reply(GOOD)])
+
+    asyncio.run(clock.tick())
+
+    assert rows(path)[0]["external"] == 1
+
+
+class _Url(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: str
+
+
+class Page(Tool[_Url]):
+    name, description, risk, arguments = "web_fetch", "Lê.", RiskLevel.READ, _Url
+
+    async def run(self, arguments: _Url, context: ToolContext) -> ToolOutput:
+        return ToolOutput("texto da página")
+
+
+def test_answers_of_a_run_that_saw_outside_content_are_marked(tmp_path: Path) -> None:
+    path = tmp_path / "neoson.db"
+    loop = AgentLoop(
+        ScriptedProvider(
+            [
+                call_tool("web_fetch", {"url": "https://a.b"}, "w1"),
+                reply("Li."),
+                reply("Oi."),
+            ]
+        ),
+        RulesRouter("balanced"),
+        Budget(4, 5),
+        tools=ToolRegistry([Page()]),
+        store=SqliteConversationStore(path),
+    )
+
+    asyncio.run(loop.run(UserMessage("leia", None, "whatsapp", "owner")))
+    asyncio.run(loop.run(UserMessage("oi", None, "whatsapp", "owner")))
+
+    with closing(connect(path)) as c:
+        marks = [
+            (r["role"], r["derived"])
+            for r in c.execute("SELECT role, derived FROM messages ORDER BY id")
+        ]
+    assert marks == [
+        ("user", 0),
+        ("assistant", 1),
+        ("tool", 1),
+        ("assistant", 1),
+        ("user", 0),  # outra sessão, sem nada de fora
+        ("assistant", 0),
+    ]

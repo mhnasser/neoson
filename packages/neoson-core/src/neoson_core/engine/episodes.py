@@ -42,6 +42,8 @@ class Chunk:
     last_id: int
     ended_at: datetime
     messages: tuple[Message, ...]
+    # Alguma resposta do trecho foi escrita com conteúdo de fora no contexto.
+    derived: bool = False
 
 
 class EpisodeStore(Protocol):
@@ -104,9 +106,8 @@ class EpisodeClock:
             transcript = _transcript(chunk.messages)
             # Um token tem bem mais de 2 caracteres: a reserva cobre o pior caso.
             reserved = (len(INSTRUCTIONS) + len(transcript)) // 2 + MAX_OUTPUT_TOKENS
-            episode_id = await self._store.start(
-                chunk, tainted(chunk.messages), reserved, now
-            )
+            external = chunk.derived or tainted(chunk.messages)
+            episode_id = await self._store.start(chunk, external, reserved, now)
             if episode_id is None:
                 break
             attempts += 1

@@ -209,8 +209,10 @@ Ferramentas disponíveis:
 Quando uma conversa passa da janela do histórico (`NEOSON_HISTORY_MAX_MESSAGES`, 40 por padrão),
 o gateway resume em segundo plano, a cada 5 minutos, até as 40 mensagens que saíram dela num
 episódio (resumo, importância de 1 a 5 e as mensagens de origem). Os dois últimos episódios entram
-no prompt da mesma conversa, antes do histórico, como dado. Um trecho com conteúdo de fora conta
-como o histórico: enquanto ele aparece, gravar memória ou tarefa pede o sim do dono. Cada resumo
+no prompt da mesma conversa, antes do histórico, como histórico comprimido (papel de assistente,
+em JSON). Um trecho com conteúdo de fora, ou com respostas escritas quando havia conteúdo de fora
+no contexto, conta como o histórico: enquanto ele aparece, gravar memória ou tarefa pede o sim do
+dono. Cada resumo
 grava tokens e custo e entra no orçamento mensal de fundo; sem preço do modelo, nada é resumido.
 
 - `game_log`, `game_spend`, `game_correct`, `game_report` e `game_setup`: jogo pessoal de missões

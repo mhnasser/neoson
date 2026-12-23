@@ -23,4 +23,11 @@ CREATE TABLE episodes (
     CHECK (status != 'done' OR (summary IS NOT NULL AND importance IS NOT NULL))
 );
 CREATE INDEX episodes_session ON episodes (session_id, id);
+
+-- Resposta escrita com conteúdo de fora no contexto: o episódio que a resumir herda
+-- a marca (a contaminação não some ao virar resumo). Antes desta coluna não se sabia;
+-- na dúvida, as respostas antigas contam como vindas de fora.
+ALTER TABLE messages ADD COLUMN derived INTEGER NOT NULL DEFAULT 0
+    CHECK (derived IN (0, 1));
+UPDATE messages SET derived = 1 WHERE role = 'assistant';
 CREATE INDEX episodes_created ON episodes (created_at);

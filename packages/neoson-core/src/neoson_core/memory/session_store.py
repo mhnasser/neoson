@@ -122,8 +122,8 @@ class SqliteConversationStore:
             for message in record.messages:
                 connection.execute(
                     "INSERT INTO messages (session_id, run_id, role, content,"
-                    " tool_calls, tool_call_id, created_at)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    " tool_calls, tool_call_id, created_at, derived)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         str(record.session_id),
                         str(record.run_id),
@@ -132,6 +132,7 @@ class SqliteConversationStore:
                         _tool_calls_json(message),
                         message.tool_call_id,
                         record.ended_at.isoformat(),
+                        int(record.derived and message.role is not Role.USER),
                     ),
                 )
             for skill in record.skills:
