@@ -85,9 +85,10 @@ def test_a_night_runs_each_step_once_and_sends_one_briefing(tmp_path: Path) -> N
     engine = Engine(["nada", "Fatura do banco vence hoje.", "Dentista às 9h."])
     sleep, notes = cycle(tmp_path / "neoson.db", engine, [NIGHT])
 
-    done = [asyncio.run(sleep.tick()) for _ in range(6)]
+    done = [asyncio.run(sleep.tick()) for _ in range(7)]
 
-    assert done == ["episodes", "memory", "tasks", "inbox", "briefing", None]
+    # Sem autoavaliação ligada, o passo semanal só é pulado.
+    assert done == ["episodes", "memory", "tasks", "inbox", "review", "briefing", None]
     briefing = engine.prompts[2]
     assert "Dentista" in briefing and "#3 Pagar a luz" in briefing
     assert "Fatura do banco" in briefing
@@ -99,7 +100,7 @@ def test_a_failed_step_is_retried_without_redoing_earlier_ones(tmp_path: Path) -
     engine = Engine(["1. Guardar: mora em Campinas", None, None, None, "Bom dia."])
     sleep, notes = cycle(tmp_path / "neoson.db", engine, [NIGHT])
 
-    done = [asyncio.run(sleep.tick()) for _ in range(8)]
+    done = [asyncio.run(sleep.tick()) for _ in range(9)]
 
     # inbox falha 3 vezes, vira `skipped` e o briefing sai mesmo assim.
     assert done == [
@@ -109,6 +110,7 @@ def test_a_failed_step_is_retried_without_redoing_earlier_ones(tmp_path: Path) -
         "inbox",
         "inbox",
         "inbox",
+        "review",
         "briefing",
         None,
     ]

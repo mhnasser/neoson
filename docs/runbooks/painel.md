@@ -33,6 +33,10 @@ aprovações:
   entre caminhos (alternativas com risco, custo, benefício e se dá para desfazer; urgência e
   confiança), com os botões Útil e Não foi útil. As notificações entregues, na aba Tarefas, têm
   os mesmos botões; pelo WhatsApp, basta dizer se o último aviso foi útil.
+  Na mesma aba, a **autoavaliação semanal**: o último relatório (sai na madrugada de segunda) e as
+  propostas de mudança, cada uma com a evidência, a métrica-alvo (valor na proposta → valor
+  medido nas semanas seguintes) e os botões Aceitar e Recusar. Aceitar não muda nada sozinho:
+  a proposta entra na fila de mudanças, feitas por PR ou pela curadoria.
 
 Os passos e códigos estão descritos em [logs e resiliência](logs-e-resiliencia.md#trace-das-execuções).
 

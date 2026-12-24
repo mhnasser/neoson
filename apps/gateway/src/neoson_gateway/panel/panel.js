@@ -540,8 +540,39 @@ const RATINGS = { low: "baixo", medium: "médio", high: "alto" };
 const FEEDBACK = { useful: "útil", not_useful: "não foi útil" };
 
 async function loadAutonomy() {
-  const board = await api("/autonomy");
+  const [board, review] = await Promise.all([api("/autonomy"), api("/self-review")]);
   renderAutonomy(board);
+  renderReview(review);
+}
+
+const PROPOSAL_KINDS = { prompt: "prompt", persona: "persona", skill: "skill", config: "configuração", retrieval: "recuperação da memória" };
+const PROPOSAL_STATES = { pending: "esperando a sua decisão", accepted: "aceita", rejected: "recusada" };
+
+function renderReview(review) {
+  const report = review.report
+    ? el("section", { class: "chart-card" }, el("p", { class: "eyebrow" }, `Relatório de ${new Date(`${review.report_day}T12:00`).toLocaleDateString("pt-BR")}`), el("p", { class: "note-text" }, review.report))
+    : el("p", { class: "hint" }, "O primeiro relatório sai na madrugada de segunda, no ciclo de sono.");
+  $("self-review").replaceChildren(report, ...review.proposals.map((p) => el("article", { class: "action" },
+    el("p", { class: "eyebrow" }, `#${p.id} · ${PROPOSAL_KINDS[p.kind] || p.kind} · ${PROPOSAL_STATES[p.status] || p.status}`),
+    el("h3", {}, p.title),
+    el("p", {}, `Evidência: ${p.evidence}`),
+    el("p", { class: "meta" }, `${p.metric}: ${p.baseline}${p.latest == null ? " (ainda sem nova medição)" : ` → ${p.latest}`} · objetivo: ${p.direction === "down" ? "cair" : "subir"}`),
+    p.status === "pending" ? el("div", { class: "choices" },
+      el("button", { type: "button", class: "deny", on: { click: () => decideProposal(p.id, false) } }, "Recusar"),
+      el("button", { type: "button", class: "approve", on: { click: () => decideProposal(p.id, true) } }, "Aceitar"),
+    ) : null,
+  )));
+}
+
+async function decideProposal(id, accept) {
+  try {
+    await api(`/self-review/proposals/${id}/decision`, { method: "POST", body: JSON.stringify({ accept }) });
+    setStatus(accept ? "Proposta aceita: entra na fila de mudanças." : "Proposta recusada.");
+    await loadAutonomy();
+  } catch (error) {
+    if (error instanceof Unauthorized) return logout("Token recusado.");
+    setStatus(error.message, true);
+  }
 }
 
 function renderAutonomy(board) {

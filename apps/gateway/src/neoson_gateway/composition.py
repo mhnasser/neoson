@@ -60,6 +60,7 @@ from neoson_core.memory.graph_backend import graph_store
 from neoson_core.memory.notifications import SqliteNotificationStore
 from neoson_core.memory.profile import SqliteOwnerProfile
 from neoson_core.memory.search import SqliteHistorySearch
+from neoson_core.memory.self_review import SqliteSelfReview
 from neoson_core.memory.session_store import SqliteConversationStore
 from neoson_core.memory.sleep import SqliteSleepSteps
 from neoson_core.memory.tasks import SqliteTaskStore
@@ -397,6 +398,7 @@ def build_sleep_cycle(
         budget,
         worst_usd=budget.worst_usd or 0.0,
         episodes=episodes,
+        review=SqliteSelfReview(settings.db_path, zone),
     )
 
 

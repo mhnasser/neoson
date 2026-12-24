@@ -5,6 +5,7 @@ Os níveis só mexem em escrita interna; escrita externa segue pedindo aprovaç�
 
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
+from datetime import UTC
 from functools import cache
 from pathlib import Path
 from uuid import UUID
@@ -19,9 +20,13 @@ from neoson_contracts.api.v1.autonomy import (
     DecisionItem,
     FeedbackRequest,
     LevelChange,
+    ProposalDecision,
+    ProposalItem,
+    SelfReviewBoard,
 )
 from neoson_core.engine.autonomy import CATEGORIES, DEFAULT_LEVEL, Category, Feedback
 from neoson_core.memory.autonomy import SqliteAutonomy
+from neoson_core.memory.self_review import SqliteSelfReview
 
 
 def autonomy_router(db: Path, auth: Callable[..., Awaitable[None]]) -> APIRouter:
@@ -33,6 +38,10 @@ def autonomy_router(db: Path, auth: Callable[..., Awaitable[None]]) -> APIRouter
     @cache
     def store() -> SqliteAutonomy:
         return SqliteAutonomy(db)
+
+    @cache
+    def review() -> SqliteSelfReview:
+        return SqliteSelfReview(db, UTC)
 
     async def board() -> AutonomyBoard:
         levels = await store().levels()
@@ -89,6 +98,26 @@ def autonomy_router(db: Path, auth: Callable[..., Awaitable[None]]) -> APIRouter
             notification_id, _feedback(request), request.note
         ):
             raise HTTPException(404, "Aviso não encontrado ou ainda não entregue.")
+
+    @router.get("/self-review", response_model=SelfReviewBoard)
+    async def self_review(response: Response) -> SelfReviewBoard:
+        response.headers["Cache-Control"] = "no-store"
+        latest = await review().latest_report()
+        return SelfReviewBoard(
+            report_day=None if latest is None else latest[0],
+            report=None if latest is None else latest[1],
+            proposals=[
+                ProposalItem.model_validate(asdict(p))
+                for p in await review().proposals()
+            ],
+        )
+
+    @router.post("/self-review/proposals/{proposal_id}/decision", status_code=204)
+    async def decide(
+        request: ProposalDecision, proposal_id: int = PathParam(ge=1)
+    ) -> None:
+        if not await review().decide(proposal_id, request.accept, request.note):
+            raise HTTPException(409, "Proposta inexistente ou já decidida.")
 
     return router
 

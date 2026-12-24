@@ -226,7 +226,13 @@ faltava, com até 3 tentativas por passo:
 2. revê a memória: contradições, fatos novos e mudanças no perfil, só como sugestão;
 3. lista tarefas atrasadas, pausadas ou com erro;
 4. faz a triagem dos e-mails recentes;
-5. escreve o briefing da manhã, que sai pelo WhatsApp quando termina o horário de silêncio.
+5. às segundas, faz a autoavaliação da semana: métricas dos traces (falhas por código e por
+   ferramenta, latência, custo, cache, aprovações negadas, avisos que não foram úteis) viram até 3
+   propostas de mudança de prompt, persona, skill, configuração ou recuperação da memória, cada
+   uma presa a uma métrica que as semanas seguintes medem de novo. O modelo só vê números. O dono
+   aceita ou recusa na aba Decisões do painel, e nada é aplicado sozinho: prompt, persona e
+   configuração mudam por PR, e skill pela curadoria, com avaliação e aprovação;
+6. escreve o briefing da manhã, que sai pelo WhatsApp quando termina o horário de silêncio.
 
 Os passos com modelo rodam sem ferramentas, com os dados no pedido: um e-mail malicioso não tem o
 que acionar, e nada é gravado sem o dono (ele responde "guarde a 1"). Cada passo aparece no painel

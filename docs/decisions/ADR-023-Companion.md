@@ -135,6 +135,19 @@ execução).
 Aprovar falando, com a voz do dono reconhecida, continua fora: depende da escolha do dono e de
 uma nova decisão.
 
+Emenda (2026-12-23): às segundas, o ciclo de sono ganha o passo de autoavaliação, antes do
+briefing.
+
+- **Métricas:** números agregados dos traces dos 7 dias anteriores, com a semana de antes ao
+  lado. O pedido ao modelo não leva conversa nem conteúdo de fora e roda no engine de fundo sem
+  ferramentas, dentro do orçamento.
+- **Propostas:** até 3 (prompt, persona, skill, configuração ou recuperação da memória), cada
+  uma presa a uma métrica da lista e com a direção esperada. Proposta com métrica inventada é
+  descartada. As semanas seguintes medem a métrica de novo, por até 8 semanas.
+- **Decisão:** o dono aceita ou recusa no painel. Nada é aplicado sozinho: prompt, persona e
+  configuração mudam por PR (ADR-007), e skill pela curadoria, com avaliação e aprovação
+  (ADR-008).
+
 ### Identidade e observação
 
 - **Persona:** a personalidade, os valores e o estilo ficam num arquivo versionado, carregado como

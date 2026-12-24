@@ -1,6 +1,6 @@
 """Autonomia pelo painel: níveis por categoria, decisões registradas e feedback."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -48,6 +48,40 @@ class AutonomyBoard(BaseModel):
 
     levels: list[AutonomyLevelItem]
     decisions: list[DecisionItem]
+
+
+class ProposalItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    week: date
+    kind: Literal["prompt", "persona", "skill", "config", "retrieval"]
+    title: str
+    evidence: str
+    metric: str
+    direction: Literal["down", "up"]
+    baseline: float
+    latest: float | None  # medida nas semanas seguintes
+    latest_at: datetime | None
+    status: Literal["pending", "accepted", "rejected"]
+    decided_at: datetime | None
+    note: str | None
+    created_at: datetime
+
+
+class SelfReviewBoard(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    report_day: date | None
+    report: str | None  # o último relatório semanal
+    proposals: list[ProposalItem]
+
+
+class ProposalDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    accept: bool
+    note: str | None = Field(default=None, max_length=300)
 
 
 class LevelChange(BaseModel):
