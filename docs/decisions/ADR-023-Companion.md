@@ -152,7 +152,11 @@ briefing.
 
 - **Persona:** a personalidade, os valores e o estilo ficam num arquivo versionado, carregado como
   prompt de sistema. Mudar a persona é uma mudança de código normal (ADR-007), e trocar o modelo
-  não muda quem o NeoSon é.
+  não muda quem o NeoSon é. Emenda (2026-12-23): a evolução parte das reflexões do NeoSon sobre
+  si. Uma CLI gera a candidata a partir delas, sem fatos do dono, recusando a que perde títulos,
+  perde o nome, cresce demais ou parece ter contato ou documento. A candidata passa pelo dataset
+  de preservação no Router Lab (`--persona`) e vira PR; o merge é o sim do dono
+  ([runbook](../runbooks/evolucao-da-persona.md)).
 - **Perfil do dono:** fica só no banco, nunca no Git.
 - **Trace:** cada execução grava um trace por passo, sem argumentos privados em logs, eventos ou
   vault.

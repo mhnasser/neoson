@@ -238,6 +238,10 @@ Os passos com modelo rodam sem ferramentas, com os dados no pedido: um e-mail ma
 que acionar, e nada é gravado sem o dono (ele responde "guarde a 1"). Cada passo aparece no painel
 como execução de fundo, com custo, e conta no mesmo orçamento mensal.
 
+A persona evolui a partir das reflexões que o NeoSon guarda sobre si. Uma CLI gera uma candidata
+(sem fatos do dono), que passa pelo dataset de preservação no Router Lab (`--persona`) e vira PR
+no `persona.md`. O merge é o sim do dono ([runbook](docs/runbooks/evolucao-da-persona.md)).
+
 - `game_log`, `game_spend`, `game_correct`, `game_report` e `game_setup`: jogo pessoal de missões
   com moedas, consumo, saque e relatório, só pelo chat (fora do microfone do robô e do canal
   `task`); veja o [ADR-025](docs/decisions/ADR-025-Jogo-Pessoal.md).

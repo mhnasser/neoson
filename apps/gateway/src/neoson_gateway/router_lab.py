@@ -5,6 +5,7 @@ import asyncio
 import json
 import sys
 from collections.abc import Sequence
+from functools import partial
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -37,6 +38,7 @@ def build_engine(
     router: Router,
     tools: Sandbox,
     plan: BenchmarkPlan,
+    persona: str | None = None,
 ) -> Engine:
     return AgentLoop(
         provider,
@@ -46,7 +48,7 @@ def build_engine(
         policy=tools.policy,
         clock=lambda: plan.now,
         store=SqliteConversationStore(path),
-        system_prompt=system_prompt(),
+        system_prompt=system_prompt(persona),
     )
 
 
@@ -84,14 +86,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--live", action="store_true", help="habilita plano openai e API real"
     )
+    parser.add_argument(
+        "--persona",
+        type=Path,
+        help="persona candidata no lugar do persona.md (dataset de preservação)",
+    )
     args = parser.parse_args(argv)
     try:
         dataset, plan = load_dataset(args.dataset), load_plan(args.plan)
         if (plan.mode == "openai") != args.live:
             raise ValueError("Modo do plano e --live incompatíveis.")
         # Provider é construído apenas depois de validar o plano; sem chamada aqui.
+        persona = (
+            None if args.persona is None else args.persona.read_text(encoding="utf-8")
+        )
         runner = RouterBenchmark(
-            EvaluationStore(args.db), build_engine, build_provider(plan)
+            EvaluationStore(args.db),
+            partial(build_engine, persona=persona),
+            build_provider(plan),
         )
         report = asyncio.run(runner.run(dataset, plan, args.request_id or uuid4()))
         print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))

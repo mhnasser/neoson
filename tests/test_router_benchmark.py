@@ -456,6 +456,11 @@ def test_cli_offline_is_idempotent_and_live_requires_flag(
     assert first == json.loads(capsys.readouterr().out)
     assert main([*args, "--live"]) == 1
     assert "não concluído" in capsys.readouterr().err
+    # Candidata da evolução da persona no lugar do persona.md.
+    persona = tmp_path / "candidata.md"
+    persona.write_text("# Identidade do NeoSon\n\nOutra versão.\n", encoding="utf-8")
+    other = [*args[:-1], str(uuid4()), "--persona", str(persona)]
+    assert main(other) == 0
 
 
 def test_savings_only_when_both_arms_pass_with_known_comparable_cost(
