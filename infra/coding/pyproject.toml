@@ -1,6 +1,6 @@
 # Padrões do NeoSon para o código escrito no sandbox (harness de coding, ADR-026).
-# O harness copia este arquivo por cima do que houver na pasta antes de cada conferência:
-# as regras são as do repositório e o rascunho não as afrouxa.
+# Instalado só para leitura em /usr/local/lib/neoson-sandbox/coding/. Os gates o recebem
+# explicitamente (--config, --config-file, -c): configuração da pasta do rascunho não vale.
 [project]
 name = "rascunho"
 version = "0.0.0"

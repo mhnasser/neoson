@@ -72,6 +72,9 @@ class FunctionRequest(Tool[RequestArguments]):
                     summary="O sandbox está desligado; peça a função sem rascunho."
                 )
             try:
+                # O retrato vem antes de qualquer código do rascunho rodar (o pytest
+                # roda): o que fica no pedido é o que o ruff e o mypy conferiram.
+                draft = await collect(self._runner, context, arguments.draft_folder)
                 found = await check(self._runner, context, arguments.draft_folder)
                 if not found.passed:
                     # Só os estados: a saída do sandbox é conteúdo de fora, e esta
@@ -81,7 +84,6 @@ class FunctionRequest(Tool[RequestArguments]):
                         "code_check para ver os erros, corrija e peça de novo.\n"
                         + found.states
                     )
-                draft = await collect(self._runner, context, arguments.draft_folder)
             except SandboxBusy:
                 return ToolOutput(summary=BUSY)
             draft = draft[:MAX_DRAFT]

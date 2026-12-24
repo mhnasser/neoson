@@ -1,12 +1,11 @@
 """Harness de coding do NeoSon (ADR-026, mudança 2 do aceite).
 
 O código que o NeoSon escreve no sandbox (com `file_write`) é conferido pelos padrões
-do repositório: Ruff (lint e formatação), mypy estrito e pytest. A configuração do
-projeto é copiada por cima da pasta antes de cada conferência, e o resultado volta gate
-a gate. Roda sem rede: conferir não precisa de internet.
+do repositório: Ruff (lint e formatação), mypy estrito e pytest, com a configuração do
+projeto lida de um caminho do root. Cada gate é um job, e o resultado volta gate a gate.
+Roda sem rede: conferir não precisa de internet.
 """
 
-import re
 from dataclasses import dataclass
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,24 +15,22 @@ from neoson_core.engine.tools import RiskLevel, ToolContext
 from neoson_core.tools.registry import Tool, ToolOutput
 from neoson_core.tools.sandbox import BUSY
 
-GATES = ("ruff", "format", "mypy", "pytest")
 FOLDER = r"^[A-Za-z0-9_][A-Za-z0-9_-]{0,59}$"
 TEMPLATE = "/usr/local/lib/neoson-sandbox/coding/pyproject.toml"
 PYTHON = "/opt/neoson-sandbox/coding/bin/python"
-SHOWN = 8000
-MARK = re.compile(r"^=== (ruff|format|mypy|pytest): (-?\d+)$", re.M)
+SHOWN = 2000  # caracteres de cada gate que voltam ao modelo
+# Um job por gate e o veredito pelo código de saída: o rascunho não forja o resultado
+# imprimindo texto. A configuração vem do caminho do root (`--config`, `-c`), não da
+# pasta, e `-P` impede que um arquivo do rascunho sombreie o ruff ou o mypy. Ruff e mypy
+# nunca executam o rascunho; o pytest executa, por definição.
+GATES = {
+    "ruff": f"{PYTHON} -P -m ruff check --no-cache --config {TEMPLATE} .",
+    "format": f"{PYTHON} -P -m ruff format --check --no-cache --config {TEMPLATE} .",
+    "mypy": f"{PYTHON} -P -m mypy --config-file {TEMPLATE} --cache-dir=/tmp/mypy .",
+    "pytest": f"{PYTHON} -P -m pytest -c {TEMPLATE} --rootdir . -p no:cacheprovider",
+}
 # A pasta já passou pelo FOLDER (sem espaço, aspas nem barra): pode entrar no comando.
-CHECK = (
-    "cd -- {folder} 2>/dev/null || "
-    '{{ echo "pasta não encontrada: {folder}"; exit 2; }}\n'
-    f"cp -f {TEMPLATE} pyproject.toml\n"
-    'gate() {{ name=$1; shift; out=$("$@" 2>&1); code=$?; echo "=== $name: $code"; '
-    "printf '%s\\n' \"$out\" | tail -n 40; }}\n"
-    f"gate ruff {PYTHON} -m ruff check --no-cache .\n"
-    f"gate format {PYTHON} -m ruff format --check --no-cache .\n"
-    f"gate mypy {PYTHON} -m mypy --cache-dir=/tmp/mypy .\n"
-    f"gate pytest {PYTHON} -m pytest\n"
-)
+GATE = "cd -- {folder} || exit 2\n{command} 2>&1 | tail -n 40\nexit ${{PIPESTATUS[0]}}"
 # Junta os arquivos Python do rascunho, para o pedido de função levar o código.
 COLLECT = (
     "cd -- {folder} && find . -name '*.py' -not -path './.*' | sort | "
@@ -50,34 +47,37 @@ class CheckReport:
     text: str
 
 
-def report(result: SandboxResult) -> CheckReport:
-    codes = {m.group(1): int(m.group(2)) for m in MARK.finditer(result.stdout)}
-    passed = len(codes) == len(GATES) and not any(codes.values())
-    lines = []
+def report(results: dict[str, SandboxResult]) -> CheckReport:
+    codes = {gate: result.exit_code for gate, result in results.items()}
+    passed = set(codes) == set(GATES) and not any(codes.values())
+    lines, details = [], []
     for gate in GATES:
         code = codes.get(gate)
         state = "não rodou" if code is None else "ok" if code == 0 else "falhou"
         hint = HINTS.get(gate, {}).get(code or 0)
         lines.append(f"{gate}: {state}" + (f" ({hint})" if hint else ""))
-    errors = f"\n--- erros ---\n{result.stderr}" if result.stderr else ""
-    detail = result.stdout + errors
-    cut = detail if len(detail) <= SHOWN else detail[:SHOWN] + "\n[...]"
+        if code:
+            out = (results[gate].stdout + results[gate].stderr).strip()
+            cut = out if len(out) <= SHOWN else out[:SHOWN] + "\n[...]"
+            details.append(f"--- {gate} ---\n{cut}")
     verdict = "Passou em todos os gates." if passed else "Não passou nos gates."
     states = f"{verdict}\n" + "\n".join(lines)
-    return CheckReport(passed, codes, states, f"{states}\n{cut}")
+    return CheckReport(passed, codes, states, "\n".join([states, *details]))
 
 
 async def check(
     runner: SandboxRunner, context: ToolContext, folder: str
 ) -> CheckReport:
-    result = await runner.run(
-        context.session_id,
-        "shell",
-        CHECK.format(folder=folder),
-        timeout=120,
-        network=False,
-    )
-    return report(result)
+    results = {}
+    for gate, command in GATES.items():
+        results[gate] = await runner.run(
+            context.session_id,
+            "shell",
+            GATE.format(folder=folder, command=command),
+            timeout=120,
+            network=False,
+        )
+    return report(results)
 
 
 async def collect(runner: SandboxRunner, context: ToolContext, folder: str) -> str:
