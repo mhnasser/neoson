@@ -829,7 +829,7 @@ class AgentLoop:
                 # Na voz, o filho segue sem ferramentas: cada leitura seria mais uma
                 # ida ao modelo no caminho da fala.
                 tools=None if run.channel == "voice" else self._tools,
-                context=ToolContext(run.context.run_id, run.context.session_id),
+                context=run.tool_context(),
                 on_usage=charge,
             )
             status = "ok"
@@ -1013,12 +1013,17 @@ class _Run:
             # O custo é calculado com um único modelo por execução.
             self.usage_complete = False
 
-    async def execute(self, tools: ToolCatalog, call: ToolCall) -> ToolResult:
-        context = ToolContext(
+    def tool_context(self) -> ToolContext:
+        """Um só lugar monta o contexto das ferramentas, do pai e dos filhos."""
+        return ToolContext(
             run_id=self.context.run_id,
             session_id=self.context.session_id,
+            # Tarefa de fundo, sem ninguém olhando: sandbox sem rede e web só da lista.
             offline=self.channel == "task",
         )
+
+    async def execute(self, tools: ToolCatalog, call: ToolCall) -> ToolResult:
+        context = self.tool_context()
         began = _begin()
         try:
             result = await asyncio.wait_for(

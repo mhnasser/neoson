@@ -96,6 +96,9 @@ def test_composition_registers_search_only_with_the_key(
     monkeypatch.setenv("OPENAI_API_KEY", "chave-ficticia")
     monkeypatch.setenv("NEOSON_LLM_MODEL", "modelo-x")
     monkeypatch.setenv("NEOSON_DB_PATH", str(tmp_path / "neoson.db"))
+    monkeypatch.setenv(
+        "NEOSON_WEB_FETCH_ENABLED", "false"
+    )  # opcional, ligada por padrão
 
     def names() -> set[str]:
         settings = load_settings(env_file=None)

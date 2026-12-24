@@ -188,6 +188,9 @@ def test_skills_may_only_declare_the_tools_the_gateway_registers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("NEOSON_DB_PATH", str(tmp_path / "neoson.db"))
+    monkeypatch.setenv(
+        "NEOSON_WEB_FETCH_ENABLED", "false"
+    )  # opcional, ligada por padrão
     settings = load_settings(env_file=None)
     tools = build_tools(
         settings, SqliteCuratedMemory(settings.db_path), lambda: datetime.now(UTC)

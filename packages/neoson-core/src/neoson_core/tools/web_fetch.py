@@ -104,7 +104,9 @@ class WebFetcher:
         current = url
         for _ in range(MAX_REDIRECTS + 1):
             if allow is not None and not allow(urlsplit(current).hostname or ""):
-                raise FetchRejected("tarefa de fundo só lê os domínios liberados.")
+                raise FetchRejected(
+                    "destino fora dos domínios permitidos; peça a URL final de novo."
+                )
             target, host, sni = await self._pin(current)
             headers = {"Host": host, "Accept": ", ".join(TEXT_TYPES)}
             extensions = {"sni_hostname": sni} if sni else {}
@@ -251,16 +253,26 @@ class WebFetch(Tool[WebFetchArguments]):
         host = urlsplit(arguments.url).hostname or ""
         return RiskLevel.READ if host_allowed(host, self._domains) else self.risk
 
+    def _allow(self, url: str, context: ToolContext) -> Callable[[str], bool] | None:
+        """Quais nomes cada salto pode ter.
+
+        Fundo: só a lista, mesmo no modo aberto (nada sai pela URL para um endereço
+        qualquer). Restrito: a lista ou o nome aprovado. Aberto, na conversa: qualquer
+        página pública.
+        """
+        if context.offline:
+            return lambda host: host_allowed(host, self._domains)
+        if self._open:
+            return None
+        approved = (urlsplit(url).hostname or "").lower()
+        return lambda host: (
+            host_allowed(host, self._domains) or host.lower() == approved
+        )
+
     async def run(
         self, arguments: WebFetchArguments, context: ToolContext
     ) -> ToolOutput:
-        # Tarefa de fundo, sem ninguém olhando: só os domínios liberados, mesmo no modo
-        # aberto (nada sai pela URL para um endereço qualquer).
-        allow = (
-            (lambda host: host_allowed(host, self._domains))
-            if context.offline
-            else None
-        )
+        allow = self._allow(arguments.url, context)
         try:
             page = await self._fetcher.fetch(arguments.url, allow)
         except FetchRejected as reason:

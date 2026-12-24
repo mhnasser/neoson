@@ -23,7 +23,7 @@ from neoson_core.engine import (
 from neoson_core.infrastructure.config import ConfigError, load_settings
 from neoson_core.memory.curated import SqliteCuratedMemory
 from neoson_core.memory.session_store import SqliteConversationStore
-from neoson_core.providers.fake import ScriptedProvider, call_tool, reply
+from neoson_core.providers.fake import FAKE_MODEL, ScriptedProvider, call_tool, reply
 from neoson_core.routing.rules import RulesRouter
 from neoson_core.skills.loader import package_from_texts
 from neoson_core.tools.registry import ToolRegistry
@@ -329,7 +329,7 @@ def test_background_tasks_read_only_listed_domains_even_when_open() -> None:
         call = ToolCall("w", "web_fetch", {"url": url})
         return asyncio.run(registry.execute(call, context)).summary
 
-    assert "domínios liberados" in read("http://loja.example/", offline)
+    assert "domínios permitidos" in read("http://loja.example/", offline)
     assert not site.requests
     assert "Olá" in read("http://docs.example.org/", offline)
     assert "Olá" in read(
@@ -358,3 +358,58 @@ def test_an_explicit_allowlist_keeps_the_restricted_mode(
     assert mode() is RiskLevel.SENSITIVE_WRITE  # a lista explícita vale
     monkeypatch.setenv("NEOSON_WEB_FETCH_OPEN", "true")
     assert mode() is RiskLevel.READ
+
+
+def test_restricted_mode_keeps_redirects_on_the_approved_host() -> None:
+    site = Site(
+        {"/": httpx2.Response(302, headers={"location": "http://outro.example/"})}
+    )
+    tool = WebFetch(
+        fetcher(site, {"aprovado.example": [PUBLIC], "outro.example": [PUBLIC]})
+    )
+
+    out = asyncio.run(
+        ToolRegistry([tool]).execute(
+            ToolCall("w", "web_fetch", {"url": "http://aprovado.example/"}),
+            ToolContext(run_id=uuid4(), session_id=uuid4()),
+        )
+    )
+
+    assert "domínios permitidos" in out.summary and len(site.requests) == 1
+
+
+def test_a_delegated_child_in_a_task_run_inherits_offline(tmp_path: Path) -> None:
+    from neoson_core.engine import LLMRequest, LLMResponse, Message, Usage
+    from neoson_core.engine.delegation import CHILD_READ_SYSTEM, DelegationLimits
+
+    site = Site({"/": html()})
+    tool = WebFetch(fetcher(site, {"loja.example": [PUBLIC]}), open_reading=True)
+    delegate = ToolCall("d1", "delegate", {"task": "preço", "context": ""})
+    parent = [
+        LLMResponse(
+            Message(Role.ASSISTANT, "", tool_calls=(delegate,)),
+            Usage(1, 1, 0),
+            FAKE_MODEL,
+        ),
+        reply("Pronto."),
+    ]
+    child = [call_tool("web_fetch", {"url": "http://loja.example/"}), reply("Sem.")]
+
+    class Provider:
+        async def complete(self, request: LLMRequest) -> LLMResponse:
+            if request.messages[0].content == CHILD_READ_SYSTEM:
+                return child.pop(0)
+            return parent.pop(0)
+
+    loop = AgentLoop(
+        Provider(),
+        RulesRouter("balanced"),
+        Budget(5, 10),
+        tools=ToolRegistry([tool]),
+        store=SqliteConversationStore(tmp_path / "neoson.db"),
+        delegation_limits=DelegationLimits(),
+    )
+
+    asyncio.run(loop.run(UserMessage("Rotina", channel="task")))
+
+    assert not site.requests  # o filho herda o fundo: só a lista, que está vazia

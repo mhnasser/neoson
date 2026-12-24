@@ -119,6 +119,9 @@ def test_composition_registers_weather_only_with_both_coordinates(
     monkeypatch.setenv("OPENAI_API_KEY", "chave-ficticia")
     monkeypatch.setenv("NEOSON_LLM_MODEL", "modelo-x")
     monkeypatch.setenv("NEOSON_DB_PATH", str(tmp_path / "neoson.db"))
+    monkeypatch.setenv(
+        "NEOSON_WEB_FETCH_ENABLED", "false"
+    )  # opcional, ligada por padrão
 
     def names() -> tuple[set[str], str]:
         settings = load_settings(env_file=None)
