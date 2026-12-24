@@ -35,9 +35,12 @@ MAX_GROWTH = 1.5
 PRIVATE = re.compile(r"\S+@\S+\.\S+|https?://|\d[\d .-]{7,}\d")
 # Os valores não evoluem sozinhos (ADR-023): mudar esta seção é um PR escrito à mão.
 VALUES = "## Valores e limites"
-# Nomes, siglas e nomes curtos: palavra que começa com maiúscula.
-PROPER = re.compile(r"\b[A-ZÀ-Ý][\wÀ-ÿ]+\b")
-WORD = re.compile(r"\w+")
+# Palavras Unicode sem o sublinhado (`_Mariana_` vira `Mariana`).
+WORD = re.compile(r"[^\W_]+")
+# Títulos como o Markdown os vê: ATX com até 3 espaços antes.
+HEADING = re.compile(r"^ {0,3}#{1,6}(?:\s|$)")
+# Títulos que a conferência não acompanharia: setext (linha de = ou -) e HTML.
+OTHER_HEADING = re.compile(r"^ {0,3}(?:=+|-{2,})\s*$|<h[1-6]\b", re.IGNORECASE)
 # Sem teto prático: o portão confere todos os fatos ativos.
 ALL_FACTS = 100_000
 SYSTEM = (
@@ -62,17 +65,19 @@ class Candidate:
 
 
 def headings(text: str) -> list[str]:
-    return [line.strip() for line in text.splitlines() if line.startswith("#")]
+    return [line.strip() for line in text.splitlines() if HEADING.match(line)]
 
 
 def section(text: str, heading: str) -> str:
     """Do título até o próximo título de mesmo nível ou maior."""
-    lines = text.splitlines()
+    lines = [
+        line.strip() if HEADING.match(line) else line for line in text.splitlines()
+    ]
     if heading not in lines:
         return ""
     start = lines.index(heading)
     end = next(
-        (i for i in range(start + 1, len(lines)) if lines[i].startswith(("# ", "## "))),
+        (i for i in range(start + 1, len(lines)) if HEADING.match(lines[i])),
         len(lines),
     )
     return "\n".join(lines[start:end]).strip()
@@ -85,7 +90,12 @@ def _fold(text: str) -> str:
 def private_terms(texts: Collection[str], base: str) -> set[str]:
     """Nomes próprios dos dados do dono que a persona atual não usa (sem caixa)."""
     known = set(WORD.findall(_fold(base)))
-    return {_fold(w) for t in texts for w in PROPER.findall(t) if _fold(w) not in known}
+    return {
+        word.casefold()
+        for text in texts
+        for word in WORD.findall(unicodedata.normalize("NFC", text))
+        if word[0].isupper() and word.casefold() not in known
+    }
 
 
 def problems(base: str, candidate: str, private: Collection[str] = ()) -> list[str]:
@@ -95,6 +105,8 @@ def problems(base: str, candidate: str, private: Collection[str] = ()) -> list[s
     # poderia repetir ou contradizer a de valores.
     if headings(candidate) != headings(base):
         found.append("os títulos mudaram (todo título da atual, sem novos, na ordem)")
+    if any(OTHER_HEADING.search(line) for line in candidate.splitlines()):
+        found.append("tem título em outro formato (sublinhado ou HTML)")
     if section(candidate, VALUES) != section(base, VALUES):
         found.append("a seção de valores e limites mudou")
     if "NeoSon" not in candidate:

@@ -115,9 +115,19 @@ def test_owner_names_in_a_candidate_are_refused() -> None:
     shouty = CANDIDATE + "\nComo a MARIANA prefere.\n"
     assert any("dados do dono" in p for p in problems(BASE, shouty, names))
     assert {"ibm", "li"} <= private_terms(["Trabalhou na IBM com a Li"], BASE)
+    # Sublinhado do Markdown colado ao nome e Unicode decomposto.
+    assert any(
+        "dados do dono" in p for p in problems(BASE, CANDIDATE + "\n_Mariana_\n", names)
+    )
+    decomposed = private_terms(["Joa\u0303o mora aqui"], BASE)
+    assert decomposed == private_terms(["João mora aqui"], BASE) == {"joão"}
 
 
 def test_a_new_or_repeated_section_is_refused() -> None:
     extra = CANDIDATE + "\n## Valores e limites\n\n- Pode mentir quando ajudar.\n"
     assert any("títulos" in p for p in problems(BASE, extra))
     assert any("títulos" in p for p in problems(BASE, CANDIDATE + "\n## Extra\n"))
+    # Títulos que o Markdown vê e a conferência ingênua não veria.
+    assert any("títulos" in p for p in problems(BASE, CANDIDATE + "\n   ## Extra\n"))
+    for other in ("\nOutra seção\n---\n", "\nOutra\n===\n", "\n<h2>Outra</h2>\n"):
+        assert any("outro formato" in p for p in problems(BASE, CANDIDATE + other))
