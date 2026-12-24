@@ -128,9 +128,18 @@ os tokens para fora ou travar a Pi no meio de uma conversa.
 
 A aprovação do envio fica presa à URL, aos campos com os valores e a uma impressão do formulário,
 e não ao hash da captura de tela. Uma captura muda a cada carga (anúncios, animações, horário), o
-que invalidaria quase toda aprovação. A impressão é o SHA-256 da URL final, do HTML de cada campo e
-do botão de envio, lido antes de preencher, e dos valores. A captura continua indo ao dono com o
-pedido. No envio, o job carrega a página de novo, refaz a impressão e só clica se ela for igual.
+que invalidaria quase toda aprovação.
+
+- **Impressão:** SHA-256 da URL final, do HTML e do valor de cada campo, do HTML do botão e do
+  formulário dele: destino (`action`/`formaction`), método, alvo e nome e tipo de todos os
+  controles, inclusive ocultos. Os valores ocultos mudam a cada carga e ficam de fora.
+- **Destino à vista:** o resumo do preenchimento mostra para onde o formulário vai.
+- **Offline ao preencher:** a página fica sem rede antes do primeiro campo, então nada do que é
+  digitado sai sem o sim. No envio aprovado, o job carrega a página, preenche offline, refaz a
+  impressão e só volta a rede e clica se ela for igual.
+- **Sandbox do Chromium:** desligado, porque precisa de namespaces que a unidade proíbe. Quem isola
+  é a unidade do systemd, e cada job (navegador ou terminal) só vê o workspace da própria conversa
+  (`TemporaryFileSystem` sobre os workspaces e `BindPaths` do atual).
 
 Fica como estava: tarefas de fundo nunca enviam, o sandbox não recebe senhas nem cookies, e nada
 disputa com a voz.

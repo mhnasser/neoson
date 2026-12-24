@@ -7,7 +7,9 @@ como JSON na entrada. A saída é um JSON com a URL final, o título, o texto da
 impressão do formulário e, quando pedida, a captura em JPEG (base64).
 
 Ações: `read` lê; `fill` preenche sem enviar; `submit` preenche de novo, confere a
-impressão aprovada pelo dono e só então clica no envio.
+impressão aprovada pelo dono e só então clica no envio. Preencher acontece com a página
+offline: nada do que é digitado sai antes do sim. O Chromium roda sem o sandbox próprio
+(precisa de namespaces, que a unidade proíbe); quem isola é a unidade do systemd.
 """
 
 import base64
@@ -40,15 +42,35 @@ def element(page: Page, selector: str) -> Locator:
     return page.locator(selector).first
 
 
-def fingerprint(page: Page, fields: list[dict[str, str]], submit: str) -> str:
-    """URL, estrutura dos campos e do botão (antes de preencher) e os valores."""
+# Para onde o botão manda o formulário e quais controles vão junto (nomes e tipos,
+# inclusive ocultos; os valores ocultos mudam a cada carga e ficam de fora).
+FORM = """b => {
+  const f = b.form;
+  const pick = (attr, own, of) => b.getAttribute(attr) ? own : (f ? of : "");
+  return JSON.stringify({
+    action: pick("formaction", b.formAction, f && f.action),
+    method: pick("formmethod", b.formMethod, f && f.method),
+    target: pick("formtarget", b.formTarget, f && f.target),
+    controls: f
+      ? Array.from(f.elements).map(e => [e.name || "", e.type || e.tagName])
+      : [],
+  });
+}"""
+
+
+def fingerprint(
+    page: Page, fields: list[dict[str, str]], submit: str
+) -> tuple[str, str]:
+    """URL, HTML e valores dos campos, e o destino e os controles do formulário."""
     digest = hashlib.sha256(page.url.encode())
-    for selector, value in [(f["selector"], f["value"]) for f in fields] + [
-        (submit, "")
-    ]:
-        html = element(page, selector).evaluate("e => e.outerHTML")
-        digest.update(f"\0{selector}\0{html}\0{value}".encode())
-    return digest.hexdigest()
+    for item in fields:
+        html = element(page, item["selector"]).evaluate("e => e.outerHTML")
+        digest.update(f"\0{item['selector']}\0{html}\0{item['value']}".encode())
+    button = element(page, submit)
+    form = button.evaluate(FORM)
+    digest.update(f"\0{submit}\0{button.evaluate('e => e.outerHTML')}\0{form}".encode())
+    destination = json.loads(form)["action"] or "definido pelo JavaScript da página"
+    return digest.hexdigest(), destination
 
 
 def put(target: Locator, value: str) -> None:
@@ -80,12 +102,16 @@ def browse(url: str, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         settle(page)
         result: dict[str, Any] = {}
         if action in ("fill", "submit"):
-            result["fingerprint"] = fingerprint(page, fields, submit)
-            if action == "submit" and result["fingerprint"] != request.get("expect"):
-                return 3, {"error": "changed", **result}
+            page.context.set_offline(True)
             for item in fields:
                 put(element(page, item["selector"]), item["value"])
+            result["fingerprint"], result["destination"] = fingerprint(
+                page, fields, submit
+            )
             if action == "submit":
+                if result["fingerprint"] != request.get("expect"):
+                    return 3, {"error": "changed", **result}
+                page.context.set_offline(False)
                 element(page, submit).click()
                 page.wait_for_timeout(1000)
                 settle(page)

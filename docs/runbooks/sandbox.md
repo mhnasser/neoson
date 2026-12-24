@@ -14,8 +14,8 @@ Decisão na [ADR-026](../decisions/ADR-026-Sandbox-na-Pi.md). As ferramentas sã
 Tudo roda como o usuário `neoson-sandbox`, numa unidade transitória do systemd por job, com as
 seguintes condições:
 
-- **Workspace:** só a pasta da conversa (`/var/lib/neoson-sandbox/ws/<sessão>`) é gravável. Ela
-  dura um dia sem uso.
+- **Workspace:** só a pasta da conversa (`/var/lib/neoson-sandbox/ws/<sessão>`) é gravável e
+  visível; as das outras conversas somem do job. Ela dura um dia sem uso.
 - **Sem segredos:** o job não vê o home do dono, o banco, o `server.env` nem os outros processos.
 - **Rede:** a internet pública está liberada (só IPv4). A rede da casa, a própria Pi
   (`localhost`), link-local, multicast e todo o IPv6 ficam bloqueados. O DNS vai a resolvedores
@@ -65,11 +65,13 @@ NEOSON_SANDBOX_BROWSER_ENABLED=true
 
 ### Envio de formulário
 
-1. `browser_fill` preenche e tira a captura, que vai junto com a resposta no WhatsApp. A
-   impressão é o hash da URL, do HTML dos campos e do botão (antes de preencher) e dos valores.
+1. `browser_fill` preenche com a página offline (nada do que é digitado sai) e tira a captura,
+   que vai junto com a resposta no WhatsApp, com o destino do envio. A impressão é o hash da URL,
+   do HTML e do valor dos campos, do botão e do formulário dele (destino, método e nome e tipo de
+   todos os controles, inclusive ocultos).
 2. `browser_submit` leva a URL, os campos e a impressão, e o cartão de aprovação mostra tudo.
-3. Aprovado, o job carrega a página de novo, refaz a impressão e só clica se ela for igual. Se a
-   página mudou, nada é enviado.
+3. Aprovado, o job carrega a página de novo, preenche offline, refaz a impressão e só volta a rede
+   e clica se ela for igual. Se a página mudou, nada é enviado.
 
 Sites com proteção contra robôs (Cloudflare, por exemplo) podem bloquear o navegador; o NeoSon
 não tenta contornar.

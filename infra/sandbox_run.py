@@ -158,6 +158,9 @@ def unit_argv(
         "RestrictNamespaces=yes",
         "CapabilityBoundingSet=",
         "AmbientCapabilities=",
+        # As outras conversas somem: o mesmo usuário não lê o workspace alheio.
+        f"TemporaryFileSystem={WORKSPACES.as_posix()}:ro",
+        f"BindPaths={home}",
         f"ReadWritePaths={home}",
         f"BindReadOnlyPaths={RESOLV}:/etc/resolv.conf",
         f"MemoryMax={memory}",

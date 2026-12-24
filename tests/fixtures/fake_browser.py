@@ -23,6 +23,7 @@ def main() -> int:
         page["fingerprint"] = hashlib.sha256(
             json.dumps([url, request["fields"], request["submit"]]).encode()
         ).hexdigest()
+        page["destination"] = url + "/enviado"
         if action == "submit":
             if "mudou" in url or page["fingerprint"] != request.get("expect"):
                 sys.stdout.write(json.dumps({"error": "changed", **page}))

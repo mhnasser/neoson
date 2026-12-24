@@ -182,12 +182,16 @@ class BrowserFill(_Browser[FillArguments]):
         )
         return ToolOutput(
             summary=(
-                f"Formulário preenchido e NÃO enviado. {sent}Para enviar, chame "
+                f"Formulário preenchido e NÃO enviado. {sent}"
+                f"Destino do envio: {page.get('destination')}. Para enviar, chame "
                 "browser_submit com a mesma URL, os mesmos campos e "
                 f"fingerprint={page.get('fingerprint')}; o dono confirma antes.\n"
                 + _page(page)
             ),
-            data={"fingerprint": page.get("fingerprint")},
+            data={
+                "fingerprint": page.get("fingerprint"),
+                "destination": page.get("destination"),
+            },
         )
 
 

@@ -55,6 +55,8 @@ def test_the_browser_unit_runs_the_fixed_script_with_room_for_chromium() -> None
 
     properties = {argv[i + 1] for i, item in enumerate(argv) if item == "-p"}
     assert {"TasksMax=256", "MemoryMax=1G", "ProtectHome=yes"} <= properties
+    assert "TemporaryFileSystem=/var/lib/neoson-sandbox/ws:ro" in properties
+    assert f"BindPaths=/var/lib/neoson-sandbox/ws/{SESSION}" in properties
     assert argv[-4:] == [*sandbox_run.BROWSER, FORM]
 
 
@@ -93,6 +95,7 @@ def test_filling_never_sends_and_submitting_needs_the_same_fingerprint(
     )
     fingerprint = str(filled.data["fingerprint"])
     assert "NÃO enviado" in filled.summary and len(fingerprint) == 64
+    assert f"Destino do envio: {FORM}/enviado" in filled.summary
     assert len(media.outputs_for_run(str(ctx.run_id))) == 1
 
     submit = BrowserSubmit(runner)
