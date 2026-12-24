@@ -246,7 +246,8 @@ class NoteSearch(Tool[NoteSearchArguments]):
 class NoteCategoryCreate(Tool[NoteCategoryArguments]):
     name = "note_category_create"
     description = (
-        "Cria uma categoria de anotações (uma pasta no vault) quando o dono pedir."
+        "Cria uma categoria de anotações (uma seção nas páginas do Diário) quando o "
+        "dono pedir."
     )
     risk = RiskLevel.READ
     arguments = NoteCategoryArguments

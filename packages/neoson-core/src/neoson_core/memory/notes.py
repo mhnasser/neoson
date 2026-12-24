@@ -1,8 +1,9 @@
-"""Anotações em SQLite (implementa `NoteStore`) e as notas no vault (`Notas/`).
+"""Anotações em SQLite (implementa `NoteStore`) e o Diário no vault (`Notas/Diário/`).
 
-Cada nota vira `Notas/<Categoria>/<AAAA-MM-DD> <Título>.md`, com a lista das notas que
-têm assunto em comum, de qualquer categoria: no grafo do Obsidian, só notas ligadas
-entre si. A pasta é gerada a partir do banco; mudar uma nota é pedir ao NeoSon.
+Cada dia com alguma anotação vira `Notas/Diário/<AAAA-MM-DD>.md`, com as entradas do dia
+por categoria (Acontecimentos, Ideias, Reflexões…), ligado ao dia anterior, ao seguinte
+e aos dias com assunto em comum. A pasta é gerada a partir do banco; mudar uma entrada
+é pedir ao NeoSon.
 """
 
 import asyncio
@@ -10,7 +11,7 @@ import json
 import re
 import sqlite3
 from collections.abc import Sequence
-from contextlib import closing
+from contextlib import closing, suppress
 from datetime import date, datetime, tzinfo
 from pathlib import Path
 from uuid import UUID
@@ -26,8 +27,10 @@ from neoson_core.memory.wiki import md_text, safe_name, write_pages
 from neoson_core.telemetry.vault import frontmatter
 
 ROOT = Path("Notas")
-# shortcut: uma nota liga no máximo a 20 outras; com assuntos muito repetidos, o grafo
-# perde ligações mais antigas. Subir o limite se faltar conexão.
+DIARY = ROOT / "Diário"
+ACCOUNTS = "acontecimentos"  # chave da categoria que abre o dia
+# shortcut: uma nota ou um dia liga no máximo a 20 outros; com assuntos muito
+# repetidos, o grafo perde ligações mais antigas. Subir o limite se faltar conexão.
 MAX_RELATED = 20
 MAX_TEXT = 8000
 # Pastas que o Windows não abre (o espelho do vault fica no PC).
@@ -276,74 +279,114 @@ class SqliteNoteStore:
 def export_notes(
     connection: sqlite3.Connection, vault: Path, zone: tzinfo
 ) -> list[Path]:
-    categories = [
-        row[0] for row in connection.execute("SELECT name FROM note_categories")
-    ]
-    notes = [
-        _note(row)
-        for row in connection.execute(
-            _NOTE + " WHERE n.status = 'active' ORDER BY n.created_at, n.id"
+    # Acontecimentos abrem o dia; as outras seções na ordem em que foram criadas.
+    order = {
+        name: (key != ACCOUNTS, category_id)
+        for name, key, category_id in connection.execute(
+            "SELECT name, key, id FROM note_categories"
         )
-    ]
-    paths: dict[int, Path] = {}
-    used: set[Path] = set()
-    for note in notes:
-        # Nomes vindos do banco passam pelo mesmo filtro: nunca um caminho cru.
-        day = f"{note.created_at.astimezone(zone):%Y-%m-%d}"
-        path = ROOT / safe_name(note.category) / f"{day} {safe_name(note.title)}.md"
-        if path in used:  # mesmo dia e mesmo título
-            path = path.with_name(f"{path.stem} (#{note.id}).md")
-        used.add(path)
-        paths[note.id] = path
-    # Por assunto: cada nota só se compara com as que dividem um (a export roda a
-    # cada mudança da memória).
-    keys = {note.id: list(topic_keys(note.topics)) for note in notes}
-    by_topic: dict[str, list[Note]] = {}
-    for note in notes:
-        for key in keys[note.id]:
-            by_topic.setdefault(key, []).append(note)
+    }
+    days: dict[date, list[Note]] = {}
+    for row in connection.execute(
+        _NOTE + " WHERE n.status = 'active' ORDER BY n.created_at, n.id"
+    ):
+        note = _note(row)
+        days.setdefault(note.day, []).append(note)
+    ordered = sorted(days)
+    topics = {
+        day: topic_keys([t for note in notes for t in note.topics])
+        for day, notes in days.items()
+    }
+    # Por assunto: cada dia só se compara com os que dividem um.
+    by_topic: dict[str, list[date]] = {}
+    for day in ordered:
+        for key in topics[day]:
+            by_topic.setdefault(key, []).append(day)
     pages = {}
-    for note in notes:
-        near = {o.id: o for k in keys[note.id] for o in by_topic[k]}
-        links = related(note, list(near.values()), MAX_RELATED)
-        pages[paths[note.id]] = _page(note, links, paths, zone)
+    for i, day in enumerate(ordered):
+        mine = topics[day]
+        near = {other for key in mine for other in by_topic[key] if other != day}
+        shared = [
+            (other, tuple(mine[k] for k in topics[other] if k in mine))
+            for other in near
+        ]
+        # Mais assuntos em comum primeiro; no empate, o dia mais recente.
+        shared.sort(key=lambda item: (len(item[1]), item[0]), reverse=True)
+        around = (
+            ordered[i - 1] if i else None,
+            ordered[i + 1] if i + 1 < len(ordered) else None,
+        )
+        pages[_day_path(day)] = _page(
+            day, days[day], order, around, shared[:MAX_RELATED], zone
+        )
     changed = write_pages(vault, ROOT, pages)
-    # A pasta de cada categoria aparece no Obsidian mesmo antes da primeira nota.
-    for name in categories:
-        (vault / ROOT / safe_name(name)).mkdir(parents=True, exist_ok=True)
+    # As pastas por categoria, de antes do Diário, ficam vazias: saem do vault.
+    for folder in (vault / ROOT).iterdir() if (vault / ROOT).is_dir() else ():
+        if folder.is_dir() and not any(folder.iterdir()):
+            with suppress(OSError):
+                folder.rmdir()
     return changed
 
 
+def _day_path(day: date) -> Path:
+    return DIARY / f"{day:%Y-%m-%d}.md"
+
+
+def _day_link(day: date, label: str) -> str:
+    return f"[[{_day_path(day).with_suffix('').as_posix()}|{label}]]"
+
+
 def _page(
-    note: Note,
-    links: Sequence[tuple[Note, tuple[str, ...]]],
-    paths: dict[int, Path],
+    day: date,
+    notes: Sequence[Note],
+    order: dict[str, tuple[bool, int]],
+    around: tuple[date | None, date | None],
+    shared: Sequence[tuple[date, tuple[str, ...]]],
     zone: tzinfo,
 ) -> str:
-    when = note.created_at.astimezone(zone)
     head = frontmatter(
         {
-            "tipo": "neoson-nota",
-            "nota_id": note.id,
-            "categoria": note.category,
-            "criada_em": when.isoformat(),
-            "atualizada_em": note.updated_at.astimezone(zone).isoformat(),
-            "assuntos": list(note.topics),
+            "tipo": "neoson-diario",
+            "dia": day.isoformat(),
+            "notas": [note.id for note in notes],
+            "assuntos": list(
+                topic_keys([t for note in notes for t in note.topics]).values()
+            ),
         }
+    )
+    before, after = around
+    nav = []
+    if before is not None:
+        nav.append(_day_link(before, f"← {before:%d/%m/%Y}"))
+    if after is not None:
+        nav.append(_day_link(after, f"{after:%d/%m/%Y} →"))
+    parts = [f"# Diário — {day:%d/%m/%Y}"]
+    if nav:
+        parts.append(f"_{' · '.join(nav)}_")
+    parts.append("_para mudar, peça ao NeoSon_")
+    for category in sorted({note.category for note in notes}, key=order.__getitem__):
+        parts.append(f"## {md_text(category)}")
+        parts += [_entry(note, zone) for note in notes if note.category == category]
+    if shared:
+        lines = [
+            f"- {_day_link(other, f'{other:%d/%m/%Y}')} · {md_text(', '.join(names))}"
+            for other, names in shared
+        ]
+        parts.append("## Relacionadas\n\n" + "\n".join(lines))
+    return head + "\n" + "\n\n".join(parts) + "\n"
+
+
+def _entry(note: Note, zone: tzinfo) -> str:
+    when = note.created_at.astimezone(zone)
+    # Um relato de outro dia não finge ter sido escrito nele.
+    stamp = (
+        f"{when:%H:%M}" if when.date() == note.day else f"escrita em {when:%d/%m/%Y}"
     )
     # Texto vira texto: nada do que foi dito vira link, imagem ou HTML.
     body = "\n".join(md_text(line) for line in note.text.splitlines())
-    lines = [
-        f"- [[{paths[other.id].with_suffix('').as_posix()}|{md_text(other.title)}]]"
-        f" ({md_text(other.category)}) · {md_text(', '.join(shared))}"
-        for other, shared in links
-    ]
-    related_part = ("\n\n## Relacionadas\n\n" + "\n".join(lines)) if lines else ""
     return (
-        head
-        + f"\n# {md_text(note.title)}\n\n"
-        + f"_{md_text(note.category)} · {when:%d/%m/%Y %H:%M} · nota #{note.id} · "
-        "para mudar, peça ao NeoSon_\n\n" + body + related_part + "\n"
+        f"### {md_text(note.title)} · {stamp}\n\n"
+        f"_nota #{note.id} · {md_text(', '.join(note.topics))}_\n\n{body}"
     )
 
 

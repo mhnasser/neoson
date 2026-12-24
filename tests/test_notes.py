@@ -45,9 +45,15 @@ def export(db: Path, vault: Path) -> list[Path]:
         return export_notes(c, vault, UTC)
 
 
-def page(vault: Path, note: Note, title: str | None = None) -> Path:
-    name = f"{note.created_at:%Y-%m-%d} {title or note.title}.md"
-    return vault / "Notas" / note.category / name
+def page(vault: Path, day: date) -> Path:
+    return vault / "Notas" / "Diário" / f"{day:%Y-%m-%d}.md"
+
+
+def entry(
+    store: SqliteNoteStore, category: str, title: str, day: date, *topics: str
+) -> Note:
+    text = f"Texto de {title}."
+    return asyncio.run(store.save(category, title, text, list(topics), None, day))
 
 
 def test_ideas_and_reflections_exist_and_new_categories_are_checked(
@@ -126,9 +132,22 @@ def test_old_notes_get_the_day_they_were_written(tmp_path: Path) -> None:
             "UPDATE notes SET day = NULL, created_at = ? WHERE id = ?",
             ("2026-12-24T01:30:00+00:00", note.id),
         )
+    vault = tmp_path / "vault"
+    with closing(connect(db)) as c:  # o worker exporta antes do gateway abrir
+        export_notes(c, vault, BRT)
+    assert page(vault, date(2026, 12, 24)).exists()
+
     # 01:30 em UTC ainda é 23/12 no fuso do dono.
     reopened = asyncio.run(SqliteNoteStore(db, BRT).get(note.id))
     assert reopened is not None and reopened.day == date(2026, 12, 23)
+    with closing(connect(db)) as c:
+        pending = c.execute(
+            "SELECT COUNT(*) FROM outbox_events WHERE payload LIKE '%note%'"
+        ).fetchone()[0]
+        export_notes(c, vault, BRT)
+    assert pending == 2  # gravar e acertar o dia: o worker refaz a página
+    assert page(vault, date(2026, 12, 23)).exists()
+    assert not page(vault, date(2026, 12, 24)).exists()
 
 
 def test_search_by_day_brings_the_whole_day(tmp_path: Path) -> None:
@@ -165,49 +184,100 @@ def test_topics_are_required_and_bounded(tmp_path: Path) -> None:
         asyncio.run(store.save("Ideias", "Ideia", " \n ", ["x"], None))
 
 
-def test_notes_with_a_shared_topic_link_across_categories(tmp_path: Path) -> None:
+def test_day_page_gathers_the_entries_by_section(tmp_path: Path) -> None:
     db, vault = tmp_path / "neoson.db", tmp_path / "vault"
     store = SqliteNoteStore(db, UTC)
-    asyncio.run(store.create_category("Livros"))
-    japan = save(store, "Ideias", "Viagem ao Japão", "viagem", "Japão")
-    travel = save(store, "Reflexões", "Quero viajar mais", "Viagem")
-    habits = save(store, "Ideias", "App de hábitos", "rotina")
-    tea = save(store, "Reflexões", "Cerimônia do chá", "japao")
+    today = datetime.now(UTC).date()
+    calm = save(store, "Reflexões", "Paciência", "família")
+    app = save(store, "Ideias", "App de receitas", "cozinha")
+    dinner = save(store, "Acontecimentos", "Ceia", "família", "natal")
+    again = save(store, "Reflexões", "Paciência", "família")  # mesmo título no dia
 
     export(db, vault)
 
-    text = page(vault, japan).read_text(encoding="utf-8")
-    assert 'tipo: "neoson-nota"' in text and 'assuntos: ["viagem", "Japão"]' in text
-    related = text.split("## Relacionadas\n\n")[1].splitlines()
-    assert related == [  # mais nova primeiro no empate
-        f"- [[Notas/Reflexões/{tea.created_at:%Y-%m-%d} Cerimônia do chá|"
-        "Cerimônia do chá]] (Reflexões) · Japão",
-        f"- [[Notas/Reflexões/{travel.created_at:%Y-%m-%d} Quero viajar mais|"
-        "Quero viajar mais]] (Reflexões) · viagem",
-    ]
-    assert "Viagem ao Japão" in page(vault, travel).read_text(encoding="utf-8")
-    assert "## Relacionadas" not in page(vault, habits).read_text(encoding="utf-8")
-    assert (vault / "Notas" / "Livros").is_dir()  # pasta antes da primeira nota
-    assert not list(vault.rglob("Indice.md"))  # nada liga todas as notas
+    assert sorted(p.name for p in vault.rglob("*.md")) == [f"{today}.md"]
+    text = page(vault, today).read_text(encoding="utf-8")
+    assert 'tipo: "neoson-diario"' in text and f'dia: "{today}"' in text
+    assert 'assuntos: ["família", "cozinha", "natal"]' in text
+    assert f"# Diário — {today:%d/%m/%Y}" in text
+    assert text.index("## Acontecimentos") < text.index("## Ideias")
+    assert text.index("## Ideias") < text.index("## Reflexões")
+    when = dinner.created_at.astimezone(UTC)
+    assert f"### Ceia · {when:%H:%M}\n\n_nota #{dinner.id} · família, natal_" in text
+    assert "Texto de Ceia." in text and "Texto de App de receitas." in text
+    assert f"_nota #{calm.id} · " in text and f"_nota #{again.id} · " in text
+    assert f"#{app.id}" in text
     assert export(db, vault) == []  # sem mudança, nada regravado
+
+
+def test_days_link_to_neighbours_and_shared_topics(tmp_path: Path) -> None:
+    db, vault = tmp_path / "neoson.db", tmp_path / "vault"
+    store = SqliteNoteStore(db, UTC)
+    today = datetime.now(UTC).date()
+    d10, d5, d3, d1 = (today - timedelta(days=n) for n in (10, 5, 3, 1))
+    entry(store, "Ideias", "Viagem ao Japão", d10, "viagem", "Japão")
+    entry(store, "Reflexões", "Quero viajar mais", d5, "Viagem")
+    entry(store, "Ideias", "App de hábitos", d3, "rotina")
+    entry(store, "Reflexões", "Cerimônia do chá", d1, "japao")
+
+    export(db, vault)
+
+    def link(day: date, label: str) -> str:
+        return f"[[Notas/Diário/{day:%Y-%m-%d}|{label}]]"
+
+    first = page(vault, d10).read_text(encoding="utf-8")
+    assert f"_{link(d5, f'{d5:%d/%m/%Y} →')}_" in first and "←" not in first
+    related = first.split("## Relacionadas\n\n")[1].splitlines()
+    assert related == [  # mais nova primeiro no empate
+        f"- {link(d1, f'{d1:%d/%m/%Y}')} · Japão",
+        f"- {link(d5, f'{d5:%d/%m/%Y}')} · viagem",
+    ]
+    middle = page(vault, d5).read_text(encoding="utf-8")
+    assert (
+        f"_{link(d10, f'← {d10:%d/%m/%Y}')} · {link(d3, f'{d3:%d/%m/%Y} →')}_" in middle
+    )
+    assert "## Relacionadas" not in page(vault, d3).read_text(encoding="utf-8")
+
+
+def test_past_day_entry_says_when_it_was_written(tmp_path: Path) -> None:
+    db, vault = tmp_path / "neoson.db", tmp_path / "vault"
+    store = SqliteNoteStore(db, UTC)
+    yesterday = datetime.now(UTC).date() - timedelta(days=1)
+    note = entry(store, "Acontecimentos", "Jantar", yesterday, "família")
+
+    export(db, vault)
+
+    text = page(vault, yesterday).read_text(encoding="utf-8")
+    assert f"### Jantar · escrita em {note.created_at:%d/%m/%Y}" in text
 
 
 def test_deleted_and_renamed_notes_leave_the_vault(tmp_path: Path) -> None:
     db, vault = tmp_path / "neoson.db", tmp_path / "vault"
     store = SqliteNoteStore(db, UTC)
+    today = datetime.now(UTC).date()
+    yesterday = today - timedelta(days=1)
     japan = save(store, "Ideias", "Viagem ao Japão", "viagem")
     travel = save(store, "Reflexões", "Quero viajar mais", "viagem")
+    alone = entry(store, "Ideias", "Sozinha", yesterday, "viagem")
+    # Páginas de antes do Diário, uma por nota em cada categoria.
+    (vault / "Notas" / "Ideias").mkdir(parents=True)
+    (vault / "Notas" / "Ideias" / "2026-12-20 Antiga.md").write_text("x")
+    (vault / "Notas" / "Reflexões").mkdir()
     export(db, vault)
+    assert sorted(p.name for p in (vault / "Notas").iterdir()) == ["Diário"]
 
     assert asyncio.run(store.delete(travel.id))
     assert not asyncio.run(store.delete(travel.id))
+    assert asyncio.run(store.delete(alone.id))
     renamed = asyncio.run(store.update(japan.id, title="Japão em abril"))
     assert renamed is not None
     export(db, vault)
 
-    assert not page(vault, travel).exists() and not page(vault, japan).exists()
-    text = page(vault, renamed).read_text(encoding="utf-8")
-    assert "## Relacionadas" not in text  # a apagada saiu das ligações
+    assert not page(vault, yesterday).exists()  # o dia sem entradas sai
+    text = page(vault, today).read_text(encoding="utf-8")
+    assert "### Japão em abril" in text and "### Viagem ao Japão" not in text
+    assert "Quero viajar mais" not in text and "## Reflexões" not in text
+    assert "## Relacionadas" not in text  # o dia apagado saiu das ligações
 
 
 def test_text_never_becomes_a_link_image_or_html(tmp_path: Path) -> None:
@@ -216,7 +286,7 @@ def test_text_never_becomes_a_link_image_or_html(tmp_path: Path) -> None:
     note = asyncio.run(
         store.save(
             "Ideias",
-            "Plano A/B: teste?",
+            "Plano [[A]]: <b>teste</b>",
             "Ver [[Segredo]] <iframe src=x> ![](http://x/y.png)\n\nSegundo parágrafo.",
             ["teste"],
             None,
@@ -224,10 +294,9 @@ def test_text_never_becomes_a_link_image_or_html(tmp_path: Path) -> None:
     )
     export(db, vault)
 
-    files = list((vault / "Notas" / "Ideias").glob("*.md"))
-    assert [f.name for f in files] == [f"{note.created_at:%Y-%m-%d} Plano A B teste.md"]
-    text = files[0].read_text(encoding="utf-8")
+    text = page(vault, note.day).read_text(encoding="utf-8")
     assert "[[Segredo]]" not in text and "<iframe" not in text and "![](" not in text
+    assert "[[A]]" not in text and "<b>" not in text
     assert "\n\nSegundo parágrafo.\n" in text
 
 
@@ -283,11 +352,11 @@ def test_writes_signal_the_vault_without_text(tmp_path: Path) -> None:
         events = c.execute(
             "SELECT type, payload FROM outbox_events ORDER BY rowid"
         ).fetchall()
-        changed = MemoryVaultExporter(vault, UTC).export(c)
+        MemoryVaultExporter(vault, UTC).export(c)
     assert [(t, json.loads(p)) for t, p in events] == [
         ("neoson.memory.updated", {"action": "note"})
     ] * 2
-    assert (vault / "Notas" / "Ideias").is_dir() and changed
+    assert not list(vault.rglob("Notas/**/*.md"))
 
 
 def test_note_writes_are_guarded_like_memory() -> None:
