@@ -61,3 +61,17 @@ chave em `NEOSON_BRAVE_API_KEY`, e não abre URLs; por isso não pede aprovaçã
 resultado é conteúdo externo (`EXTERNAL_CONTENT_TOOLS`), e a regra de aprovação desta
 ADR continua valendo para abrir os links com a `web_fetch`. Operação no
 [runbook](../runbooks/web-search.md).
+
+## Emenda (2026-12-24): leitura livre de páginas públicas
+
+Por decisão do dono, no aceite da [ADR-026](ADR-026-Sandbox-na-Pi.md), a `web_fetch` não pede
+mais aprovação para domínios fora de `allowed_domains`: toda página pública tem risco `read`.
+
+- **Continua igual:** só `http`/`https`, sem rede interna (endereços privados, `localhost`,
+  link-local, multicast e metadados de nuvem), redirecionamentos conferidos a cada salto, limite
+  de bytes e de caracteres, e saída como conteúdo de fora. Esta última trava as escritas internas
+  da mesma execução e pede confirmação nas seguintes.
+- **Risco aceito:** uma página com instruções escondidas pode levar o modelo a abrir outra URL
+  com dados no endereço, e sem o cartão de aprovação esse pedido não passa pelo dono.
+- **O que limita esse risco:** a trava de escrita depois de conteúdo de fora, e o fato de só GET
+  sair.

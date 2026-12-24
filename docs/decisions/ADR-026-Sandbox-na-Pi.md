@@ -1,7 +1,9 @@
 # ADR-026 — Sandbox isolado na Pi: navegador, arquivos e Python
 
-- **Status:** proposed
+- **Status:** accepted
 - **Data:** 2026-12-23
+- **Aceite:** 2026-12-24, pelo dono, com três mudanças (seção "Mudanças do aceite", que
+  prevalece sobre o texto original onde os dois divergem).
 - **Referências:** [ADR-003](ADR-003-Seguranca-Tools.md), [ADR-006](ADR-006-Import-Boundaries.md),
   [ADR-007](ADR-007-Skills.md), [ADR-012](ADR-012-Personal-Writes.md),
   [ADR-018](ADR-018-Web-Fetch.md), [ADR-022](ADR-022-Pi-Core-Compute-Node.md),
@@ -92,6 +94,32 @@ os tokens para fora ou travar a Pi no meio de uma conversa.
 - **Medição:** antes de ligar o sandbox, o tempo do fim da fala ao primeiro áudio (p50/p95) é
   comparado com a linha de base da ADR-022, como nas outras fases.
 
+## Mudanças do aceite (2026-12-24)
+
+1. **Terminal livre no sandbox.** Além dos jobs tipados, existe `shell_run`: um comando de shell
+   qualquer no workspace do job, como o usuário `neoson-sandbox`.
+   - Valem as mesmas proteções e limites: unidade transitória, `ProtectSystem=strict`,
+     `ProtectHome`, sem segredos nem acesso ao home e ao banco do dono, e memória, tempo e CPU
+     limitados.
+   - O shell sai para a internet pública (instalar pacotes, baixar dados), com as mesmas faixas
+     bloqueadas da `web_fetch`: rede da casa, `localhost`, link-local e multicast. Isso vale
+     também para o Python.
+   - A saída é conteúdo de fora. Como no navegador, enviar dados a terceiros que exijam o dono
+     (formulário, compra, login) continua pedindo o sim.
+2. **Harness de coding do NeoSon.** O código que o NeoSon gerar no sandbox segue os padrões do
+   projeto: Python 3.13, tipagem estrita (mypy), Ruff com a configuração do repositório e testes
+   com pytest. Um job de coding prepara um workspace com essa configuração e roda os gates. O
+   resultado volta com o que passou e o que falhou.
+   - O código continua sem ser publicado sozinho (ADR-007): rascunho no sandbox, PR pelo agente
+     de código e o sim do dono.
+3. **Pesquisa na internet livre.** Ler páginas públicas (`web_fetch`) não pede mais aprovação por
+   domínio; a busca (`web_search`) já não pedia. Ficam a proteção de rede da ADR-018, o limite de
+   tamanho e a marca de conteúdo de fora. Pesquisa de produtos (custo-benefício em OLX, Mercado
+   Livre e Amazon) é um uso principal.
+
+Fica como estava: tarefas de fundo nunca enviam, o sandbox não recebe senhas nem cookies, e nada
+disputa com a voz.
+
 ## Alternativas consideradas
 
 | Alternativa | Por que não |
@@ -101,7 +129,7 @@ os tokens para fora ou travar a Pi no meio de uma conversa.
 | `firejail`/`bubblewrap` | Isolam bem, mas não dão limite de CPU/RAM nem congelamento integrados; o `systemd` já está no sistema |
 | Outra máquina | O notebook saiu do projeto; uma VM na nuvem exigiria conta e custo |
 | Navegador de terceiros por API | As páginas e os dados do dono passariam por outro fornecedor |
-| Shell genérico com lista de comandos | Superfície grande demais; jobs tipados bastam para os usos previstos |
+| Shell com lista de comandos permitidos | Lista sempre incompleta; no aceite, o dono preferiu o terminal livre, contido pelo isolamento e pelos limites |
 
 ## Consequências
 

@@ -33,4 +33,4 @@ Exemplo: `ADR-001-monolito-modular.md`.
 | [ADR-023](ADR-023-Companion.md) | Companheiro proativo: relógio, tarefas, notificações e níveis de acesso | accepted |
 | [ADR-024](ADR-024-Reconhecimento-de-Pessoas.md) | Reconhecimento do dono, da família e privilégios | accepted |
 | [ADR-025](ADR-025-Jogo-Pessoal.md) | Jogo pessoal: missões, moedas e extrato | accepted |
-| [ADR-026](ADR-026-Sandbox-na-Pi.md) | Sandbox isolado na Pi: navegador, arquivos e Python | proposed |
+| [ADR-026](ADR-026-Sandbox-na-Pi.md) | Sandbox isolado na Pi: navegador, arquivos, Python e terminal | accepted |
