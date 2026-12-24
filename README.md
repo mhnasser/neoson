@@ -194,6 +194,11 @@ Ferramentas disponíveis:
   ou criar rascunho sem envio, com aprovação persistente por ação e
   destino separado, desativado por padrão.
   Veja o [runbook de escrita limitada](docs/runbooks/personal-writes.md).
+- `email_reply_draft`, `email_flag` e `email_move`: triagem sem envio. São três ações: um
+  rascunho de resposta a uma mensagem da caixa de entrada, sinalizar ou tirar a sinalização, e
+  mover para outra pasta. Cada uma pede a aprovação concreta. O cartão mostra o assunto e o
+  remetente da lista, e o fornecedor confere os dois contra o id antes de agir. Por enquanto,
+  só pelo Outlook MCP, com a categoria `mail_triage` liberada.
 - `web_fetch`: lê o texto de uma página http(s), bloqueando a rede interna; fora dos
   domínios liberados pede aprovação da URL. Desativada por padrão; veja o
   [runbook](docs/runbooks/web-fetch.md) e o [ADR-018](docs/decisions/ADR-018-Web-Fetch.md).

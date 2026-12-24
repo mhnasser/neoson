@@ -32,6 +32,9 @@ ERRORS = {
     "series_unknown": "Não identifiquei a série desse compromisso; nada foi alterado.",
     "series_refused": "Não consegui alterar a série: ela tem datas editadas ou "
     "excluídas, ou a mudança não cabe na regra. Confira no Outlook.",
+    "unsupported": "Esse fornecedor ainda não faz essa operação; use o Outlook MCP.",
+    "mail_changed": "A mensagem não confere com a da lista ou não foi encontrada; "
+    "nada foi alterado.",
 }
 
 

@@ -200,15 +200,21 @@ async def outlook_delete_event(event_id: str) -> dict[str, Any]:
 
 @server.tool()
 async def outlook_create_draft(
-    to: list[str],
-    subject: str,
     body: str,
-    cc: list[str],
-    bcc: list[str],
-    reply_to: list[str],
     is_html: bool,
     is_markdown: bool,
+    to: list[str] | None = None,
+    subject: str | None = None,
+    cc: list[str] | None = None,
+    bcc: list[str] | None = None,
+    reply_to: list[str] | None = None,
+    reply_to_message_id: str | None = None,
+    reply_all: bool = False,
 ) -> dict[str, Any]:
+    if reply_to_message_id is not None:
+        reply = {"body": body, "reply_to_message_id": reply_to_message_id}
+        record("reply_draft", reply | {"reply_all": reply_all})
+        return {"status": "created", "draft_id": "reply-draft"}
     payload = {
         "to": to,
         "subject": subject,
@@ -221,6 +227,28 @@ async def outlook_create_draft(
     if args.mode == "uncertain":
         raise ValueError("PRIVATE_AFTER_EFFECT")
     return {"status": "created", "draft_id": "created-draft", **payload}
+
+
+@server.tool()
+async def outlook_read_message(
+    message_id: str, format: str, concise: bool
+) -> dict[str, Any]:
+    record("read_message", {"message_id": message_id})
+    subject = "Outro assunto" if args.mode == "changed" else "Atlas"
+    sender = "Sender" + chr(64) + "Example.test"  # a caixa difere da lista
+    return {"id": message_id, "subject": subject, "from_email": sender}
+
+
+@server.tool()
+async def outlook_flag_message(message_id: str, status: str) -> dict[str, Any]:
+    record("flag", {"message_id": message_id, "status": status})
+    return {"status": "flagged", "flag_status": status}
+
+
+@server.tool()
+async def outlook_move_message(message_id: str, folder: str) -> dict[str, Any]:
+    record("move", {"message_id": message_id, "folder": folder})
+    return {"status": "moved", "folder": folder}
 
 
 server.run(transport="stdio")

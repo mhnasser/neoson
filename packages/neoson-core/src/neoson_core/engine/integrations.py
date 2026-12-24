@@ -130,6 +130,32 @@ class CalendarWriter(Protocol):
     ) -> PersonalEffect: ...
 
 
+@dataclass(frozen=True, slots=True)
+class MailRef:
+    """A mensagem como o dono a vê no cartão de aprovação (id, assunto e remetente da
+    lista). A escrita confere os três no fornecedor antes de agir."""
+
+    id: str
+    subject: str
+    sender: str
+
+
+class MailTriageWriter(Protocol):
+    """Triagem sem envio: rascunho de resposta, sinalizar e mover (ADR-012)."""
+
+    async def reply_draft(
+        self, mail: MailRef, body: str, reply_all: bool, action_id: UUID
+    ) -> PersonalEffect: ...
+
+    async def flag(
+        self, mail: MailRef, flagged: bool, action_id: UUID
+    ) -> PersonalEffect: ...
+
+    async def move(
+        self, mail: MailRef, folder: str, action_id: UUID
+    ) -> PersonalEffect: ...
+
+
 class EmailDraftWriter(Protocol):
     async def create_draft(
         self,
@@ -138,3 +164,7 @@ class EmailDraftWriter(Protocol):
         body: str,
         action_id: UUID,
     ) -> PersonalEffect: ...
+
+
+class MailWriter(EmailDraftWriter, MailTriageWriter, Protocol):
+    """O escritor de e-mail de cada fornecedor: rascunho novo e triagem."""

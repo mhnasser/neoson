@@ -9,6 +9,7 @@ from neoson_core.engine.actions import canonical, checksum
 from neoson_core.engine.integrations import (
     EventChange,
     IntegrationError,
+    MailRef,
     PersonalEffect,
     Recurrence,
 )
@@ -56,6 +57,19 @@ class DisabledPersonalWriter:
         body: str,
         action_id: UUID,
     ) -> PersonalEffect:
+        raise IntegrationError("disabled")
+
+    async def reply_draft(
+        self, mail: MailRef, body: str, reply_all: bool, action_id: UUID
+    ) -> PersonalEffect:
+        raise IntegrationError("disabled")
+
+    async def flag(
+        self, mail: MailRef, flagged: bool, action_id: UUID
+    ) -> PersonalEffect:
+        raise IntegrationError("disabled")
+
+    async def move(self, mail: MailRef, folder: str, action_id: UUID) -> PersonalEffect:
         raise IntegrationError("disabled")
 
 
@@ -142,6 +156,23 @@ class SqlitePersonalSandbox:
                 "series": str(series).lower(),
             },
         )
+
+    async def reply_draft(
+        self, mail: MailRef, body: str, reply_all: bool, action_id: UUID
+    ) -> PersonalEffect:
+        payload = {"message_id": mail.id, "subject": mail.subject, "body": body}
+        payload["reply_all"] = str(reply_all).lower()
+        return self._create(action_id, "mail_reply_draft", payload)
+
+    async def flag(
+        self, mail: MailRef, flagged: bool, action_id: UUID
+    ) -> PersonalEffect:
+        payload = {"message_id": mail.id, "flagged": str(flagged).lower()}
+        return self._create(action_id, "mail_flag", payload)
+
+    async def move(self, mail: MailRef, folder: str, action_id: UUID) -> PersonalEffect:
+        payload = {"message_id": mail.id, "folder": folder}
+        return self._create(action_id, "mail_move", payload)
 
     async def create_draft(
         self,

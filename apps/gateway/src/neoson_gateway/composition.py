@@ -24,9 +24,9 @@ from neoson_core.engine.game_clock import GameClock
 from neoson_core.engine.integrations import (
     CalendarReader,
     CalendarWriter,
-    EmailDraftWriter,
     EmailReader,
     IntegrationError,
+    MailWriter,
 )
 from neoson_core.engine.notifications import NotificationStore, Quiet
 from neoson_core.engine.signals import SignalClock
@@ -90,6 +90,7 @@ from neoson_core.tools.game import (
     GameSpend,
 )
 from neoson_core.tools.goals import GoalCreate, GoalList, GoalUpdate
+from neoson_core.tools.mail_triage import EmailFlag, EmailMove, EmailReplyDraft
 from neoson_core.tools.media import StickerBatch, StickerCreate
 from neoson_core.tools.memory_facts import MemoryForget, MemorySave
 from neoson_core.tools.memory_search import MemorySearch
@@ -140,6 +141,9 @@ TOOL_NAMES = (
     CalendarUpdate.name,
     CalendarDelete.name,
     EmailDraft.name,
+    EmailReplyDraft.name,
+    EmailFlag.name,
+    EmailMove.name,
     MemorySearch.name,
     MemorySave.name,
     MemoryForget.name,
@@ -690,6 +694,9 @@ def build_tools(
         CalendarUpdate(calendar_writer, destination),
         CalendarDelete(calendar_writer, destination),
         EmailDraft(draft_writer, destination),
+        EmailReplyDraft(draft_writer),
+        EmailFlag(draft_writer),
+        EmailMove(draft_writer),
         MemorySearch(
             SqliteHistorySearch(settings.db_path, settings.history_max_messages),
             ZoneInfo(settings.timezone),
@@ -873,7 +880,7 @@ def personal_readers(
 
 def personal_writers(
     settings: ServerSettings,
-) -> tuple[CalendarWriter, EmailDraftWriter]:
+) -> tuple[CalendarWriter, MailWriter]:
     if settings.personal_write_provider == "disabled":
         disabled = DisabledPersonalWriter()
         return disabled, disabled

@@ -16,6 +16,7 @@ from neoson_core.engine.integrations import (
     EventChange,
     IntegrationError,
     MailItem,
+    MailRef,
     PersonalEffect,
     ReadPage,
     Recurrence,
@@ -37,6 +38,9 @@ ALLOWED_TOOLS = frozenset(
         "outlook_update_event",
         "outlook_delete_event",
         "outlook_create_draft",
+        "outlook_read_message",
+        "outlook_flag_message",
+        "outlook_move_message",
     }
 )
 
@@ -120,7 +124,7 @@ class OutlookMCP:
             "OUTLOOK_MCP_TIMEZONE": "UTC",
             "OUTLOOK_MCP_TOOLSETS": "mail,calendar,drafts,delta",
             "OUTLOOK_MCP_ALLOW_CATEGORIES": json.dumps(
-                ["calendar_write", "mail_drafts"]
+                ["calendar_write", "mail_drafts", "mail_triage"]
             ),
             "OUTLOOK_MCP_ALLOW_UNENCRYPTED_TOKEN_CACHE": "false",
         }
@@ -412,6 +416,66 @@ class OutlookMCP:
 
     def _wall(self, moment: datetime) -> datetime:
         return moment.astimezone(self.zone).replace(tzinfo=None)
+
+    async def _same_mail(self, peer: MCPConnection, mail: MailRef) -> None:
+        """A mensagem do id é a que o dono aprovou: mesmo assunto e remetente."""
+        found = await peer.call(
+            "outlook_read_message",
+            {"message_id": mail.id, "format": "text", "concise": True},
+        )
+        subject = text(found.get("subject", ""), 1024)
+        sender = text(found.get("from_email", ""), 320)
+        if (
+            identifier(found.get("id")) != mail.id
+            or subject != mail.subject
+            or sender.casefold() != mail.sender.casefold()
+        ):
+            raise IntegrationError("mail_changed")
+
+    async def reply_draft(
+        self, mail: MailRef, body: str, reply_all: bool, action_id: UUID
+    ) -> PersonalEffect:
+        self._approve(action_id)
+        async with self._operation() as peer:
+            await self._same_mail(peer, mail)
+            created = await peer.call(
+                "outlook_create_draft",
+                {
+                    "body": body,
+                    "reply_to_message_id": mail.id,
+                    "reply_all": reply_all,
+                    "is_html": False,
+                    "is_markdown": False,
+                },
+            )
+            if created.get("status") != "created":
+                raise IntegrationError("response")
+            return PersonalEffect(identifier(created.get("draft_id")))
+
+    async def flag(
+        self, mail: MailRef, flagged: bool, action_id: UUID
+    ) -> PersonalEffect:
+        self._approve(action_id)
+        status = "flagged" if flagged else "notFlagged"
+        async with self._operation() as peer:
+            await self._same_mail(peer, mail)
+            done = await peer.call(
+                "outlook_flag_message", {"message_id": mail.id, "status": status}
+            )
+            if done.get("flag_status") != status:
+                raise IntegrationError("response")
+            return PersonalEffect(mail.id)
+
+    async def move(self, mail: MailRef, folder: str, action_id: UUID) -> PersonalEffect:
+        self._approve(action_id)
+        async with self._operation() as peer:
+            await self._same_mail(peer, mail)
+            done = await peer.call(
+                "outlook_move_message", {"message_id": mail.id, "folder": folder}
+            )
+            if done.get("status") != "moved":
+                raise IntegrationError("response")
+            return PersonalEffect(mail.id)
 
     async def create_draft(
         self, recipient: str, subject: str, body: str, action_id: UUID

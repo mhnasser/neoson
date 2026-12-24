@@ -8,6 +8,7 @@ from neoson_core.engine.actions import canonical, checksum
 from neoson_core.engine.integrations import (
     EventChange,
     IntegrationError,
+    MailRef,
     PersonalEffect,
     Recurrence,
 )
@@ -156,6 +157,21 @@ class MicrosoftPersonalWriter:
         series: bool = False,
     ) -> PersonalEffect:
         raise IntegrationError("permissions")
+
+    # shortcut: o Graph direto ainda não faz triagem; implementar se o dono deixar o
+    # Outlook MCP. O MCP faz rascunho de resposta, sinalizar e mover.
+    async def reply_draft(
+        self, mail: MailRef, body: str, reply_all: bool, action_id: UUID
+    ) -> PersonalEffect:
+        raise IntegrationError("unsupported")
+
+    async def flag(
+        self, mail: MailRef, flagged: bool, action_id: UUID
+    ) -> PersonalEffect:
+        raise IntegrationError("unsupported")
+
+    async def move(self, mail: MailRef, folder: str, action_id: UUID) -> PersonalEffect:
+        raise IntegrationError("unsupported")
 
     async def create_draft(
         self,

@@ -1,0 +1,108 @@
+"""Triagem de e-mail sem envio: rascunho de resposta, sinalizar e mover (ADR-012).
+
+Toda ferramenta é `sensitive_write`: o dono aprova a ação concreta. O cartão mostra o
+assunto e o remetente que o modelo copiou da `email_list`, e o fornecedor confere os
+dois contra o id antes de agir, para a aprovação valer para a mensagem certa.
+"""
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from neoson_core.engine.integrations import IntegrationError, MailRef, MailTriageWriter
+from neoson_core.engine.tools import RiskLevel, ToolContext
+from neoson_core.tools.personal_read import failed
+from neoson_core.tools.personal_write import completed
+from neoson_core.tools.registry import Tool, ToolOutput
+
+MAIL_HELP = "Copie da email_list: o id, o assunto e o remetente da mesma mensagem."
+
+
+class MailArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    message_id: str = Field(min_length=1, max_length=1024, description=MAIL_HELP)
+    subject: str = Field(max_length=1024, description="Assunto, igual ao da lista.")
+    sender: str = Field(min_length=3, max_length=320, description="Remetente da lista.")
+
+    def mail(self) -> MailRef:
+        return MailRef(self.message_id, self.subject, self.sender)
+
+
+class ReplyArguments(MailArguments):
+    body: str = Field(min_length=1, max_length=8000, description="Texto da resposta.")
+    reply_all: bool = Field(default=False, description="Responder a todos.")
+
+
+class FlagArguments(MailArguments):
+    flagged: bool = Field(description="true sinaliza; false tira a sinalização.")
+
+
+class MoveArguments(MailArguments):
+    folder: str = Field(
+        min_length=1,
+        max_length=100,
+        description="Pasta de destino pelo nome (ex.: 'archive' ou 'Projetos').",
+    )
+
+
+class _Triage[ArgsT: MailArguments](Tool[ArgsT]):
+    risk = RiskLevel.SENSITIVE_WRITE
+
+    def __init__(self, writer: MailTriageWriter) -> None:
+        self.writer = writer
+
+
+class EmailReplyDraft(_Triage[ReplyArguments]):
+    name = "email_reply_draft"
+    description = (
+        "Cria um rascunho de resposta a uma mensagem da caixa de entrada, sem enviar; "
+        "exige aprovação."
+    )
+    arguments = ReplyArguments
+
+    async def run(self, arguments: ReplyArguments, context: ToolContext) -> ToolOutput:
+        if context.action_id is None:
+            return failed(IntegrationError("approval"))
+        try:
+            effect = await self.writer.reply_draft(
+                arguments.mail(), arguments.body, arguments.reply_all, context.action_id
+            )
+        except IntegrationError as error:
+            return failed(error)
+        return completed(effect, "Rascunho de resposta criado. Nada foi enviado.")
+
+
+class EmailFlag(_Triage[FlagArguments]):
+    name = "email_flag"
+    description = "Sinaliza uma mensagem para acompanhamento, ou tira; exige aprovação."
+    arguments = FlagArguments
+
+    async def run(self, arguments: FlagArguments, context: ToolContext) -> ToolOutput:
+        if context.action_id is None:
+            return failed(IntegrationError("approval"))
+        try:
+            effect = await self.writer.flag(
+                arguments.mail(), arguments.flagged, context.action_id
+            )
+        except IntegrationError as error:
+            return failed(error)
+        done = "sinalizada" if arguments.flagged else "sem sinalização"
+        return completed(effect, f"Mensagem {done}.")
+
+
+class EmailMove(_Triage[MoveArguments]):
+    name = "email_move"
+    description = (
+        "Move uma mensagem para outra pasta (não exclui nem envia); exige aprovação."
+    )
+    arguments = MoveArguments
+
+    async def run(self, arguments: MoveArguments, context: ToolContext) -> ToolOutput:
+        if context.action_id is None:
+            return failed(IntegrationError("approval"))
+        try:
+            effect = await self.writer.move(
+                arguments.mail(), arguments.folder, context.action_id
+            )
+        except IntegrationError as error:
+            return failed(error)
+        return completed(effect, f"Mensagem movida para {arguments.folder}.")

@@ -97,3 +97,21 @@ Outros servidores MCP locais (stdio) entram por um arquivo do dono
 
 Fora: servidores MCP remotos (HTTP) e ferramentas MCP declaradas por skills. Detalhes no
 [runbook](../runbooks/mcp.md).
+
+## Emenda (2026-12-23): triagem sem envio
+
+O adaptador ganha três escritas, cada uma uma ação aprovável concreta (`sensitive_write`):
+
+| Ferramenta do NeoSon | Ferramenta do servidor | Categoria |
+|---|---|---|
+| Rascunho de resposta | `outlook_create_draft` com `reply_to_message_id` | `mail_drafts` |
+| Sinalizar ou tirar a sinalização | `outlook_flag_message` | `mail_triage` |
+| Mover de pasta | `outlook_move_message` | `mail_triage` |
+
+- **Conferência antes de agir:** o adaptador lê a mensagem (`outlook_read_message`, só no
+  adaptador) e só age se o id, o assunto e o remetente forem os da aprovação. Assim, um id trocado
+  não aplica a aprovação a outra mensagem.
+- **Nunca enviar:** `outlook_reply`, `outlook_send_draft` e `outlook_send_message` continuam fora
+  da lista. A categoria `mail_send` também, e `mail_triage` entra nas categorias do ambiente e do
+  arquivo local.
+- **Graph direto:** o adaptador Graph direto responde "não suportado" a essas três escritas.

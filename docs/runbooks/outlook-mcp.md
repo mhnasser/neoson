@@ -79,11 +79,15 @@ público próprio registrado para conta pessoal e login interativo, sem segredo:
   "tenant_id": "consumers",
   "read_only": false,
   "read_only_consent": false,
-  "allow_categories": ["calendar_write", "mail_drafts"],
+  "allow_categories": ["calendar_write", "mail_drafts", "mail_triage"],
   "allow_unencrypted_token_cache": false,
   "timezone": "UTC"
 }
 ```
+
+A categoria `mail_triage` libera sinalizar e mover mensagens (`email_flag` e `email_move`). O
+rascunho de resposta (`email_reply_draft`) usa a de rascunhos. Sem `mail_triage` no arquivo, as
+duas primeiras falham com "fornecedor não habilitado", e nada muda. `mail_send` continua de fora.
 
 Substitua o UUID fictício apenas no arquivo local. Para outro diretório, exporte
 `OUTLOOK_MCP_CONFIG_DIR` com caminho absoluto antes do login e configure o mesmo
