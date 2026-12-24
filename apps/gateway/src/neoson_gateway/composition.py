@@ -112,6 +112,13 @@ from neoson_core.tools.personal_write import (
     EmailDraft,
 )
 from neoson_core.tools.registry import Tool, ToolRegistry
+from neoson_core.tools.sandbox import (
+    FileRead,
+    FileWrite,
+    PythonRun,
+    ShellRun,
+    SudoSandbox,
+)
 from neoson_core.tools.tasks import TaskCancel, TaskCreate, TaskList, TaskUpdate
 from neoson_core.tools.weather import WeatherForecast
 
@@ -178,6 +185,10 @@ OPTIONAL_TOOL_NAMES = (
     StickerCreate.name,
     StickerBatch.name,
     DocumentSave.name,
+    ShellRun.name,
+    PythonRun.name,
+    FileRead.name,
+    FileWrite.name,
 )
 SKILL_TOOL_NAMES = TOOL_NAMES + OPTIONAL_TOOL_NAMES
 
@@ -732,6 +743,17 @@ def build_tools(
     if settings.voice_provider != "disabled":
         # A nota de voz usa a mesma síntese das respostas a áudios.
         tools.append(VoiceReply())
+    if settings.sandbox_enabled:
+        from neoson_gateway.sandbox import GATE
+
+        runner = SudoSandbox(settings.sandbox_command, GATE)
+        GATE.pause = runner.pause
+        tools += [
+            ShellRun(runner),
+            PythonRun(runner),
+            FileRead(runner),
+            FileWrite(runner),
+        ]
     if settings.camera_look_enabled:
         if settings.openai_api_key is None or not (
             settings.camera_look_model or settings.llm_model

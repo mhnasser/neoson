@@ -205,6 +205,10 @@ Ferramentas disponíveis:
 - `web_search`: busca na web pela Brave Search API e devolve título, link e trecho, com as
   fontes registradas; serve também para pesquisas em tarefas de fundo. Ligada só com
   `NEOSON_BRAVE_API_KEY`; veja o [runbook](docs/runbooks/web-search.md).
+- `shell_run`, `python_run`, `file_read` e `file_write`: terminal livre, Python e arquivos num
+  sandbox isolado da Pi, como um usuário sem segredos, com internet pública e sem a rede da casa.
+  Os limites são de memória, tempo e CPU, e os jobs pausam durante a voz. Desativado por padrão;
+  veja o [runbook](docs/runbooks/sandbox.md) e a [ADR-026](docs/decisions/ADR-026-Sandbox-na-Pi.md).
 - `delegate`: análise delegada, só com a tarefa e o trecho escolhidos.
   - O subagente só lê: ferramentas de leitura, até 3 chamadas, sem escrita nem aprovação (na
     voz, sem ferramentas).

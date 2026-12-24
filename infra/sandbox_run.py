@@ -1,0 +1,234 @@
+#!/usr/bin/python3 -I
+"""Wrapper do sandbox da Pi (ADR-026), instalado em `/usr/local/bin/neoson-sandbox-run`.
+
+Roda como root, pela única regra do `sudoers` do usuário do gateway. Lê um pedido JSON
+da entrada padrão, valida tudo e executa o comando numa unidade transitória do systemd
+como o usuário `neoson-sandbox`, com o workspace da conversa como única pasta gravável,
+sem acesso ao home nem à rede da casa, e com limites de memória, tempo e CPU.
+
+Subcomandos: `run` (pedido na entrada), `freeze` e `thaw` (a voz pausa os jobs) e
+`clean` (apaga workspaces parados há mais de um dia).
+"""
+
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Sequence
+from pathlib import Path
+
+USER = "neoson-sandbox"
+ROOT = Path("/var/lib/neoson-sandbox")
+WORKSPACES = ROOT / "ws"
+RESOLV = "/etc/neoson-sandbox/resolv.conf"
+PREFIX = "neoson-sb-"
+KINDS = ("shell", "python", "read", "write")
+SESSION = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+MAX_TIMEOUT = 120
+MAX_INPUT = 200_000  # bytes do pedido (código ou conteúdo de arquivo)
+MAX_READ = 100_000
+STALE_SECONDS = 24 * 3600
+# Rede da casa, a própria Pi e faixas especiais. O DNS vai a resolvedores públicos pelo
+# resolv.conf próprio, porque o da Pi aponta para o roteador.
+DENIED = (
+    "localhost",
+    "link-local",
+    "multicast",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "100.64.0.0/10",
+    "169.254.0.0/16",
+    "fc00::/7",
+)
+READ_CODE = (
+    "import pathlib,sys\n"
+    "p=pathlib.Path(sys.argv[1]).resolve()\n"
+    "w=pathlib.Path.cwd().resolve()\n"
+    "assert p.is_relative_to(w) and p.is_file(), 'fora do workspace ou inexistente'\n"
+    f"sys.stdout.buffer.write(p.read_bytes()[:{MAX_READ}])\n"
+)
+WRITE_CODE = (
+    "import pathlib,sys\n"
+    "p=(pathlib.Path.cwd()/sys.argv[1]).resolve()\n"
+    "w=pathlib.Path.cwd().resolve()\n"
+    "assert p.is_relative_to(w) and p != w, 'fora do workspace'\n"
+    "p.parent.mkdir(parents=True,exist_ok=True)\n"
+    "p.write_bytes(sys.stdin.buffer.read())\n"
+    "print(len(p.read_bytes()))\n"
+)
+
+
+class Refused(ValueError):
+    """Pedido fora do contrato; a mensagem é segura para o gateway."""
+
+
+def validate(raw: bytes) -> dict[str, object]:
+    if len(raw) > MAX_INPUT + 10_000:
+        raise Refused("pedido grande demais")
+    try:
+        request = json.loads(raw)
+    except ValueError:
+        raise Refused("pedido não é JSON") from None
+    if not isinstance(request, dict):
+        raise Refused("pedido não é um objeto")
+    session, kind = request.get("session"), request.get("kind")
+    if not isinstance(session, str) or not SESSION.fullmatch(session):
+        raise Refused("sessão inválida")
+    if kind not in KINDS:
+        raise Refused("tipo de job inválido")
+    timeout = request.get("timeout", 60)
+    if type(timeout) is not int or not 1 <= timeout <= MAX_TIMEOUT:
+        raise Refused("tempo inválido")
+    field = {"shell": "command", "python": "code", "read": "path", "write": "path"}[
+        str(kind)
+    ]
+    value = request.get(field)
+    if not isinstance(value, str) or not value or "\x00" in value:
+        raise Refused(f"{field} inválido")
+    if len(value.encode("utf-8")) > MAX_INPUT:
+        raise Refused(f"{field} grande demais")
+    content = request.get("content", "")
+    if kind == "write" and (
+        not isinstance(content, str) or len(content.encode("utf-8")) > MAX_INPUT
+    ):
+        raise Refused("conteúdo inválido")
+    return request
+
+
+def command(request: dict[str, object]) -> list[str]:
+    kind, value = (
+        request["kind"],
+        request.get(
+            {"shell": "command", "python": "code", "read": "path", "write": "path"}[
+                str(request["kind"])
+            ]
+        ),
+    )
+    assert isinstance(value, str)
+    if kind == "shell":
+        return ["/bin/bash", "-c", value]
+    if kind == "python":
+        return ["/usr/bin/python3", "-I", "-c", value]
+    if kind == "read":
+        return ["/usr/bin/python3", "-I", "-c", READ_CODE, value]
+    return ["/usr/bin/python3", "-I", "-c", WRITE_CODE, value]
+
+
+def unit_argv(
+    request: dict[str, object], workspace: Path, unit: str, *, memory: str
+) -> list[str]:
+    """A unidade transitória com todas as proteções da ADR-026."""
+    timeout = int(str(request.get("timeout", 60)))
+    home = workspace.as_posix()
+    properties = [
+        "ProtectSystem=strict",
+        "ProtectHome=yes",
+        "PrivateTmp=yes",
+        "PrivateDevices=yes",
+        "NoNewPrivileges=yes",
+        "ProtectProc=invisible",
+        "ProcSubset=pid",
+        "ProtectKernelTunables=yes",
+        "ProtectKernelModules=yes",
+        "ProtectControlGroups=yes",
+        "RestrictSUIDSGID=yes",
+        "LockPersonality=yes",
+        "CapabilityBoundingSet=",
+        "AmbientCapabilities=",
+        f"ReadWritePaths={home}",
+        f"BindReadOnlyPaths={RESOLV}:/etc/resolv.conf",
+        f"MemoryMax={memory}",
+        "MemorySwapMax=0",
+        "CPUQuota=100%",
+        "TasksMax=64",
+        f"RuntimeMaxSec={timeout}",
+        "Nice=15",
+        "IOSchedulingClass=idle",
+        f"IPAddressDeny={' '.join(DENIED)}",
+        f"Environment=HOME={home}",
+        "Environment=LANG=C.UTF-8",
+        "Environment=PYTHONIOENCODING=utf-8",
+        "Environment=PATH=/usr/local/bin:/usr/bin:/bin",
+    ]
+    argv = [
+        "systemd-run",
+        "--quiet",
+        "--wait",
+        "--pipe",
+        "--collect",
+        f"--unit={unit}",
+        f"--uid={USER}",
+        f"--gid={USER}",
+        f"--working-directory={home}",
+    ]
+    for item in properties:
+        argv += ["-p", item]
+    return argv + ["--", *command(request)]
+
+
+def workspace_for(session: str) -> Path:
+    path = WORKSPACES / session
+    if not path.exists():
+        path.mkdir(mode=0o700, parents=True)
+        shutil.chown(path, USER, USER)
+    os.utime(path)
+    return path
+
+
+def run(raw: bytes) -> int:
+    try:
+        request = validate(raw)
+    except Refused as refused:
+        sys.stderr.write(f"neoson-sandbox: {refused}\n")
+        return 64
+    session = str(request["session"])
+    workspace = workspace_for(session)
+    unit = f"{PREFIX}{session[:8]}-{secrets.token_hex(4)}"
+    memory = "1G" if request.get("heavy") is True else "512M"
+    stdin = str(request.get("content", "")).encode("utf-8")
+    done = subprocess.run(
+        unit_argv(request, workspace, unit, memory=memory),
+        input=stdin if request["kind"] == "write" else b"",
+        check=False,
+    )
+    return done.returncode
+
+
+def units() -> list[str]:
+    listed = subprocess.run(
+        ["systemctl", "list-units", "--plain", "--no-legend", f"{PREFIX}*"],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout
+    return [line.split()[0] for line in listed.splitlines() if line.strip()]
+
+
+def clean(now: float | None = None) -> int:
+    limit = (now or time.time()) - STALE_SECONDS
+    for path in WORKSPACES.iterdir() if WORKSPACES.is_dir() else ():
+        if SESSION.fullmatch(path.name) and path.stat().st_mtime < limit:
+            shutil.rmtree(path, ignore_errors=True)
+    return 0
+
+
+def main(argv: Sequence[str]) -> int:
+    if len(argv) != 1 or argv[0] not in ("run", "freeze", "thaw", "clean"):
+        sys.stderr.write("uso: neoson-sandbox-run run|freeze|thaw|clean\n")
+        return 64
+    if argv[0] == "run":
+        return run(sys.stdin.buffer.read())
+    if argv[0] == "clean":
+        return clean()
+    for unit in units():
+        subprocess.run(["systemctl", argv[0], unit], check=False)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

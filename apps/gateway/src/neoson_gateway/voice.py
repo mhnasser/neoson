@@ -31,6 +31,7 @@ from neoson_core.engine.voice import (
     VoiceResult,
 )
 from neoson_gateway.actions import HTTP_OWNER
+from neoson_gateway.sandbox import GATE
 from neoson_gateway.voice_replay import VoiceReplayGuard
 
 logger = logging.getLogger(__name__)
@@ -85,8 +86,12 @@ async def _process(
     on_speech: SpeechSink | None = None,
 ) -> VoiceResult:
     load = _loader(pipeline, request)
-    with _speech_errors():
-        return await pipeline.process(load, session, HTTP_OWNER, activity, on_speech)
+    # O sandbox não disputa a Pi com a fala: jobs novos esperam, os em curso congelam.
+    async with GATE.voice_turn():
+        with _speech_errors():
+            return await pipeline.process(
+                load, session, HTTP_OWNER, activity, on_speech
+            )
 
 
 @contextmanager

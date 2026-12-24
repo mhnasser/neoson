@@ -31,6 +31,7 @@ from neoson_core.tools.game import (
     SpendArguments,
 )
 from neoson_core.tools.registry import ToolRegistry
+from neoson_core.tools.sandbox import SANDBOX_TOOLS
 
 ZONE = ZoneInfo("America/Sao_Paulo")
 NOW = datetime(2026, 12, 12, 18, 45, tzinfo=ZONE)  # sábado
@@ -426,11 +427,15 @@ def test_game_writes_are_locked_in_task_runs(tools: Tools, tmp_path: Path) -> No
 
 
 def test_no_voice_tools_match_the_tool_classes() -> None:
-    assert NO_VOICE_TOOLS == {
-        GameLog.name,
-        GameSpend.name,
-        GameCorrect.name,
-        GameReport.name,
-        GameSetup.name,
-        DecisionRecord.name,
-    }
+    assert (
+        NO_VOICE_TOOLS
+        == {
+            GameLog.name,
+            GameSpend.name,
+            GameCorrect.name,
+            GameReport.name,
+            GameSetup.name,
+            DecisionRecord.name,
+        }
+        | SANDBOX_TOOLS
+    )

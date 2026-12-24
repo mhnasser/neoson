@@ -183,6 +183,12 @@ class ServerSettings(BaseSettings):
 
     # Leitura de páginas: desligada; fora dos domínios liberados exige aprovação.
     web_fetch_enabled: bool = False
+    # Sandbox da Pi (ADR-026): terminal, Python e arquivos isolados. Exige o wrapper e a
+    # regra do sudoers instalados por `infra/install_sandbox.sh`.
+    sandbox_enabled: bool = False
+    sandbox_command: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(
+        default=["sudo", "-n", "/usr/local/bin/neoson-sandbox-run"], min_length=1
+    )
     web_fetch_allowed_domains: Annotated[list[str], NoDecode] = Field(
         default_factory=list
     )
