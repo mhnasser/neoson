@@ -141,3 +141,23 @@ def test_moving_to_trash_or_by_raw_id_is_refused(folder: str) -> None:
     with pytest.raises(ValueError):
         EmailMove.arguments(**ARGS, folder=folder)
     assert EmailMove.arguments(**ARGS, folder=" Projetos ").folder == "Projetos"
+
+
+def test_triage_category_is_requested_only_when_turned_on(tmp_path: Path) -> None:
+    def categories(write: bool = False, triage: bool = False) -> list[str]:
+        mcp = OutlookMCP(
+            [sys.executable, str(SERVER)],
+            ZoneInfo("America/Sao_Paulo"),
+            account_id="test-account",
+            write=write,
+            triage=triage,
+        )
+        found: list[str] = json.loads(
+            mcp.client.environment["OUTLOOK_MCP_ALLOW_CATEGORIES"]
+        )
+        return found
+
+    # O servidor recusa subir se o ambiente pede categoria ausente no config.json.
+    assert categories() == ["calendar_write", "mail_drafts"]
+    assert categories(write=True) == ["calendar_write", "mail_drafts"]
+    assert "mail_triage" in categories(write=True, triage=True)

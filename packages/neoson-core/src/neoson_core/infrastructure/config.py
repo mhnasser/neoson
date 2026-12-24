@@ -172,6 +172,10 @@ class ServerSettings(BaseSettings):
     )
     outlook_mcp_config_dir: Path | None = None
     outlook_mcp_version: Literal["1.33.0"] = "1.33.0"
+    # Sinalizar e mover e-mail. Só ligue depois de pôr `mail_triage` no config.json do
+    # servidor: categoria pedida por ambiente e ausente no arquivo impede o servidor de
+    # subir, e a agenda e o e-mail param juntos.
+    outlook_mcp_triage: bool = False
     # Outros servidores MCP: arquivo JSON do dono (runbook mcp); vazio, nenhum.
     mcp_servers_file: Path | None = None
     microsoft_write_token_path: Path = Path("data/credentials/microsoft-write.bin")

@@ -119,14 +119,17 @@ class OutlookMCP:
         config_dir: Path | None = None,
         version: str = "1.33.0",
         write: bool = False,
+        triage: bool = False,
     ) -> None:
+        categories = ["calendar_write", "mail_drafts"]
+        if triage:
+            # Só com `mail_triage` também no config.json: o servidor recusa ampliar.
+            categories.append("mail_triage")
         environment = {
             "OUTLOOK_MCP_READ_ONLY": "false" if write else "true",
             "OUTLOOK_MCP_TIMEZONE": "UTC",
             "OUTLOOK_MCP_TOOLSETS": "mail,calendar,drafts,delta",
-            "OUTLOOK_MCP_ALLOW_CATEGORIES": json.dumps(
-                ["calendar_write", "mail_drafts", "mail_triage"]
-            ),
+            "OUTLOOK_MCP_ALLOW_CATEGORIES": json.dumps(categories),
             "OUTLOOK_MCP_ALLOW_UNENCRYPTED_TOKEN_CACHE": "false",
         }
         if config_dir is not None:

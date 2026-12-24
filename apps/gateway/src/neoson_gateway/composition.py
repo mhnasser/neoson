@@ -920,6 +920,7 @@ def outlook_personal(
             config_dir=settings.outlook_mcp_config_dir,
             version=settings.outlook_mcp_version,
             write=write,
+            triage=settings.outlook_mcp_triage,
         )
     except ValueError:
         raise ConfigError(

@@ -86,8 +86,15 @@ público próprio registrado para conta pessoal e login interativo, sem segredo:
 ```
 
 A categoria `mail_triage` libera sinalizar e mover mensagens (`email_flag` e `email_move`). O
-rascunho de resposta (`email_reply_draft`) usa a de rascunhos. Sem `mail_triage` no arquivo, as
-duas primeiras falham com "fornecedor não habilitado", e nada muda. `mail_send` continua de fora.
+rascunho de resposta (`email_reply_draft`) usa a de rascunhos. Ligue nesta ordem:
+
+1. Ponha `mail_triage` no `config.json`.
+2. Depois, configure `NEOSON_OUTLOOK_MCP_TRIAGE=true` no `neoson.env` do gateway.
+
+O NeoSon só pede essa categoria ao servidor com a variável ligada. O servidor **recusa subir** se o
+ambiente pede uma categoria que o arquivo não tem, e aí a agenda e o e-mail param juntos. Com a
+variável desligada (padrão), sinalizar e mover falham com "fornecedor não habilitado", e nada muda.
+`mail_send` continua de fora.
 
 Substitua o UUID fictício apenas no arquivo local. Para outro diretório, exporte
 `OUTLOOK_MCP_CONFIG_DIR` com caminho absoluto antes do login e configure o mesmo
