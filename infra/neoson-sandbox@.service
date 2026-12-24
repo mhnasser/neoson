@@ -1,0 +1,11 @@
+# Um pedido do gateway ao sandbox: lê uma linha JSON do socket e responde outra.
+[Unit]
+Description=NeoSon: pedido ao sandbox da Pi
+
+[Service]
+ExecStart=/usr/local/bin/neoson-sandbox-run serve
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+# O job mais longo tem 120 s; a folga cobre o systemd e a resposta.
+RuntimeMaxSec=180

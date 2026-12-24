@@ -2,11 +2,11 @@
 
 import asyncio
 import json
-import sys
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from conftest import FakeSandbox
 
 from infra import sandbox_run
 from neoson_core.engine import ToolResultStatus
@@ -26,9 +26,8 @@ from neoson_core.tools.browser import (
     BrowserRead,
     BrowserSubmit,
 )
-from neoson_core.tools.sandbox import SudoSandbox
+from neoson_core.tools.sandbox import SocketSandbox
 
-FAKE = Path(__file__).parent / "fixtures/fake_sandbox.py"
 SESSION = "1b4e28ba-2fa1-11d2-883f-0016d3cca427"
 FORM = "https://exemplo.com.br/contato"
 FIELDS = [{"selector": "#nome", "value": "Ana"}]
@@ -62,9 +61,8 @@ def test_the_browser_unit_runs_the_fixed_script_with_room_for_chromium() -> None
 
 
 @pytest.fixture
-def runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SudoSandbox:
-    monkeypatch.setenv("FAKE_SANDBOX_ROOT", str(tmp_path))
-    return SudoSandbox([sys.executable, str(FAKE)])
+def runner(fake_sandbox: FakeSandbox) -> SocketSandbox:
+    return fake_sandbox.runner
 
 
 @pytest.fixture
@@ -73,7 +71,7 @@ def media(tmp_path: Path) -> MediaAssetStore:
 
 
 def test_reading_returns_the_rendered_text_and_a_screenshot_on_request(
-    runner: SudoSandbox, media: MediaAssetStore
+    runner: SocketSandbox, media: MediaAssetStore
 ) -> None:
     tool, ctx = BrowserRead(runner, media), ToolContext(uuid4(), uuid4())
 
@@ -87,7 +85,7 @@ def test_reading_returns_the_rendered_text_and_a_screenshot_on_request(
 
 
 def test_filling_never_sends_and_submitting_needs_the_same_fingerprint(
-    runner: SudoSandbox, media: MediaAssetStore
+    runner: SocketSandbox, media: MediaAssetStore
 ) -> None:
     ctx = ToolContext(uuid4(), uuid4())
     fill = BrowserFill(runner, media)
@@ -125,7 +123,7 @@ def test_filling_never_sends_and_submitting_needs_the_same_fingerprint(
     assert refused.status is ToolResultStatus.ERROR and refused.summary == CHANGED
 
 
-def test_a_page_that_changed_or_failed_sends_nothing(runner: SudoSandbox) -> None:
+def test_a_page_that_changed_or_failed_sends_nothing(runner: SocketSandbox) -> None:
     submit, ctx = BrowserSubmit(runner), ToolContext(uuid4(), uuid4())
     changed = asyncio.run(
         submit.run(

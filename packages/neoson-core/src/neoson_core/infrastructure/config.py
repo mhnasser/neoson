@@ -189,8 +189,9 @@ class ServerSettings(BaseSettings):
     # Sandbox da Pi (ADR-026): terminal, Python e arquivos isolados. Exige o wrapper e a
     # regra do sudoers instalados por `infra/install_sandbox.sh`.
     sandbox_enabled: bool = False
-    sandbox_command: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(
-        default=["sudo", "-n", "/usr/local/bin/neoson-sandbox-run"], min_length=1
+    # Socket do wrapper (systemd, root); o gateway roda com NoNewPrivileges, sem sudo.
+    sandbox_socket: str = Field(
+        default="/run/neoson-sandbox.sock", min_length=1, max_length=200
     )
     # Navegador (Chromium) no sandbox: pede o sandbox ligado e o Chromium instalado.
     sandbox_browser_enabled: bool = False

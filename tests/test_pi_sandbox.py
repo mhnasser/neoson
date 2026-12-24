@@ -4,27 +4,26 @@ import asyncio
 import json
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from conftest import FakeSandbox
 
 from infra import sandbox_run
 from neoson_core.engine.sandbox import SandboxBusy, VoiceGate
 from neoson_core.engine.tools import NO_VOICE_TOOLS, ToolContext, from_outside
 from neoson_core.tools.sandbox import (
     BUSY,
-    KEEP_BYTES,
+    NO_REPLY,
     SANDBOX_TOOLS,
     FileRead,
     FileWrite,
     PythonRun,
     ShellRun,
-    SudoSandbox,
+    SocketSandbox,
 )
 
-FAKE = Path(__file__).parent / "fixtures/fake_sandbox.py"
 SESSION = "1b4e28ba-2fa1-11d2-883f-0016d3cca427"
 
 
@@ -89,25 +88,45 @@ def test_the_unit_isolates_limits_and_keeps_the_home_network_out() -> None:
     assert "--uid=neoson-sandbox" in argv and argv[-3:] == ["/bin/bash", "-c", "ls"]
 
 
-def test_the_wrapper_only_knows_four_subcommands() -> None:
+def test_the_wrapper_only_knows_its_subcommands() -> None:
     assert sandbox_run.main(["rm"]) == 64
     assert sandbox_run.main(["run", "extra"]) == 64
+
+
+def test_the_wrapper_answers_each_connection_with_one_json_line() -> None:
+    import io
+
+    pauses: list[str] = []
+
+    def reply(line: bytes) -> dict[str, object]:
+        target = io.BytesIO()
+        sandbox_run.serve(io.BytesIO(line), target, pause=pauses.append)
+        answer = json.loads(target.getvalue())
+        assert isinstance(answer, dict) and target.getvalue().endswith(b"\n")
+        return answer
+
+    refused = reply(request(session="../../etc") + b"\n")
+    assert refused["exit"] == 64 and "sessão inválida" in str(refused["stderr"])
+    assert reply(b"isso nao e json\n")["exit"] == 64
+    assert reply(b'{"op": "rm"}\n')["exit"] == 64
+    assert reply(b'{"op": "freeze"}\n') == {"exit": 0} and pauses == ["freeze"]
 
 
 # --- executor e ferramentas ---
 
 
 @pytest.fixture
-def runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SudoSandbox:
-    monkeypatch.setenv("FAKE_SANDBOX_ROOT", str(tmp_path))
-    return SudoSandbox([sys.executable, str(FAKE)])
+def runner(fake_sandbox: FakeSandbox) -> SocketSandbox:
+    return fake_sandbox.runner
 
 
 def context() -> ToolContext:
     return ToolContext(uuid4(), uuid4())
 
 
-def test_python_and_files_share_the_conversation_workspace(runner: SudoSandbox) -> None:
+def test_python_and_files_share_the_conversation_workspace(
+    runner: SocketSandbox,
+) -> None:
     ctx = context()
     write = FileWrite(runner)
     wrote = asyncio.run(
@@ -125,7 +144,7 @@ def test_python_and_files_share_the_conversation_workspace(runner: SudoSandbox) 
     assert "Código de saída: 0" not in other.summary  # outra conversa, outro workspace
 
 
-def test_reading_outside_the_workspace_fails(runner: SudoSandbox) -> None:
+def test_reading_outside_the_workspace_fails(runner: SocketSandbox) -> None:
     read = FileRead(runner)
     ctx = context()
     write = FileWrite(runner)
@@ -133,12 +152,12 @@ def test_reading_outside_the_workspace_fails(runner: SudoSandbox) -> None:
         write.run(write.arguments(path="../fora.txt", content="x"), ctx)
     )
     assert "fora do workspace" in escaped.summary
-    outside = asyncio.run(read.run(read.arguments(path="../../" + FAKE.name), ctx))
+    outside = asyncio.run(read.run(read.arguments(path="../../../conftest.py"), ctx))
     assert "Código de saída: 0" not in outside.summary
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="precisa de bash")
-def test_shell_runs_and_a_flood_of_output_is_cut(runner: SudoSandbox) -> None:
+def test_shell_runs_and_a_flood_of_output_is_cut(runner: SocketSandbox) -> None:
     shell = ShellRun(runner)
     hello = asyncio.run(
         shell.run(shell.arguments(command="echo oi; echo ruim >&2"), context())
@@ -151,15 +170,24 @@ def test_shell_runs_and_a_flood_of_output_is_cut(runner: SudoSandbox) -> None:
             "import sys\nfor _ in range(400): sys.stdout.write('x' * 65536)",
         )
     )
-    assert flood.truncated and len(flood.stdout) <= KEEP_BYTES
+    assert flood.truncated and len(flood.stdout) <= sandbox_run.KEEP
 
 
-def test_a_job_past_its_time_is_reported(runner: SudoSandbox) -> None:
+def test_a_job_past_its_time_is_reported(runner: SocketSandbox) -> None:
     result = asyncio.run(
         runner.run(uuid4(), "python", "import time; time.sleep(5)", timeout=1)
     )
 
     assert result.timed_out and result.exit_code == 124
+
+
+def test_a_missing_service_is_reported_not_raised() -> None:
+    async def refused() -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        raise ConnectionRefusedError
+
+    result = asyncio.run(SocketSandbox(refused).run(uuid4(), "shell", "ls"))
+
+    assert result.exit_code == -1 and result.stderr == NO_REPLY
 
 
 # --- voz ---
@@ -195,9 +223,9 @@ def test_voice_freezes_running_jobs_and_new_jobs_wait() -> None:
     assert asyncio.run(scenario()) == ["voz", "fim da voz", "job"]
 
 
-def test_a_long_voice_turn_makes_the_tool_say_busy(runner: SudoSandbox) -> None:
+def test_a_long_voice_turn_makes_the_tool_say_busy(runner: SocketSandbox) -> None:
     gate = VoiceGate()
-    shell = ShellRun(SudoSandbox(runner.command, gate, wait_seconds=0.05))
+    shell = ShellRun(SocketSandbox(runner.connect, gate, wait_seconds=0.05))
 
     async def scenario() -> str:
         async with gate.voice_turn():
@@ -269,9 +297,9 @@ def test_the_wrapper_cuts_a_flood_and_kills_the_unit(
     monkeypatch.setattr(sandbox_run, "MAX_OUTPUT", 10)
     monkeypatch.setattr(subprocess, "run", lambda argv, **_: killed.append(argv))
     target = io.BytesIO()
+    budget = sandbox_run.Budget(lambda: sandbox_run._kill_unit("neoson-sb-x"))
 
-    sandbox_run.Budget("neoson-sb-x").copy(io.BytesIO(b"x" * 100), target)
+    budget.copy(io.BytesIO(b"x" * 100), target)
 
-    assert target.getvalue() == b"" and killed == [
-        ["systemctl", "kill", "--signal=KILL", "neoson-sb-x"]
-    ]
+    assert target.getvalue() == b"" and budget.over
+    assert killed == [["systemctl", "kill", "--signal=KILL", "neoson-sb-x"]]

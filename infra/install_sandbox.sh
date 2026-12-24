@@ -2,7 +2,7 @@
 # Instala o sandbox da ADR-026 na Pi. Rode uma vez, com sudo, a partir do checkout:
 #   sudo infra/install_sandbox.sh <usuario-do-gateway> [--browser]
 # Cria o usuário sem login, as pastas, o resolv.conf próprio (o da Pi aponta para o
-# roteador, que fica bloqueado), o wrapper, a única regra do sudoers e o harness de
+# roteador, que fica bloqueado), o wrapper com o socket do systemd e o harness de
 # coding (venv do root com Ruff, mypy, pytest e o neoson-core do checkout, mais o
 # pyproject com os padrões do projeto). Com --browser,
 # instala também o Chromium do sistema e o Playwright num venv do root, só leitura
@@ -54,11 +54,14 @@ if [ "$BROWSER" = "--browser" ]; then
   install -m 0644 -o root -g root "$HERE/sandbox_browser.py" "$LIB/browser.py"
 fi
 
-RULE="$(mktemp)"
-trap 'rm -f "$RULE"' EXIT
-BIN=/usr/local/bin/neoson-sandbox-run
-printf '%s ALL=(root) NOPASSWD: %s run, %s freeze, %s thaw, %s clean\n' \
-  "$OWNER" "$BIN" "$BIN" "$BIN" "$BIN" > "$RULE"
-visudo -cf "$RULE"
-install -m 0440 -o root -g root "$RULE" /etc/sudoers.d/neoson-sandbox
-echo "sandbox instalado para $OWNER"
+# O gateway roda com NoNewPrivileges e não pode usar sudo: fala com o wrapper por um
+# socket que só o grupo primário do dono abre.
+GROUP="$(id -gn "$OWNER")"
+sed "s/@GROUP@/$GROUP/" "$HERE/neoson-sandbox.socket" > /etc/systemd/system/neoson-sandbox.socket
+install -m 0644 -o root -g root "$HERE/neoson-sandbox@.service" /etc/systemd/system/
+chmod 0644 /etc/systemd/system/neoson-sandbox.socket
+rm -f /etc/sudoers.d/neoson-sandbox  # regra da versão com sudo
+systemctl daemon-reload
+systemctl enable --now neoson-sandbox.socket
+systemctl restart neoson-sandbox.socket
+echo "sandbox instalado para $OWNER (socket /run/neoson-sandbox.sock, grupo $GROUP)"

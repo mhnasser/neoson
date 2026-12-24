@@ -1,13 +1,16 @@
 """Terminal, Python e arquivos no sandbox da Pi (ADR-026, aceita com terminal livre).
 
-O adaptador chama o wrapper do sistema (`sudo -n /usr/local/bin/neoson-sandbox-run`),
-que isola cada job numa unidade do systemd sem segredos nem rede da casa. O workspace é
-da conversa e dura um dia. Tudo o que volta é conteúdo de fora.
+O adaptador fala com o wrapper do sistema pelo socket `/run/neoson-sandbox.sock`: uma
+linha JSON de pedido, uma de resposta. O gateway roda com `NoNewPrivileges` e não usa
+`sudo`; quem roda como root é o wrapper, ativado pelo systemd, e cada job fica numa
+unidade sem segredos nem rede da casa. O workspace é da conversa e dura um dia. Tudo o
+que volta é conteúdo de fora.
 """
 
 import asyncio
 import json
-from collections.abc import Sequence
+import sys
+from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, nullcontext, suppress
 from time import monotonic
 from typing import Any
@@ -32,22 +35,34 @@ FIELDS: dict[str, str] = {
     "write": "path",
     "browser": "url",
 }
-KEEP_BYTES = 2_000_000  # guardado de cada fluxo (a captura do navegador cabe)
-FLOOD_BYTES = 16_000_000  # além disso, o job é encerrado
 SHOWN = 6000  # caracteres de cada fluxo que voltam ao modelo
 BUSY = "A voz está em uso agora; tente de novo em instantes."
 SANDBOX_TOOLS = frozenset({"shell_run", "python_run", "file_read", "file_write"})
 
 
-class SudoSandbox:
+Connect = Callable[[], Awaitable[tuple[asyncio.StreamReader, asyncio.StreamWriter]]]
+REPLY_LIMIT = 16_000_000  # bytes da linha de resposta (2 MB por saída, com escape)
+NO_REPLY = "O sandbox não respondeu (o serviço neoson-sandbox.socket está ativo?)."
+
+
+def unix_socket(path: str) -> Connect:
+    async def connect() -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        if sys.platform == "win32":
+            raise OSError("o socket do sandbox só existe na Pi (Linux)")
+        return await asyncio.open_unix_connection(path, limit=REPLY_LIMIT)
+
+    return connect
+
+
+class SocketSandbox:
     def __init__(
         self,
-        command: Sequence[str],
+        connect: Connect,
         gate: VoiceGate | None = None,
         *,
         wait_seconds: float = 30,
     ) -> None:
-        self.command, self.gate, self.wait = tuple(command), gate, wait_seconds
+        self.connect, self.gate, self.wait = connect, gate, wait_seconds
 
     async def run(
         self,
@@ -60,6 +75,7 @@ class SudoSandbox:
         network: bool = True,
     ) -> SandboxResult:
         request: dict[str, object] = {
+            "op": "run",
             "session": str(session_id),
             "kind": kind,
             FIELDS[kind]: value,
@@ -72,89 +88,44 @@ class SudoSandbox:
             nullcontext() if self.gate is None else self.gate.job(self.wait)
         )
         async with slot:
-            return await self._execute(json.dumps(request).encode("utf-8"), timeout)
-
-    async def _execute(self, payload: bytes, timeout: int) -> SandboxResult:
-        process = await asyncio.create_subprocess_exec(
-            *self.command,
-            "run",
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        assert process.stdin and process.stdout and process.stderr
-        process.stdin.write(payload)
-        await process.stdin.drain()
-        process.stdin.close()
-        started = monotonic()
-        flooded = asyncio.Event()
-        readers = (
-            asyncio.create_task(_capped(process.stdout, flooded)),
-            asyncio.create_task(_capped(process.stderr, flooded)),
-        )
-        try:
-            await asyncio.wait_for(
-                _until(process, flooded), timeout + 20
-            )  # folga para o systemd
-        except TimeoutError:
-            pass
-        if process.returncode is None:
-            # O `sudo` é do root: o gateway pode não conseguir matá-lo. Quem encerra a
-            # unidade é o wrapper (teto de saída) ou o systemd (RuntimeMaxSec).
-            with suppress(PermissionError, ProcessLookupError):
-                process.kill()
-            with suppress(TimeoutError):
-                await asyncio.wait_for(process.wait(), 5)
-        done, pending = await asyncio.wait(readers, timeout=5)
-        for reader in pending:
-            reader.cancel()
-        (out, out_cut), (err, err_cut) = (
-            reader.result() if reader in done else (b"", True) for reader in readers
-        )
+            started = monotonic()
+            reply = await self._call(request, timeout + 30)  # folga para o systemd
+        if reply is None:
+            return SandboxResult(-1, "", NO_REPLY, timed_out=True)
         return SandboxResult(
-            exit_code=process.returncode if process.returncode is not None else -1,
-            stdout=out.decode("utf-8", "replace"),
-            stderr=err.decode("utf-8", "replace"),
+            exit_code=int(str(reply.get("exit", -1))),
+            stdout=str(reply.get("stdout", "")),
+            stderr=str(reply.get("stderr", "")),
             timed_out=monotonic() - started >= timeout,
-            truncated=out_cut or err_cut or flooded.is_set(),
+            truncated=bool(reply.get("truncated")),
         )
+
+    async def _call(
+        self, request: dict[str, object], limit: float
+    ) -> dict[str, object] | None:
+        try:
+            reader, writer = await asyncio.wait_for(self.connect(), 10)
+        except (OSError, TimeoutError):
+            return None
+        try:
+            writer.write(json.dumps(request).encode("utf-8") + b"\n")
+            await writer.drain()
+            line = await asyncio.wait_for(reader.readline(), limit)
+        except (OSError, TimeoutError, ValueError):
+            return None
+        finally:
+            writer.close()
+            with suppress(OSError, TimeoutError):
+                await asyncio.wait_for(writer.wait_closed(), 5)
+        try:
+            reply = json.loads(line)
+        except ValueError:
+            return None
+        return reply if isinstance(reply, dict) else None
 
     async def pause(self, action: str) -> None:
         """Congela ou solta os jobs em curso (turno de voz); falha não para a fala."""
-        try:
-            process = await asyncio.create_subprocess_exec(
-                *self.command,
-                action,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
-            await asyncio.wait_for(process.wait(), 10)
-        except (OSError, TimeoutError):
-            return
-
-
-async def _until(process: asyncio.subprocess.Process, flooded: asyncio.Event) -> None:
-    done = asyncio.create_task(process.wait())
-    flood = asyncio.create_task(flooded.wait())
-    await asyncio.wait({done, flood}, return_when=asyncio.FIRST_COMPLETED)
-    flood.cancel()
-    if flooded.is_set() and process.returncode is None:
-        process.kill()
-    await done
-
-
-async def _capped(
-    stream: asyncio.StreamReader, flooded: asyncio.Event
-) -> tuple[bytes, bool]:
-    """Guarda o começo, descarta o resto e avisa se a saída virou enxurrada."""
-    kept, total = bytearray(), 0
-    while chunk := await stream.read(65536):
-        total += len(chunk)
-        if len(kept) < KEEP_BYTES:
-            kept += chunk[: KEEP_BYTES - len(kept)]
-        if total > FLOOD_BYTES:
-            flooded.set()
-    return bytes(kept), total > KEEP_BYTES
+        await self._call({"op": action}, 10)
 
 
 def summary(result: SandboxResult) -> str:

@@ -46,7 +46,7 @@ os tokens para fora ou travar a Pi no meio de uma conversa.
 - **Unidade transitória por job.** Cada job vira uma unidade `systemd-run --uid=neoson-sandbox`,
   disparada por um único wrapper fixo (`/usr/local/bin/neoson-sandbox-run`).
   - O usuário do gateway só pode chamar esse wrapper, por uma regra de `sudoers` sem argumentos
-    livres.
+    livres. (Trocado na implantação por um socket do systemd; veja a emenda de implantação.)
   - O pedido entra como JSON na entrada padrão, e o resultado sai como JSON, com tamanho máximo.
 - **Proteções da unidade:**
   - `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `PrivateDevices=yes`,
@@ -152,6 +152,17 @@ que invalidaria quase toda aprovação.
 - **Sandbox do Chromium:** desligado, porque precisa de namespaces que a unidade proíbe. Quem isola
   é a unidade do systemd, e cada job (navegador ou terminal) só vê o workspace da própria conversa
   (`TemporaryFileSystem` sobre os workspaces e `BindPaths` do atual).
+
+### Emenda de implantação (2026-12-24): socket em vez de `sudo`
+
+Na Pi, o gateway roda com `NoNewPrivileges=true` (endurecimento do instalador), e com isso o
+`sudo` não sobe para root: a regra de `sudoers` não serve. Em vez de tirar essa proteção do
+processo que guarda os segredos, o wrapper passou a ser ativado pelo systemd por um socket Unix
+(`/run/neoson-sandbox.sock`, dono root, grupo primário do usuário do gateway, `0660`,
+`Accept=yes`). Cada conexão traz uma linha JSON (`run`, `freeze`, `thaw` ou `clean`) e recebe outra,
+com o código de saída e o começo de cada saída. A regra de `sudoers` saiu. Junto, o kernel da Pi
+precisou de `cgroup_enable=memory` no `cmdline.txt`: sem o controlador de memória, o `MemoryMax`
+das unidades era ignorado.
 
 Fica como estava: tarefas de fundo nunca enviam, o sandbox não recebe senhas nem cookies, e nada
 disputa com a voz.

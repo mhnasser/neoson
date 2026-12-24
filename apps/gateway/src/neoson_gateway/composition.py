@@ -119,7 +119,8 @@ from neoson_core.tools.sandbox import (
     FileWrite,
     PythonRun,
     ShellRun,
-    SudoSandbox,
+    SocketSandbox,
+    unix_socket,
 )
 from neoson_core.tools.tasks import TaskCancel, TaskCreate, TaskList, TaskUpdate
 from neoson_core.tools.weather import WeatherForecast
@@ -707,7 +708,7 @@ def build_tools(
     if settings.sandbox_enabled:
         from neoson_gateway.sandbox import GATE
 
-        runner = SudoSandbox(settings.sandbox_command, GATE)
+        runner = SocketSandbox(unix_socket(settings.sandbox_socket), GATE)
         GATE.pause = runner.pause
     tools: list[Tool[Any]] = [
         EndConversation(),

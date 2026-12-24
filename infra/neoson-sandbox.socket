@@ -1,0 +1,16 @@
+# Sandbox da Pi (ADR-026): só o usuário do gateway abre o socket (grupo @GROUP@, 0660).
+# Cada conexão vira uma instância de neoson-sandbox@.service, como root, que atende um
+# pedido e sai. Instalado por infra/install_sandbox.sh.
+[Unit]
+Description=NeoSon: socket do sandbox da Pi
+
+[Socket]
+ListenStream=/run/neoson-sandbox.sock
+SocketUser=root
+SocketGroup=@GROUP@
+SocketMode=0660
+Accept=yes
+MaxConnections=8
+
+[Install]
+WantedBy=sockets.target

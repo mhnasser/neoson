@@ -1,14 +1,17 @@
 #!/usr/bin/python3 -I
 """Wrapper do sandbox da Pi (ADR-026), instalado em `/usr/local/bin/neoson-sandbox-run`.
 
-Roda como root, pela única regra do `sudoers` do usuário do gateway. Lê um pedido JSON
-da entrada padrão, valida tudo e executa o comando numa unidade transitória do systemd
-como o usuário `neoson-sandbox`, com o workspace da conversa como única pasta gravável,
-sem acesso ao home nem à rede da casa, e com limites de memória, tempo e CPU.
+Roda como root, ativado pelo socket `/run/neoson-sandbox.sock`, que só o usuário do
+gateway abre (o gateway roda com `NoNewPrivileges` e não pode usar `sudo`). Cada conexão
+traz uma linha JSON e recebe uma linha JSON. Um pedido de `run` é validado e executado
+numa unidade transitória do systemd como o usuário `neoson-sandbox`, com o workspace da
+conversa como única pasta gravável, sem acesso ao home nem à rede da casa, e com limites
+de memória, tempo e CPU. A resposta traz o código de saída e o começo de cada saída.
 
-Subcomandos: `run` (pedido na entrada), `freeze` e `thaw` (a voz pausa os jobs) e
-`clean` (apaga workspaces parados há mais de um dia). O navegador (`browser`) é um
-script fixo com Chromium, num perfil mais pesado de memória e de tarefas.
+Operações: `run`, `freeze` e `thaw` (a voz pausa os jobs) e `clean` (apaga workspaces
+parados há mais de um dia). O navegador (`browser`) é um script fixo com Chromium, num
+perfil mais pesado de memória e de tarefas. Na linha de comando, como root, `serve` (e
+o sinônimo `run`) atende um pedido pela entrada padrão.
 """
 
 import json
@@ -20,7 +23,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import IO
 
@@ -48,6 +51,8 @@ MAX_TIMEOUT = 120
 MAX_INPUT = 200_000  # bytes do pedido (código ou conteúdo de arquivo)
 MAX_READ = 100_000
 MAX_OUTPUT = 16_000_000  # bytes de saída; acima disso, a unidade é encerrada
+KEEP = 2_000_000  # bytes de cada saída que voltam ao gateway
+MAX_LINE = 8 * MAX_INPUT  # a linha do pedido, com o escape do JSON
 STALE_SECONDS = 24 * 3600
 # Rede da casa, a própria Pi e faixas especiais. O DNS vai a resolvedores públicos pelo
 # resolv.conf próprio, porque o da Pi aponta para o roteador.
@@ -92,12 +97,16 @@ class Refused(ValueError):
 
 
 def validate(raw: bytes) -> dict[str, object]:
-    if len(raw) > MAX_INPUT + 10_000:
+    if len(raw) > MAX_LINE:
         raise Refused("pedido grande demais")
     try:
         request = json.loads(raw)
     except ValueError:
         raise Refused("pedido não é JSON") from None
+    return check(request)
+
+
+def check(request: object) -> dict[str, object]:
     if not isinstance(request, dict):
         raise Refused("pedido não é um objeto")
     session, kind = request.get("session"), request.get("kind")
@@ -210,57 +219,138 @@ def workspace_for(session: str) -> Path:
     return path
 
 
-def run(raw: bytes) -> int:
-    try:
-        request = validate(raw)
-    except Refused as refused:
-        sys.stderr.write(f"neoson-sandbox: {refused}\n")
-        return 64
-    session = str(request["session"])
-    workspace = workspace_for(session)
-    unit = f"{PREFIX}{session[:8]}-{secrets.token_hex(4)}"
+Launch = Callable[
+    [dict[str, object], str], tuple[subprocess.Popen[bytes], Callable[[], None]]
+]
+
+
+def systemd(
+    request: dict[str, object], unit: str
+) -> tuple[subprocess.Popen[bytes], Callable[[], None]]:
+    """A unidade transitória do job e o jeito de encerrá-la."""
+    workspace = workspace_for(str(request["session"]))
     memory = "1G" if request["kind"] == "browser" else "512M"
-    stdin = str(request.get("content", "")).encode("utf-8")
     process = subprocess.Popen(
         unit_argv(request, workspace, unit, memory=memory),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
+    return process, lambda: _kill_unit(unit)
+
+
+def _kill_unit(unit: str) -> None:
+    subprocess.run(["systemctl", "kill", "--signal=KILL", unit], check=False)
+
+
+def execute(
+    request: dict[str, object], launch: Launch = systemd, grace: int = 15
+) -> dict[str, object]:
+    """Roda o job e devolve o código de saída e o começo de cada saída."""
+    session = str(request["session"])
+    unit = f"{PREFIX}{session[:8]}-{secrets.token_hex(4)}"
+    process, kill = launch(request, unit)
     assert process.stdin and process.stdout and process.stderr
-    budget = Budget(unit)
+    budget = Budget(kill)
+    out, err = Capture(), Capture()
     copies = [
         threading.Thread(target=budget.copy, args=(src, dst), daemon=True)
-        for src, dst in (
-            (process.stdout, sys.stdout.buffer),
-            (process.stderr, sys.stderr.buffer),
-        )
+        for src, dst in ((process.stdout, out), (process.stderr, err))
     ]
     for copy in copies:
         copy.start()
-    process.stdin.write(stdin if request["kind"] in ("write", "browser") else b"")
-    process.stdin.close()
-    code = process.wait()
+    stdin = str(request.get("content", "")).encode("utf-8")
+    try:
+        process.stdin.write(stdin if request["kind"] in ("write", "browser") else b"")
+        process.stdin.close()
+    except BrokenPipeError:
+        pass
+    try:
+        # O RuntimeMaxSec do systemd encerra antes; a folga só cobre o próprio systemd.
+        code = process.wait(int(str(request.get("timeout", 60))) + grace)
+    except subprocess.TimeoutExpired:
+        kill()
+        process.kill()
+        process.wait()
+        code = 124
     for copy in copies:
         copy.join(5)
-    return code
+    return {
+        "exit": code,
+        "stdout": out.text(),
+        "stderr": err.text(),
+        "truncated": out.cut or err.cut or budget.over,
+    }
+
+
+def serve(
+    source: IO[bytes],
+    target: IO[bytes],
+    launch: Launch = systemd,
+    pause: Callable[[str], None] | None = None,
+    grace: int = 15,
+) -> int:
+    """Atende uma conexão: uma linha JSON de pedido, uma linha JSON de resposta."""
+    try:
+        request = json.loads(source.readline(MAX_LINE))
+        op = request.pop("op", "run") if isinstance(request, dict) else "run"
+        if op in ("freeze", "thaw"):
+            (pause or _pause)(op)
+            reply: dict[str, object] = {"exit": 0}
+        elif op == "clean":
+            reply = {"exit": clean()}
+        elif op == "run":
+            reply = execute(check(request), launch, grace)
+        else:
+            raise Refused("operação inválida")
+    except (ValueError, OSError) as failure:  # Refused, JSON inválido, systemd ausente
+        message = str(failure) if isinstance(failure, Refused) else "pedido inválido"
+        if isinstance(failure, OSError):
+            message = "falha ao iniciar o job"
+        reply = {"exit": 64, "stderr": f"neoson-sandbox: {message}\n"}
+    target.write(json.dumps(reply).encode("utf-8") + b"\n")
+    target.flush()
+    return int(str(reply["exit"]))
+
+
+def _pause(action: str) -> None:
+    for unit in units():
+        subprocess.run(["systemctl", action, unit], check=False)
+
+
+class Capture:
+    """Guarda o começo de uma saída e marca se cortou."""
+
+    def __init__(self) -> None:
+        self.kept, self.cut = bytearray(), False
+
+    def write(self, chunk: bytes) -> None:
+        room = KEEP - len(self.kept)
+        self.kept += chunk[: max(room, 0)]
+        self.cut = self.cut or len(chunk) > room
+
+    def flush(self) -> None:
+        pass
+
+    def text(self) -> str:
+        return self.kept.decode("utf-8", "replace")
 
 
 class Budget:
     """Repassa a saída da unidade até `MAX_OUTPUT`; acima disso, encerra a unidade."""
 
-    def __init__(self, unit: str) -> None:
-        self.unit, self.total, self.lock = unit, 0, threading.Lock()
+    def __init__(self, kill: Callable[[], None]) -> None:
+        self.kill, self.total, self.over = kill, 0, False
+        self.lock = threading.Lock()
 
-    def copy(self, source: IO[bytes], target: IO[bytes]) -> None:
+    def copy(self, source: IO[bytes], target: Capture | IO[bytes]) -> None:
         while chunk := source.read(65536):
             with self.lock:
                 self.total += len(chunk)
                 over = self.total > MAX_OUTPUT
             if over:
-                subprocess.run(
-                    ["systemctl", "kill", "--signal=KILL", self.unit], check=False
-                )
+                self.over = True
+                self.kill()
                 break
             target.write(chunk)
             target.flush()
@@ -285,15 +375,15 @@ def clean(now: float | None = None) -> int:
 
 
 def main(argv: Sequence[str]) -> int:
-    if len(argv) != 1 or argv[0] not in ("run", "freeze", "thaw", "clean"):
-        sys.stderr.write("uso: neoson-sandbox-run run|freeze|thaw|clean\n")
+    if len(argv) != 1 or argv[0] not in ("serve", "run", "freeze", "thaw", "clean"):
+        sys.stderr.write("uso: neoson-sandbox-run serve|run|freeze|thaw|clean\n")
         return 64
-    if argv[0] == "run":
-        return run(sys.stdin.buffer.read())
+    if argv[0] in ("serve", "run"):
+        serve(sys.stdin.buffer, sys.stdout.buffer)
+        return 0
     if argv[0] == "clean":
         return clean()
-    for unit in units():
-        subprocess.run(["systemctl", argv[0], unit], check=False)
+    _pause(argv[0])
     return 0
 
 

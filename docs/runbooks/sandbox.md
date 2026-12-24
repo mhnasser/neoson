@@ -42,14 +42,17 @@ O script faz cinco coisas:
 1. cria o usuário sem login;
 2. cria as pastas e o `/etc/neoson-sandbox/resolv.conf`;
 3. instala o wrapper em `/usr/local/bin/neoson-sandbox-run`;
-4. grava a regra do `sudoers`, conferida com `visudo -c`;
+4. instala e liga o `neoson-sandbox.socket` (`/run/neoson-sandbox.sock`, só o grupo primário do
+   usuário do gateway abre) e o `neoson-sandbox@.service`, que atende cada conexão como root;
 5. monta o harness de coding: o venv `/opt/neoson-sandbox/coding` (Ruff, mypy, pytest e o
    `neoson-core` do checkout) e o `pyproject.toml` com os padrões do projeto.
 
 Rode de novo depois de um deploy que mude o `neoson-core`, para o mypy do harness ver a versão
 nova.
 
-A regra só libera esse wrapper com os subcomandos `run`, `freeze`, `thaw` e `clean`.
+O gateway roda com `NoNewPrivileges` e por isso não usa `sudo`: cada conexão manda uma linha JSON
+(`op` = `run`, `freeze`, `thaw` ou `clean`) e recebe outra, com o código de saída e o começo de
+cada saída. O script apaga a regra de `sudoers` da versão anterior, se existir.
 
 Para o navegador, rode de novo com `--browser`:
 
@@ -97,11 +100,14 @@ não tenta contornar.
 
 ## Conferir
 
-O wrapper recusa pedido fora do contrato. Para testar à mão, a sessão precisa ser um UUID:
+O wrapper recusa pedido fora do contrato. Para testar à mão, como o usuário do gateway (a sessão
+precisa ser um UUID):
 
 ```bash
-echo '{"session":"00000000-0000-4000-8000-000000000000","kind":"shell","command":"id; curl -sI https://example.com | head -1"}' \
-  | sudo -n /usr/local/bin/neoson-sandbox-run run
+python3 -c 'import json, socket, sys
+s = socket.socket(socket.AF_UNIX); s.connect("/run/neoson-sandbox.sock")
+s.sendall(sys.argv[1].encode() + b"\n"); print(json.loads(s.makefile("rb").readline()))' \
+  '{"session":"00000000-0000-4000-8000-000000000000","kind":"shell","command":"id; curl -sI https://example.com | head -1"}'
 ```
 
 Alguns testes devem falhar, porque é o isolamento funcionando:
@@ -113,16 +119,20 @@ Alguns testes devem falhar, porque é o isolamento funcionando:
 Para o navegador:
 
 ```bash
-echo '{"session":"00000000-0000-4000-8000-000000000000","kind":"browser","url":"https://example.com","content":"{\"action\":\"read\"}"}' \
-  | sudo -n /usr/local/bin/neoson-sandbox-run run
+python3 -c 'import json, socket, sys
+s = socket.socket(socket.AF_UNIX); s.connect("/run/neoson-sandbox.sock")
+s.sendall(sys.argv[1].encode() + b"\n"); print(json.loads(s.makefile("rb").readline()))' \
+  '{"session":"00000000-0000-4000-8000-000000000000","kind":"browser","url":"https://example.com","content":"{\"action\":\"read\"}"}'
 ```
 
-Para limpar os workspaces parados, rode `sudo -n /usr/local/bin/neoson-sandbox-run clean`.
+Para limpar os workspaces parados, mande `{"op":"clean"}` pelo mesmo socket.
 
 ## Remover
 
 ```bash
-sudo rm /etc/sudoers.d/neoson-sandbox /usr/local/bin/neoson-sandbox-run
+sudo systemctl disable --now neoson-sandbox.socket
+sudo rm /etc/systemd/system/neoson-sandbox.socket /etc/systemd/system/neoson-sandbox@.service \
+  /usr/local/bin/neoson-sandbox-run
 sudo rm -rf /var/lib/neoson-sandbox /etc/neoson-sandbox /opt/neoson-sandbox \
   /usr/local/lib/neoson-sandbox
 sudo userdel neoson-sandbox
