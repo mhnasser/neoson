@@ -1,0 +1,117 @@
+# ADR-026 — Sandbox isolado na Pi: navegador, arquivos e Python
+
+- **Status:** proposed
+- **Data:** 2026-12-23
+- **Referências:** [ADR-003](ADR-003-Seguranca-Tools.md), [ADR-006](ADR-006-Import-Boundaries.md),
+  [ADR-007](ADR-007-Skills.md), [ADR-012](ADR-012-Personal-Writes.md),
+  [ADR-018](ADR-018-Web-Fetch.md), [ADR-022](ADR-022-Pi-Core-Compute-Node.md),
+  [ADR-023](ADR-023-Companion.md).
+
+## Contexto
+
+Para operar ambientes digitais, o NeoSon só tem a `web_fetch` (leitura com proteção de rede) e as
+integrações por API. Faltam três coisas:
+
+- navegar em páginas que dependem de JavaScript;
+- preencher formulários;
+- manipular arquivos e rodar pequenas análises em Python.
+
+O notebook saiu do projeto (2026-12-16). A Pi é o único host e roda a voz, que não pode piorar
+(ADR-022).
+
+O processo do gateway guarda os segredos (chave do modelo, tokens da Microsoft, chaveiro
+destravado) e o banco do dono. Um navegador ou um código rodando dentro dele herdaria esse acesso.
+Uma página maliciosa ou um código escrito a partir de conteúdo de fora poderiam ler o banco, mandar
+os tokens para fora ou travar a Pi no meio de uma conversa.
+
+## Decisão
+
+### Usuário e workspace
+
+- **Usuário Unix `neoson-sandbox`:**
+  - sem shell de login, sem `sudo`, fora dos grupos do dono;
+  - sem leitura do home do dono, do banco, do `server.env` ou do chaveiro (o home do dono fica
+    `700`).
+- **Workspace por job** em `/var/lib/neoson-sandbox/jobs/<id>`, apagado no fim:
+  - dono `neoson-sandbox`, com cota de disco;
+  - os arquivos de entrada entram por cópia;
+  - os de saída voltam por cópia, com tamanho máximo.
+- **Pasta de arquivos do dono** (`/var/lib/neoson-sandbox/files`): a mudança que trouxer os
+  arquivos do dono decide se ela persiste entre jobs. Ela nunca contém o banco nem segredos.
+
+### Execução
+
+- **Unidade transitória por job.** Cada job vira uma unidade `systemd-run --uid=neoson-sandbox`,
+  disparada por um único wrapper fixo (`/usr/local/bin/neoson-sandbox-run`).
+  - O usuário do gateway só pode chamar esse wrapper, por uma regra de `sudoers` sem argumentos
+    livres.
+  - O pedido entra como JSON na entrada padrão, e o resultado sai como JSON, com tamanho máximo.
+- **Proteções da unidade:**
+  - `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `PrivateDevices=yes`,
+    `NoNewPrivileges=yes`;
+  - `ReadWritePaths` só no workspace do job, e `CapabilityBoundingSet=` vazio.
+- **Limites** (padrões configuráveis):
+
+  | Job | `MemoryMax` | `RuntimeMaxSec` |
+  |---|---|---|
+  | Python e arquivos | 512 MB | 60 s |
+  | Navegador | 1 GB | 120 s |
+
+  Além disso: `CPUQuota=100%` (um núcleo), `TasksMax`, `Nice=15` e `IOSchedulingClass=idle`.
+- **Rede:**
+  - Python e arquivos rodam sem rede (`IPAddressDeny=any`).
+  - O navegador sai para a internet com as mesmas regras da `web_fetch` (ADR-018): sem
+    `localhost`, faixas privadas, link-local ou multicast (`IPAddressDeny` dessas faixas), só
+    `http`/`https` e sem downloads executáveis.
+- **Sem shell genérico.** Só jobs tipados:
+
+  | Job | Faz | Risco |
+  |---|---|---|
+  | `browser_read` | Abre uma URL, devolve texto e captura de tela | `read`; saída é conteúdo de fora |
+  | `browser_fill` | Preenche campos de um formulário, sem enviar; devolve a captura | `read`; saída é conteúdo de fora |
+  | `browser_submit` | Envia o formulário preenchido | `sensitive_write` |
+  | `file_read` / `file_write` | Lê ou grava dentro do workspace | `read` (escrita só no sandbox) |
+  | `python_run` | Roda um script sem rede sobre os arquivos do workspace | `read`; saída é conteúdo de fora |
+
+### Política
+
+- **Conteúdo de fora:** toda saída do sandbox entra em `EXTERNAL_CONTENT_TOOLS`. Ela trava as
+  escritas internas na mesma execução e contamina o histórico, como `web_fetch` e e-mail.
+- **Envio de formulário:** é uma ação aprovável concreta (ADR-003). A aprovação fica presa à URL,
+  aos campos com os valores e ao hash da captura de tela mostrada ao dono. Se a página mudar antes
+  do envio, a aprovação perde a validade.
+- **Fundo:** tarefas de fundo (sem principal, ADR-023) podem ler e calcular, mas nunca enviam.
+- **Cookies:** o sandbox não recebe sessões, senhas nem cookies do dono. Login em sites fica fora
+  desta decisão.
+
+### Voz
+
+- **Sem disputar a fala:** um job só começa com a voz parada. Durante um turno de voz (do fim da
+  fala ao último áudio), os jobs em andamento ficam congelados (`systemctl freeze` da unidade, pelo
+  wrapper) e voltam depois.
+- **Medição:** antes de ligar o sandbox, o tempo do fim da fala ao primeiro áudio (p50/p95) é
+  comparado com a linha de base da ADR-022, como nas outras fases.
+
+## Alternativas consideradas
+
+| Alternativa | Por que não |
+|---|---|
+| Rodar no processo do gateway | Herdaria segredos, banco e chaveiro |
+| Contêiner (Docker/Podman) | Mais memória e manutenção na Pi; o `systemd` já dá isolamento, limites e congelamento |
+| `firejail`/`bubblewrap` | Isolam bem, mas não dão limite de CPU/RAM nem congelamento integrados; o `systemd` já está no sistema |
+| Outra máquina | O notebook saiu do projeto; uma VM na nuvem exigiria conta e custo |
+| Navegador de terceiros por API | As páginas e os dados do dono passariam por outro fornecedor |
+| Shell genérico com lista de comandos | Superfície grande demais; jobs tipados bastam para os usos previstos |
+
+## Consequências
+
+- **Instalação:** a Pi ganha o usuário `neoson-sandbox`, o wrapper, a regra de `sudoers` e o
+  navegador headless (Chromium) no ambiente desse usuário. A instalação pede `sudo`, ou seja, uma
+  ação do dono.
+- **Implementação:** em três mudanças: primeiro arquivos e Python, depois o navegador, por
+  último os arquivos do dono.
+- **Memória:** o Chromium ocupa centenas de MB; com `MemoryMax`, um job pesado falha sozinho, em
+  vez de derrubar a voz.
+- **Atraso:** com a pausa durante a voz, jobs podem atrasar enquanto o dono conversa com o robô.
+- **Testes:** o comportamento real do isolamento só é testável na Pi (sem rede, sem leitura fora
+  do workspace, limites). O CI cobre o protocolo e a política com um executor falso.
