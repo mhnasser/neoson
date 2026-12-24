@@ -24,6 +24,10 @@ URL = r"^https?://\S{1,2000}$"
 TIMEOUT = 90
 TEXT_SHOWN = 12_000
 BROWSER_TOOLS = frozenset({"browser_read", "browser_fill", "browser_submit"})
+BLOCKED = (
+    "A página tentou mandar o formulário para outro destino, diferente do aprovado; "
+    "o desvio foi bloqueado e nada saiu para lá."
+)
 CHANGED = (
     "A página mudou desde a captura aprovada; nada foi enviado. Preencha de novo "
     "com browser_fill e peça o sim do dono outra vez."
@@ -79,6 +83,14 @@ def _page(page: dict[str, Any]) -> str:
     return f"URL: {page.get('url')}\nTítulo: {page.get('title')}\n--- página ---\n{cut}"
 
 
+def _extras(page: dict[str, Any]) -> str:
+    """O que vai junto sem ter sido pedido (marcado, pré-preenchido, oculto)."""
+    extras = page.get("extras") or []
+    if not isinstance(extras, list) or not extras:
+        return ""
+    return "Também vai junto: " + ", ".join(str(e) for e in extras) + ". "
+
+
 class _Browser[ArgsT: BaseModel](Tool[ArgsT]):
     risk = RiskLevel.READ
 
@@ -110,7 +122,7 @@ class _Browser[ArgsT: BaseModel](Tool[ArgsT]):
                 summary="O navegador falhou.\n" + summary(result),
                 status=ToolResultStatus.ERROR,
             )
-        if page.get("error") not in (None, "changed"):
+        if page.get("error") not in (None, "changed", "blocked"):
             return ToolOutput(
                 summary=f"O navegador não conseguiu: {page['error']}",
                 status=ToolResultStatus.ERROR,
@@ -183,7 +195,9 @@ class BrowserFill(_Browser[FillArguments]):
         return ToolOutput(
             summary=(
                 f"Formulário preenchido e NÃO enviado. {sent}"
-                f"Destino do envio: {page.get('destination')}. Para enviar, chame "
+                f"Destino do envio: {page.get('destination')}. "
+                + _extras(page)
+                + "Para enviar, chame "
                 "browser_submit com a mesma URL, os mesmos campos e "
                 f"fingerprint={page.get('fingerprint')}; o dono confirma antes.\n"
                 + _page(page)
@@ -219,4 +233,6 @@ class BrowserSubmit(_Browser[SubmitArguments]):
             return page
         if page.get("error") == "changed":
             return ToolOutput(summary=CHANGED, status=ToolResultStatus.ERROR)
+        if page.get("error") == "blocked":
+            return ToolOutput(summary=BLOCKED, status=ToolResultStatus.ERROR)
         return ToolOutput(summary="Formulário enviado.\n" + _page(page))

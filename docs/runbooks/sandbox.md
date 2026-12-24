@@ -65,13 +65,14 @@ NEOSON_SANDBOX_BROWSER_ENABLED=true
 
 ### Envio de formulário
 
-1. `browser_fill` preenche com a página offline (nada do que é digitado sai) e tira a captura,
-   que vai junto com a resposta no WhatsApp, com o destino do envio. A impressão é o hash da URL,
-   do HTML e do valor dos campos, do botão e do formulário dele (destino, método e nome e tipo de
-   todos os controles, inclusive ocultos).
+1. `browser_fill` preenche com a página offline (rede emulada, WebSockets fechados, sem WebRTC)
+   e tira a captura, que vai junto com a resposta no WhatsApp, com o destino do envio e o que
+   mais vai junto (pré-preenchidos, marcados e ocultos). A impressão cobre a URL, os campos, o
+   botão e o formulário dele (destino, método e cada controle).
 2. `browser_submit` leva a URL, os campos e a impressão, e o cartão de aprovação mostra tudo.
 3. Aprovado, o job carrega a página de novo, preenche offline, refaz a impressão e só volta a rede
-   e clica se ela for igual. Se a página mudou, nada é enviado.
+   e clica se ela for igual. Se a página mudou, nada é enviado; se ela tentar navegar para outro
+   destino, a navegação é bloqueada.
 
 Sites com proteção contra robôs (Cloudflare, por exemplo) podem bloquear o navegador; o NeoSon
 não tenta contornar.

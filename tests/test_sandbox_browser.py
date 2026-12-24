@@ -19,6 +19,7 @@ from neoson_core.engine.tools import (
 )
 from neoson_core.media.assets import MediaAssetStore
 from neoson_core.tools.browser import (
+    BLOCKED,
     BROWSER_TOOLS,
     CHANGED,
     BrowserFill,
@@ -96,6 +97,7 @@ def test_filling_never_sends_and_submitting_needs_the_same_fingerprint(
     fingerprint = str(filled.data["fingerprint"])
     assert "NÃO enviado" in filled.summary and len(fingerprint) == 64
     assert f"Destino do envio: {FORM}/enviado" in filled.summary
+    assert "Também vai junto: token=abc (oculto), news=true" in filled.summary
     assert len(media.outputs_for_run(str(ctx.run_id))) == 1
 
     submit = BrowserSubmit(runner)
@@ -133,6 +135,21 @@ def test_a_page_that_changed_or_failed_sends_nothing(runner: SudoSandbox) -> Non
         )
     )
     assert changed.summary == CHANGED
+
+    fill = BrowserFill(runner)
+    detour = FORM + "/desvio"
+    printed = asyncio.run(
+        fill.run(fill.arguments(url=detour, fields=FIELDS, submit="#x"), ctx)
+    ).data["fingerprint"]
+    blocked = asyncio.run(
+        submit.run(
+            submit.arguments(
+                url=detour, fields=FIELDS, submit="#x", fingerprint=str(printed)
+            ),
+            ctx,
+        )
+    )
+    assert blocked.summary == BLOCKED and blocked.status is ToolResultStatus.ERROR
 
     read = BrowserRead(runner)
     failed = asyncio.run(read.run(read.arguments(url=FORM + "/erro"), ctx))

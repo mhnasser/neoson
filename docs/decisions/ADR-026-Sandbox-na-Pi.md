@@ -131,12 +131,18 @@ e não ao hash da captura de tela. Uma captura muda a cada carga (anúncios, ani
 que invalidaria quase toda aprovação.
 
 - **Impressão:** SHA-256 da URL final, do HTML e do valor de cada campo, do HTML do botão e do
-  formulário dele: destino (`action`/`formaction`), método, alvo e nome e tipo de todos os
-  controles, inclusive ocultos. Os valores ocultos mudam a cada carga e ficam de fora.
-- **Destino à vista:** o resumo do preenchimento mostra para onde o formulário vai.
-- **Offline ao preencher:** a página fica sem rede antes do primeiro campo, então nada do que é
-  digitado sai sem o sim. No envio aprovado, o job carrega a página, preenche offline, refaz a
-  impressão e só volta a rede e clica se ela for igual.
+  formulário dele: destino (`action`/`formaction`), método, alvo e cada controle, com o valor dos
+  visíveis (marcados, pré-preenchidos) e só nome e tipo dos ocultos, que mudam a cada carga. O
+  formulário é lido pelos getters do protótipo, que um campo chamado `action` não sobrescreve.
+- **À vista do dono:** o resumo do preenchimento mostra o destino e o que mais vai junto
+  (pré-preenchidos, marcados e ocultos, com valor).
+- **Offline ao preencher:** antes do primeiro campo, a rede emulada cai, os WebSockets abertos
+  fecham e novos são recusados; o WebRTC fica desligado. Nada do que é digitado sai sem o sim.
+- **Envio:** o job carrega a página, preenche offline, refaz a impressão e só então volta a rede e
+  clica. A primeira navegação da página só pode ir ao destino aprovado; outra é bloqueada e o
+  envio volta como desviado.
+- **Limite:** JavaScript malicioso da própria página pode mexer no DOM que o job lê. O dono vê a
+  captura, o destino e os extras antes de aprovar.
 - **Sandbox do Chromium:** desligado, porque precisa de namespaces que a unidade proíbe. Quem isola
   é a unidade do systemd, e cada job (navegador ou terminal) só vê o workspace da própria conversa
   (`TemporaryFileSystem` sobre os workspaces e `BindPaths` do atual).

@@ -1,7 +1,8 @@
 """Navegador falso: o mesmo protocolo do `infra/sandbox_browser.py`, sem Chromium.
 
 A impressão depende da URL e dos campos; uma URL com "mudou" muda a página entre o
-preenchimento e o envio, e uma com "erro" falha como o Playwright.
+preenchimento e o envio, uma com "desvio" tenta mandar o formulário a outro destino, e
+uma com "erro" falha como o Playwright.
 """
 
 import base64
@@ -18,16 +19,24 @@ def main() -> int:
         sys.stdout.write(json.dumps({"error": "TimeoutError: seletor ausente"}))
         return 2
     action = request.get("action", "read")
-    page = {"url": url, "title": "Página de teste", "text": f"Conteúdo de {url}"}
+    page: dict[str, object] = {
+        "url": url,
+        "title": "Página de teste",
+        "text": f"Conteúdo de {url}",
+    }
     if action in ("fill", "submit"):
         page["fingerprint"] = hashlib.sha256(
             json.dumps([url, request["fields"], request["submit"]]).encode()
         ).hexdigest()
         page["destination"] = url + "/enviado"
+        page["extras"] = ["token=abc (oculto)", "news=true"]
         if action == "submit":
             if "mudou" in url or page["fingerprint"] != request.get("expect"):
                 sys.stdout.write(json.dumps({"error": "changed", **page}))
                 return 3
+            if "desvio" in url:
+                sys.stdout.write(json.dumps({"error": "blocked", **page}))
+                return 4
             page["text"] = "Mensagem recebida."
     if action == "fill" or request.get("screenshot"):
         page["screenshot"] = base64.b64encode(JPEG).decode()
