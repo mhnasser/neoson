@@ -6,14 +6,18 @@ pedido (`action`, `fields`, `submit`, `expect`, `screenshot`), como JSON na entr
 saída é um JSON com a URL final, o título, o texto da página, a impressão do formulário,
 o destino, o que mais vai junto e, quando pedida, a captura em JPEG (base64).
 
-Ações: `read` lê; `fill` preenche sem enviar; `submit` preenche de novo, confere a
-impressão aprovada pelo dono e só então clica no envio, sem deixar a página navegar para
-outro destino. Preencher acontece offline (rede emulada, WebSockets fechados e sem
-WebRTC): nada do que é digitado sai antes do sim. O Chromium roda sem o sandbox próprio
-(precisa de namespaces, que a unidade proíbe); quem isola é a unidade do systemd.
+Ações:
+- `read` lê a página.
+- `fill` confere o formulário **sem digitar nada**: impressão, destino, extras e
+  captura. Nada do que o dono vai mandar chega à página antes do sim.
+- `submit` confere a impressão antes de digitar, digita, confere que destino e método
+  não mudaram e clica. Até a navegação aprovada, nenhum quadro ou pop-up navega para
+  outro destino (o POST compara a URL inteira; o GET, sem a consulta, que é o próprio
+  formulário).
 
-Limite: JavaScript malicioso da própria página pode mexer no DOM que este script lê. O
-dono vê a captura, o destino e os campos extras antes de aprovar.
+O Chromium roda sem o sandbox próprio (precisa de namespaces, que a unidade proíbe);
+quem isola é a unidade do systemd. Limite: JavaScript malicioso da própria página pode
+mexer no DOM que este script lê; o dono vê a captura, o destino e os extras.
 """
 
 import base64
@@ -24,7 +28,13 @@ import re
 import sys
 from typing import Any
 
-from playwright.sync_api import Locator, Page, Route, WebSocketRoute, sync_playwright
+from playwright.sync_api import (
+    BrowserContext,
+    Locator,
+    Page,
+    Route,
+    sync_playwright,
+)
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 CHROMIUM = os.environ.get("NEOSON_BROWSER", "/usr/bin/chromium")
@@ -33,10 +43,6 @@ LOAD_MS = 30_000
 SETTLE_MS = 8_000
 ELEMENT_MS = 10_000
 TRUE = {"1", "true", "sim", "yes", "on", "x"}
-NO_RTC = (
-    "for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection']) "
-    "delete window[k];"
-)
 # Lê o formulário pelos getters do protótipo, que um campo chamado "action" não
 # sobrescreve. Vai para a impressão: destino, método, alvo e cada controle (valores dos
 # visíveis; dos ocultos só nome e tipo, porque mudam a cada carga). `extras` lista o
@@ -88,10 +94,10 @@ def element(page: Page, selector: str) -> Locator:
     return page.locator(selector).first
 
 
-def fingerprint(
+def inspect(
     page: Page, fields: list[dict[str, str]], submit: str
-) -> tuple[str, str, list[str]]:
-    """Impressão, destino e o que mais vai junto no envio."""
+) -> tuple[str, dict[str, Any]]:
+    """Impressão (antes de digitar) e a forma do formulário: destino, método, extras."""
     digest = hashlib.sha256(page.url.encode())
     for item in fields:
         html = element(page, item["selector"]).evaluate("e => e.outerHTML")
@@ -102,12 +108,21 @@ def fingerprint(
     shape = json.loads(form)
     if not isinstance(shape.get("action"), str):
         raise ValueError("destino do formulário ilegível")
-    destination = shape["action"] or "definido pelo JavaScript da página"
-    extras = [
-        f"{name}={value[:80]}" + (" (oculto)" if kind == "hidden" else "")
-        for name, kind, value in shape["extras"][:20]
+    return digest.hexdigest(), shape
+
+
+def shown(shape: dict[str, Any]) -> list[str]:
+    """Os extras como o dono vai ler; nada é cortado sem aviso."""
+    items = shape["extras"]
+    lines = [
+        f"{name}={value[:80]}"
+        + ("…" if len(value) > 80 else "")
+        + (" (oculto)" if kind == "hidden" else "")
+        for name, kind, value in items[:20]
     ]
-    return digest.hexdigest(), destination, extras
+    if len(items) > 20:
+        lines.append(f"e mais {len(items) - 20} campos")
+    return lines
 
 
 def put(target: Locator, value: str) -> None:
@@ -120,52 +135,29 @@ def put(target: Locator, value: str) -> None:
         target.fill(value)
 
 
-def bare(url: str) -> str:
-    return url.split("#")[0].split("?")[0]
+class Guard:
+    """Até o envio aprovado sair, nenhuma navegação vai para outro destino."""
 
-
-class Network:
-    """Corta e devolve a rede: emulação offline, WebSockets e navegação aprovada."""
-
-    def __init__(self, page: Page) -> None:
-        self.page, self.offline = page, False
-        self.sockets: list[WebSocketRoute] = []
-        self.allowed: str | None = None
+    def __init__(self, context: BrowserContext, shape: dict[str, Any]) -> None:
+        action, self.post = shape["action"], shape["method"].lower() == "post"
+        self.target: str | None = None
         self.blocked = False
-        page.context.route_web_socket(re.compile(".*"), self._socket)
+        if action.startswith(("http://", "https://")):
+            self.target = self._key(action)
+            context.route(re.compile(".*"), self._check)
 
-    def _socket(self, socket: WebSocketRoute) -> None:
-        if self.offline:
-            socket.close()
-            return
-        self.sockets += [socket, socket.connect_to_server()]
+    def _key(self, url: str) -> str:
+        url = url.split("#")[0]
+        return url if self.post else url.split("?")[0]
 
-    def cut(self) -> None:
-        self.offline = True
-        self.page.context.set_offline(True)
-        for socket in self.sockets:
-            socket.close()
-
-    def release_to(self, destination: str) -> None:
-        """Volta a rede, mas a primeira navegação só pode ir ao destino aprovado."""
-        if destination.startswith(("http://", "https://")):
-            self.allowed = bare(destination)
-            self.page.route(re.compile(".*"), self._guard)
-        self.offline = False
-        self.page.context.set_offline(False)
-
-    def _guard(self, route: Route) -> None:
+    def _check(self, route: Route) -> None:
         request = route.request
-        if (
-            self.allowed is not None
-            and request.is_navigation_request()
-            and request.frame == self.page.main_frame
-        ):
-            if bare(request.url) != self.allowed:
+        if self.target is not None and request.is_navigation_request():
+            if self._key(request.url) != self.target:
                 self.blocked = True
                 route.abort()
                 return
-            self.allowed = None  # depois do envio, o resto segue normal
+            self.target = None
         route.continue_()
 
 
@@ -176,39 +168,40 @@ def browse(url: str, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
             executable_path=CHROMIUM,
-            args=[
-                "--disable-dev-shm-usage",
-                "--disable-gpu",
-                "--no-first-run",
-                "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-            ],
+            args=["--disable-dev-shm-usage", "--disable-gpu", "--no-first-run"],
         )
         context = browser.new_context(
             viewport={"width": 1280, "height": 900},
             accept_downloads=False,
             locale="pt-BR",
+            service_workers="block",
         )
-        context.add_init_script(NO_RTC)
         page = context.new_page()
-        network = Network(page)
         page.set_default_timeout(ELEMENT_MS)
         page.goto(url, wait_until="domcontentloaded", timeout=LOAD_MS)
         settle(page)
         result: dict[str, Any] = {}
         if action in ("fill", "submit"):
-            network.cut()
-            for item in fields:
-                put(element(page, item["selector"]), item["value"])
-            print_, destination, extras = fingerprint(page, fields, submit)
-            result.update(fingerprint=print_, destination=destination, extras=extras)
+            print_, shape = inspect(page, fields, submit)
+            result.update(
+                fingerprint=print_,
+                destination=shape["action"] or "definido pelo JavaScript da página",
+                extras=shown(shape),
+            )
             if action == "submit":
                 if print_ != request.get("expect"):
                     return 3, {"error": "changed", **result}
-                network.release_to(destination)
+                for item in fields:
+                    put(element(page, item["selector"]), item["value"])
+                _, after = inspect(page, fields, submit)
+                route = ("action", "method", "target")
+                if [after[k] for k in route] != [shape[k] for k in route]:
+                    return 3, {"error": "changed", **result}
+                guard = Guard(context, shape)
                 element(page, submit).click()
                 page.wait_for_timeout(1000)
                 settle(page)
-                if network.blocked:
+                if guard.blocked:
                     return 4, {"error": "blocked", **result}
         result.update(
             url=page.url,

@@ -134,13 +134,17 @@ que invalidaria quase toda aprovação.
   formulário dele: destino (`action`/`formaction`), método, alvo e cada controle, com o valor dos
   visíveis (marcados, pré-preenchidos) e só nome e tipo dos ocultos, que mudam a cada carga. O
   formulário é lido pelos getters do protótipo, que um campo chamado `action` não sobrescreve.
-- **À vista do dono:** o resumo do preenchimento mostra o destino e o que mais vai junto
-  (pré-preenchidos, marcados e ocultos, com valor).
-- **Offline ao preencher:** antes do primeiro campo, a rede emulada cai, os WebSockets abertos
-  fecham e novos são recusados; o WebRTC fica desligado. Nada do que é digitado sai sem o sim.
-- **Envio:** o job carrega a página, preenche offline, refaz a impressão e só então volta a rede e
-  clica. A primeira navegação da página só pode ir ao destino aprovado; outra é bloqueada e o
-  envio volta como desviado.
+- **À vista do dono:** o resumo mostra o destino e o que mais vai junto (pré-preenchidos,
+  marcados e ocultos, com valor); o que for cortado aparece marcado ("…", "e mais N campos").
+- **Conferir não digita:** `browser_fill` carrega a página, calcula a impressão, o destino e os
+  extras e tira a captura **sem digitar nada**; os valores aparecem só no resumo e no cartão de
+  aprovação. Nada do que o dono vai mandar chega à página antes do sim. Cortar a rede no meio do
+  job não bastaria: conexões abertas pela página (WebSocket, workers) seguiriam vivas.
+- **Envio:** o job carrega a página, confere a impressão **antes** de digitar, digita, confere que
+  destino, método e alvo não mudaram e clica. Até a navegação aprovada, nenhum quadro ou pop-up
+  navega para outro destino (o POST compara a URL inteira; o GET, sem a consulta, que é o próprio
+  formulário); outra navegação é bloqueada e o envio volta como desviado. Service workers ficam
+  bloqueados.
 - **Limite:** JavaScript malicioso da própria página pode mexer no DOM que o job lê. O dono vê a
   captura, o destino e os extras antes de aprovar.
 - **Sandbox do Chromium:** desligado, porque precisa de namespaces que a unidade proíbe. Quem isola

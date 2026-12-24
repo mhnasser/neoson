@@ -8,7 +8,7 @@ Decisão na [ADR-026](../decisions/ADR-026-Sandbox-na-Pi.md). As ferramentas sã
 | `python_run` | Roda Python 3 |
 | `file_read` e `file_write` | Lê e grava arquivos de texto |
 | `browser_read` | Abre uma página no Chromium (com JavaScript) e devolve o texto; captura opcional |
-| `browser_fill` | Preenche um formulário **sem enviar** e devolve a captura e a impressão dele |
+| `browser_fill` | Confere um formulário **sem digitar nem enviar**: captura, destino, extras e impressão |
 | `browser_submit` | Envia o formulário; pede o sim do dono e nunca roda em tarefa de fundo |
 
 Tudo roda como o usuário `neoson-sandbox`, numa unidade transitória do systemd por job, com as
@@ -65,14 +65,14 @@ NEOSON_SANDBOX_BROWSER_ENABLED=true
 
 ### Envio de formulário
 
-1. `browser_fill` preenche com a página offline (rede emulada, WebSockets fechados, sem WebRTC)
-   e tira a captura, que vai junto com a resposta no WhatsApp, com o destino do envio e o que
-   mais vai junto (pré-preenchidos, marcados e ocultos). A impressão cobre a URL, os campos, o
-   botão e o formulário dele (destino, método e cada controle).
+1. `browser_fill` confere o formulário sem digitar nada e tira a captura, que vai junto com a
+   resposta no WhatsApp, com o destino do envio e o que mais vai junto (pré-preenchidos,
+   marcados e ocultos). A impressão cobre a URL, os campos com os valores pedidos, o botão e o
+   formulário dele (destino, método e cada controle).
 2. `browser_submit` leva a URL, os campos e a impressão, e o cartão de aprovação mostra tudo.
-3. Aprovado, o job carrega a página de novo, preenche offline, refaz a impressão e só volta a rede
-   e clica se ela for igual. Se a página mudou, nada é enviado; se ela tentar navegar para outro
-   destino, a navegação é bloqueada.
+3. Aprovado, o job carrega a página de novo, confere a impressão antes de digitar, digita,
+   confere que o destino não mudou e clica. Se a página mudou, nada é digitado nem enviado; se
+   ela tentar navegar para outro destino, a navegação é bloqueada.
 
 Sites com proteção contra robôs (Cloudflare, por exemplo) podem bloquear o navegador; o NeoSon
 não tenta contornar.

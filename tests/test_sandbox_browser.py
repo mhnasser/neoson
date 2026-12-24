@@ -95,7 +95,8 @@ def test_filling_never_sends_and_submitting_needs_the_same_fingerprint(
         fill.run(fill.arguments(url=FORM, fields=FIELDS, submit="#enviar"), ctx)
     )
     fingerprint = str(filled.data["fingerprint"])
-    assert "NÃO enviado" in filled.summary and len(fingerprint) == 64
+    assert "nada foi digitado nem enviado" in filled.summary
+    assert len(fingerprint) == 64
     assert f"Destino do envio: {FORM}/enviado" in filled.summary
     assert "Também vai junto: token=abc (oculto), news=true" in filled.summary
     assert len(media.outputs_for_run(str(ctx.run_id))) == 1

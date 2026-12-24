@@ -1,9 +1,9 @@
 """Navegador headless no sandbox da Pi (ADR-026): ler, preencher e enviar formulários.
 
-Cada chamada é um job novo do sandbox com o Chromium. Preencher nunca envia: devolve a
-captura e a impressão do formulário (URL, campos, valores e o HTML deles). Enviar é uma
-escrita sensível: o dono aprova a URL, os campos e a impressão; se a página mudar antes
-do envio, o job recusa e nada sai.
+Cada chamada é um job novo do sandbox com o Chromium. Conferir o formulário
+(`browser_fill`) não digita nada na página: devolve a captura, o destino, o que mais vai
+junto e a impressão. Enviar é uma escrita sensível: o dono aprova a URL, os valores e a
+impressão; se a página mudar antes do envio ou tentar mandar a outro destino, nada sai.
 """
 
 import base64
@@ -170,8 +170,9 @@ class BrowserRead(_Browser[ReadArguments]):
 class BrowserFill(_Browser[FillArguments]):
     name = "browser_fill"
     description = (
-        "Preenche um formulário SEM enviar e devolve a captura e a impressão dele, "
-        "para o dono conferir antes do browser_submit." + HELP
+        "Confere um formulário SEM digitar nem enviar: devolve a captura da página, o "
+        "destino, o que mais vai junto e a impressão, para o dono decidir antes do "
+        "browser_submit." + HELP
     )
     arguments = FillArguments
 
@@ -194,7 +195,7 @@ class BrowserFill(_Browser[FillArguments]):
         )
         return ToolOutput(
             summary=(
-                f"Formulário preenchido e NÃO enviado. {sent}"
+                f"Formulário conferido: nada foi digitado nem enviado. {sent}"
                 f"Destino do envio: {page.get('destination')}. "
                 + _extras(page)
                 + "Para enviar, chame "
