@@ -56,14 +56,19 @@ class SqliteBackgroundBudget:
                 " ON u.run_id = a.run_id WHERE a.started_at >= ?",
                 (start,),
             ).fetchone()[0]
-            # Sem preço, curadoria e grafo reservam NULL; valem os tetos diários deles.
+            # Sem preço, curadoria, descoberta de skills e grafo reservam NULL; valem os
+            # tetos diários deles.
             others = sum(
                 c.execute(
                     f"SELECT COALESCE(SUM(reserved_cost_usd), 0) FROM {table}"
                     " WHERE started_at >= ?",
                     (start,),
                 ).fetchone()[0]
-                for table in ("curation_attempts", "graph_attempts")
+                for table in (
+                    "curation_attempts",
+                    "skill_discoveries",
+                    "graph_attempts",
+                )
             )
             episodes = c.execute(
                 "SELECT COALESCE(SUM(COALESCE(cost_usd, reserved_cost_usd)), 0)"

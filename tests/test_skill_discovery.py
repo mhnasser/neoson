@@ -24,6 +24,7 @@ from neoson_core.engine import (
 from neoson_core.engine.tools import RiskLevel
 from neoson_core.infrastructure.db import connect
 from neoson_core.infrastructure.outbox import iso
+from neoson_core.memory.background_budget import SqliteBackgroundBudget
 from neoson_core.memory.session_store import SqliteConversationStore
 from neoson_core.providers.fake import ScriptedProvider, call_tool, reply
 from neoson_core.routing.rules import RulesRouter
@@ -36,8 +37,10 @@ from neoson_core.skills.discovery import (
 from neoson_core.skills.evaluation import SkillEvaluator
 from neoson_core.skills.loader import SkillInvalid
 from neoson_core.skills.registry import SqliteSkillRegistry
+from neoson_core.telemetry.pricing import Price
 from neoson_core.tools.calendar_fake import FakeCalendar
 from neoson_core.tools.registry import ToolRegistry
+from neoson_gateway.skills_review import printable
 
 NOW = datetime(2026, 12, 23, 22, 0, tzinfo=UTC)
 ASKS = (
@@ -279,3 +282,32 @@ def test_a_failed_evaluation_blocks_the_approval(
     with pytest.raises(DraftConflict, match="reprovado"):
         drafts.approve(draft_id, {"calendar_list"})
     assert drafts.reject(draft_id).status == "rejected"
+
+
+def test_a_discovery_reservation_counts_in_the_monthly_background_budget(
+    conversations: tuple[Path, list[UUID]],
+) -> None:
+    path, _ = conversations
+    found, _ = discovery(path, [json.dumps({"skill": None})])
+    found.prices, found.model = {"fake-model": Price(2, 4, 1)}, "fake-model"
+    budget = SqliteBackgroundBudget(path, UTC, monthly_usd=1.0, worst_usd=0.001)
+    before = asyncio.run(budget.spent(NOW))
+
+    asyncio.run(found.run_if_due())
+
+    with closing(connect(path)) as c:
+        reserved = c.execute(
+            "SELECT reserved_cost_usd FROM skill_discoveries"
+        ).fetchone()
+    assert reserved[0] > 0
+    assert asyncio.run(budget.spent(NOW)) == pytest.approx(before + reserved[0])
+
+
+def test_inspected_text_cannot_drive_the_terminal() -> None:
+    line = "ação \x1b[31mvermelho\x9b2J \u202eoculto\u200b fim\t"
+
+    shown = printable(line)
+
+    assert shown.startswith("ação ") and shown.isprintable()
+    assert "\\x1b" in shown and "\\x9b" in shown and "\\u202e" in shown
+    assert "\\u200b" in shown and "\\t" in shown

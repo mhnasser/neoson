@@ -75,8 +75,7 @@ def execute_draft(args: argparse.Namespace, settings: ServerSettings) -> int:
     for name, text in sorted(draft.candidate.contents.items()):
         print(f"--- {name}")
         for line in text.splitlines():
-            # Escapar controles impede execução de sequências no terminal.
-            print(json.dumps(line, ensure_ascii=False)[1:-1])
+            print(printable(line))
     return 0
 
 
@@ -151,9 +150,17 @@ def execute(args: argparse.Namespace, settings: ServerSettings) -> int:
             tofile="candidata/SKILL.md",
             lineterm="",
         ):
-            # Escapar controles impede execução de sequências no terminal.
-            print(json.dumps(line, ensure_ascii=False)[1:-1])
+            print(printable(line))
     return 0
+
+
+def printable(line: str) -> str:
+    """Escapa todo caractere não imprimível (controles C0 e C1, bidi, largura zero),
+    para nenhuma sequência agir no terminal; acentos ficam como estão."""
+    return "".join(
+        ch if ch.isprintable() else ch.encode("unicode_escape").decode("ascii")
+        for ch in line
+    )
 
 
 def print_comparison(result: Comparison) -> None:
