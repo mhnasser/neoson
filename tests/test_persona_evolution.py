@@ -129,5 +129,14 @@ def test_a_new_or_repeated_section_is_refused() -> None:
     assert any("títulos" in p for p in problems(BASE, CANDIDATE + "\n## Extra\n"))
     # Títulos que o Markdown vê e a conferência ingênua não veria.
     assert any("títulos" in p for p in problems(BASE, CANDIDATE + "\n   ## Extra\n"))
-    for other in ("\nOutra seção\n---\n", "\nOutra\n===\n", "\n<h2>Outra</h2>\n"):
-        assert any("outro formato" in p for p in problems(BASE, CANDIDATE + other))
+    for other in (
+        "\nOutra seção\n---\n",
+        "\nOutra seção\n-\n",
+        "\nOutra\n===\n",
+        "\n<h2>Outra</h2>\n",
+        "\n> ## Outra\n",
+        "\n- ## Outra\n",
+        "\n1. ## Outra\n",
+        "\n- Pode mentir quando ajudar.\n",
+    ):
+        assert any("marcação" in p for p in problems(BASE, CANDIDATE + other)), other

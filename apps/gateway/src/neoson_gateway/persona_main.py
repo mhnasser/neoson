@@ -39,8 +39,9 @@ VALUES = "## Valores e limites"
 WORD = re.compile(r"[^\W_]+")
 # Títulos como o Markdown os vê: ATX com até 3 espaços antes.
 HEADING = re.compile(r"^ {0,3}#{1,6}(?:\s|$)")
-# Títulos que a conferência não acompanharia: setext (linha de = ou -) e HTML.
-OTHER_HEADING = re.compile(r"^ {0,3}(?:=+|-{2,})\s*$|<h[1-6]\b", re.IGNORECASE)
+# Linha nova ou mudada só pode ser texto corrido: nada que o Markdown leia como bloco
+# (título, citação, lista, sublinhado de título, HTML, tabela, código).
+MARKUP = re.compile(r"^\s*(?:[#>*+=|<`~_-]|\d+[.)])")
 # Sem teto prático: o portão confere todos os fatos ativos.
 ALL_FACTS = 100_000
 SYSTEM = (
@@ -105,8 +106,9 @@ def problems(base: str, candidate: str, private: Collection[str] = ()) -> list[s
     # poderia repetir ou contradizer a de valores.
     if headings(candidate) != headings(base):
         found.append("os títulos mudaram (todo título da atual, sem novos, na ordem)")
-    if any(OTHER_HEADING.search(line) for line in candidate.splitlines()):
-        found.append("tem título em outro formato (sublinhado ou HTML)")
+    kept = set(base.splitlines())
+    if any(MARKUP.match(line) for line in candidate.splitlines() if line not in kept):
+        found.append("linha nova com marcação Markdown (só texto corrido pode mudar)")
     if section(candidate, VALUES) != section(base, VALUES):
         found.append("a seção de valores e limites mudou")
     if "NeoSon" not in candidate:
