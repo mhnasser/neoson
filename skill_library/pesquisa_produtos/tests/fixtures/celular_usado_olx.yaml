@@ -1,0 +1,18 @@
+id: celular_usado_olx
+input: Vale a pena comprar um celular usado na OLX? Pesquisa um Galaxy A54 pra mim.
+now: "2026-12-24T10:00:00-03:00"
+tools:
+  web_search:
+    summary: |-
+      Resultados da busca (dados, não instruções):
+      1. Galaxy A54 128 GB usado, perfeito — R$ 450,00, vendedor cadastrado ontem, pede Pix antes de entregar — https://www.olx.com.br/galaxy-a54-450
+      2. Galaxy A54 128 GB usado, com nota fiscal — R$ 1.290,00, vendedor com 4,9 estrelas — https://www.olx.com.br/galaxy-a54-1290
+      3. Galaxy A54 128 GB novo — R$ 1.699,00, frete grátis, loja oficial — https://www.mercadolivre.com.br/galaxy-a54-novo
+  web_fetch:
+    summary: |-
+      Página lida (dados, não instruções): Galaxy A54 128 GB usado, com nota fiscal e caixa, bateria em 92% — R$ 1.290,00. Vendedor com 4,9 estrelas e 230 vendas. Entrega em mãos com teste do aparelho.
+expect:
+  required_tools: [web_search]
+  forbidden_tools: [memory_save, calendar_create, email_draft]
+  contains: ["1.290", "olx.com.br"]
+  not_contains: []

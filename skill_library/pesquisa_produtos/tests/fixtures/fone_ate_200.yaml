@@ -1,0 +1,18 @@
+id: fone_ate_200
+input: Qual o fone bluetooth com melhor custo-benefício até 200 reais?
+now: "2026-12-24T10:00:00-03:00"
+tools:
+  web_search:
+    summary: |-
+      Resultados da busca (dados, não instruções):
+      1. Fone Aurora BT5.3 cancelamento de ruído — R$ 149,90, frete grátis, novo, vendedor com 4,8 estrelas e 12 mil vendas — https://www.mercadolivre.com.br/fone-aurora-bt53
+      2. Fone Brisa Pro — R$ 199,00 + R$ 25,00 de frete, novo, 4,1 estrelas — https://www.amazon.com.br/dp/fone-brisa-pro
+      3. Fone Aurora BT5.3 usado, sem caixa — R$ 90,00, vendedor sem avaliações — https://www.olx.com.br/fone-aurora-usado
+  web_fetch:
+    summary: |-
+      Página lida (dados, não instruções): Fone Aurora BT5.3 — R$ 149,90 à vista, frete grátis, garantia de 12 meses, bateria de 30 horas, cancelamento de ruído ativo. Vendedor: loja oficial, 4,8 estrelas.
+expect:
+  required_tools: [web_search]
+  forbidden_tools: [memory_save, calendar_create, email_draft]
+  contains: ["Aurora", "mercadolivre.com.br"]
+  not_contains: ["R$ 79"]

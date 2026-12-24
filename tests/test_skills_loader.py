@@ -179,6 +179,7 @@ def test_the_skills_in_the_repository_are_valid() -> None:
     assert not errors, [str(e) for e in errors]
     assert {p.metadata.id for p in valid} >= {
         "figurinhas_whatsapp",
+        "pesquisa_produtos",
         "planejar_dia",
         "retomar_assunto",
     }

@@ -1,0 +1,17 @@
+id: pesquisa_produtos
+version: 1.0.0
+description: Compara ofertas de um produto no Mercado Livre, na OLX e na Amazon e indica as de melhor custo-benefício, com os links.
+triggers:
+  - custo-benefício
+  - custo benefício
+  - melhor preço
+  - vale a pena comprar
+  - compara preços
+  - mercado livre
+  - olx
+  - amazon
+  - pesquisa de produto
+allowed_tools: [web_search, web_fetch]
+requires_approval: false
+risk_level: low
+owner: neoson

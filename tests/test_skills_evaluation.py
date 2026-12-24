@@ -263,7 +263,7 @@ def test_catalog_update_and_report_event_are_atomic(
 
 
 def test_repository_skills_have_reference_cases() -> None:
-    for name in ("planejar_dia", "retomar_assunto"):
+    for name in ("planejar_dia", "retomar_assunto", "pesquisa_produtos"):
         cases = load_cases(load_skill(LIBRARY / name))
         assert len(cases) == 2
 
