@@ -48,11 +48,16 @@ def export_wiki(
     _entity_pages(connection, zone, now, pages)
     if pages:  # sem grafo ou sem fato ativo, nada de pasta vazia
         pages[ROOT / "Indice.md"] = _index(pages)
+    return write_pages(vault, ROOT, pages)
+
+
+def write_pages(vault: Path, root: Path, pages: dict[Path, str]) -> list[Path]:
+    """Deixa em `vault/root` só as páginas dadas (caminhos relativos ao vault)."""
     changed: list[Path] = []
     failed = 0
     # Primeiro o que deixou de existir (fato retirado): uma página que falhe ao gravar
     # não pode segurar a remoção. Os erros não levam o caminho, que tem nomes.
-    for old in (vault / ROOT).rglob("*.md"):
+    for old in (vault / root).rglob("*.md"):
         if old.relative_to(vault) not in pages:
             failed += not _remove(old, changed)
     for path, text in pages.items():
@@ -64,8 +69,10 @@ def export_wiki(
             failed += 1
             _remove(vault / path, changed)
     if failed:
-        logger.warning("wiki: %d página(s) com falha; o worker tenta de novo", failed)
-        raise OSError(f"{failed} página(s) da wiki com falha")
+        logger.warning(
+            "%s: %d página(s) com falha; o worker tenta de novo", root, failed
+        )
+        raise OSError(f"{failed} página(s) de {root} com falha")
     return changed
 
 
@@ -96,7 +103,7 @@ def _entity_pages(
         if kind not in KIND_DIRS:
             return None
         if entity not in paths:
-            path = ROOT / KIND_DIRS[kind] / f"{_safe(name)}.md"
+            path = ROOT / KIND_DIRS[kind] / f"{safe_name(name)}.md"
             if path in used:  # dois nomes iguais depois de limpos
                 path = path.with_name(f"{path.stem} ({entity[-6:]}).md")
             used.add(path)
@@ -115,7 +122,7 @@ def _entity_pages(
             and datetime.fromisoformat(row["valid_to"]) < now
         )
         day = f"{seen.astimezone(zone):%d/%m/%Y}"
-        note = f"fonte: {_md(row['source_id'])} · visto em {day}"
+        note = f"fonte: {md_text(row['source_id'])} · visto em {day}"
         note += f" · {STALE_NOTE}" if old else ""
         for here, there, there_name, forward in (
             (subject, obj, row["oname"], True),
@@ -142,7 +149,7 @@ def _index(pages: dict[Path, str]) -> str:
     groups: dict[str, list[str]] = {}
     for path in sorted(pages):
         groups.setdefault(path.parent.name, []).append(
-            f"- [[{path.with_suffix('').as_posix()}|{_md(path.stem)}]]"
+            f"- [[{path.with_suffix('').as_posix()}|{md_text(path.stem)}]]"
         )
     body = [
         line for group, links in groups.items() for line in (f"\n## {group}", *links)
@@ -157,24 +164,24 @@ def _index(pages: dict[Path, str]) -> str:
 def _page(meta: dict[str, object], title: str, lines: list[str]) -> str:
     return (
         frontmatter(meta)
-        + f"\n# {_md(title)}\n\n_{GENERATED}_\n\n"
+        + f"\n# {md_text(title)}\n\n_{GENERATED}_\n\n"
         + "\n".join(lines)
         + "\n"
     )
 
 
 def _link(path: Path | None, name: str) -> str:
-    text = _md(name)
+    text = md_text(name)
     return text if path is None else f"[[{path.with_suffix('').as_posix()}|{text}]]"
 
 
-def _md(text: str) -> str:
+def md_text(text: str) -> str:
     """Texto vindo do grafo vira texto, nunca link, imagem ou HTML no Obsidian."""
     text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     return _MARKDOWN.sub(r"\\\1", " ".join(_CONTROL.sub(" ", text).split()))
 
 
-def _safe(name: str) -> str:
+def safe_name(name: str) -> str:
     """Nome de arquivo sem separador, controle ou excesso (até 150 bytes em UTF-8)."""
     clean = " ".join(_UNSAFE.sub(" ", _CONTROL.sub(" ", name)).split())
     cut = clean.encode("utf-8")[:150].decode("utf-8", "ignore")

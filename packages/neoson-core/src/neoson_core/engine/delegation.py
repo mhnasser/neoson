@@ -44,6 +44,7 @@ CHILD_TOOLS = frozenset(
         "weather_forecast",
         "task_list",
         "goal_list",
+        "note_search",
         "game_report",
         "function_list",
     }

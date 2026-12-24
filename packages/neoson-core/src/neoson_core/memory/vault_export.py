@@ -11,6 +11,7 @@ from pathlib import Path
 from neoson_core.engine import MemoryFact, OutboxEvent
 from neoson_core.engine.curated import KIND_LABELS
 from neoson_core.memory.curated import fact_from_row
+from neoson_core.memory.notes import export_notes
 from neoson_core.memory.wiki import export_wiki
 from neoson_core.telemetry.memory_metrics import PANEL as MEMORY_PANEL
 from neoson_core.telemetry.memory_metrics import memory_metrics, render_memory
@@ -62,6 +63,8 @@ class MemoryVaultExporter:
             )
             if write_atomic(self._vault / relative, text):
                 changed.append(self._vault / relative)
+        # Antes da wiki, que levanta OSError quando uma página falha.
+        changed.extend(export_notes(connection, self._vault, self._zone))
         changed.extend(
             export_wiki(connection, self._vault, self._zone, datetime.now(self._zone))
         )

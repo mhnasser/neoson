@@ -30,6 +30,11 @@ CATEGORIES: dict[Category, str] = {
 CATEGORY_TOOLS: dict[str, Category] = {
     "memory_save": "memory",
     "memory_forget": "memory",
+    # shortcut: anotações contam como memória; separar se o dono quiser outro nível.
+    "note_save": "memory",
+    "note_update": "memory",
+    "note_delete": "memory",
+    "note_category_create": "memory",
     "profile_save": "profile",
     "profile_forget": "profile",
     "task_create": "tasks",

@@ -284,6 +284,17 @@ no `persona.md`. O merge é o sim do dono ([runbook](docs/runbooks/evolucao-da-p
   tiver no histórico conteúdo de fora (resposta de e-mail, agenda, páginas ou servidores MCP, ou
   um aviso entregue pelo NeoSon), ou uma resposta do NeoSon escrita com esse conteúdo à vista,
   guardar ou esquecer memória e perfil, e criar, mudar ou cancelar tarefas, pede o seu sim.
+- `note_save`, `note_update`, `note_delete`, `note_search` e `note_category_create`:
+  anotações do dono por categoria, como "anota a ideia de uma viagem ao Japão" ou "no diário de
+  reflexões: quero viajar mais". `Ideias` e `Reflexões` já existem, e outras categorias são
+  criadas por comando. Cada nota recebe de 1 a 5 assuntos, que o modelo da conversa dá ao
+  guardar, e vira `Notas/<Categoria>/<AAAA-MM-DD> <Título>.md` no vault. A comparação dos
+  assuntos ignora caixa e acento. Notas com assunto em comum, de qualquer categoria, se listam
+  em `Relacionadas`, e o grafo do Obsidian mostra só notas ligadas entre si: não há nó de
+  assunto nem índice. O NeoSon busca, lê, corrige (inclusive acrescentando ao fim) e apaga
+  notas. Apagar tira a nota do vault e da busca, mas ela continua no banco. A pasta é gerada:
+  para mudar uma nota, peça ao NeoSon. Gravar notas segue a mesma guarda da memória diante de
+  conteúdo de fora.
 - `profile_save` e `profile_forget`: perfil do dono, por seção (como chamar, família, trabalho,
   rotina, preferências, pessoas). Fica só no banco, separado da persona do NeoSon, e entra no
   prompt apenas no engine do dono; veja o [runbook do perfil](docs/runbooks/perfil-do-dono.md).

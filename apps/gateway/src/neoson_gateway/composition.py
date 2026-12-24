@@ -58,6 +58,7 @@ from neoson_core.memory.functions import SqliteFunctionRequests
 from neoson_core.memory.game import SqliteGameStore
 from neoson_core.memory.goals import SqliteGoalStore
 from neoson_core.memory.graph_backend import graph_store
+from neoson_core.memory.notes import SqliteNoteStore
 from neoson_core.memory.notifications import SqliteNotificationStore
 from neoson_core.memory.profile import SqliteOwnerProfile
 from neoson_core.memory.search import SqliteHistorySearch
@@ -99,6 +100,13 @@ from neoson_core.tools.memory_search import MemorySearch
 from neoson_core.tools.microsoft_oauth import MicrosoftOAuth
 from neoson_core.tools.microsoft_read import MicrosoftPersonalReader
 from neoson_core.tools.microsoft_write import MicrosoftPersonalWriter
+from neoson_core.tools.notes import (
+    NoteCategoryCreate,
+    NoteDelete,
+    NoteSave,
+    NoteSearch,
+    NoteUpdate,
+)
 from neoson_core.tools.oauth_store import LocalTokenStore
 from neoson_core.tools.owner_profile import ProfileForget, ProfileSave
 from neoson_core.tools.personal_fake import DisabledPersonalReader, FakePersonalReader
@@ -166,6 +174,11 @@ TOOL_NAMES = (
     GoalCreate.name,
     GoalUpdate.name,
     GoalList.name,
+    NoteSave.name,
+    NoteUpdate.name,
+    NoteDelete.name,
+    NoteSearch.name,
+    NoteCategoryCreate.name,
     DecisionRecord.name,
     InitiativeFeedback.name,
     FunctionRequest.name,
@@ -691,6 +704,7 @@ def build_tools(
     }[settings.personal_write_provider]
     tasks = SqliteTaskStore(settings.db_path)
     goals = SqliteGoalStore(settings.db_path)
+    notes = SqliteNoteStore(settings.db_path)
     autonomy = SqliteAutonomy(settings.db_path)
     functions = SqliteFunctionRequests(settings.db_path)
     game = SqliteGameStore(settings.db_path)
@@ -739,6 +753,11 @@ def build_tools(
         GoalCreate(goals),
         GoalUpdate(goals),
         GoalList(goals),
+        NoteSave(notes, ZoneInfo(settings.timezone)),
+        NoteUpdate(notes, ZoneInfo(settings.timezone)),
+        NoteDelete(notes),
+        NoteSearch(notes, ZoneInfo(settings.timezone)),
+        NoteCategoryCreate(notes),
         DecisionRecord(autonomy),
         InitiativeFeedback(autonomy, clock),
         FunctionRequest(functions, runner),
