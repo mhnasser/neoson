@@ -47,11 +47,16 @@ class FunctionRequest:
     pr_url: str | None
     created_at: datetime
     updated_at: datetime
+    draft: str | None = None  # código conferido no sandbox; dado, não instrução
 
 
 class FunctionRequests(Protocol):
     async def create(
-        self, spec: FunctionSpec, run_id: UUID, session_id: UUID
+        self,
+        spec: FunctionSpec,
+        run_id: UUID,
+        session_id: UUID,
+        draft: str | None = None,
     ) -> FunctionRequest | None:
         """`None` se já existe pedido com esse nome."""
         ...

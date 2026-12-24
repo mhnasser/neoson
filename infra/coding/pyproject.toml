@@ -1,0 +1,25 @@
+# Padrões do NeoSon para o código escrito no sandbox (harness de coding, ADR-026).
+# O harness copia este arquivo por cima do que houver na pasta antes de cada conferência:
+# as regras são as do repositório e o rascunho não as afrouxa.
+[project]
+name = "rascunho"
+version = "0.0.0"
+requires-python = ">=3.13"
+
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["neoson_contracts", "neoson_core"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+addopts = ["-q", "-p", "no:cacheprovider"]

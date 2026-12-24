@@ -209,6 +209,9 @@ Ferramentas disponíveis:
   sandbox isolado da Pi, como um usuário sem segredos, com internet pública e sem a rede da casa.
   Os limites são de memória, tempo e CPU, e os jobs pausam durante a voz. Desativado por padrão;
   veja o [runbook](docs/runbooks/sandbox.md) e a [ADR-026](docs/decisions/ADR-026-Sandbox-na-Pi.md).
+- `code_check`: harness de coding no mesmo sandbox. Confere uma pasta pelos padrões do
+  projeto (Ruff, formatação, mypy estrito e pytest, com o `pyproject` do repositório) e devolve
+  o resultado gate a gate; o rascunho aprovado nos gates pode ir junto de um pedido de função.
 - `browser_read`, `browser_fill` e `browser_submit`: Chromium headless no mesmo sandbox, para
   páginas com JavaScript e formulários. Conferir o formulário não digita nada; enviar pede o
   sim do dono, preso à URL, aos valores e à impressão do formulário, e não roda em tarefa de

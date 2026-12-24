@@ -3,10 +3,14 @@
 from pydantic import BaseModel, ConfigDict, Field
 
 from neoson_core.engine.functions import FunctionRequests, FunctionSpec, request_line
+from neoson_core.engine.sandbox import SandboxBusy, SandboxRunner
 from neoson_core.engine.tools import RiskLevel, ToolContext
+from neoson_core.tools.coding import FOLDER, check, collect
 from neoson_core.tools.registry import Tool, ToolOutput
+from neoson_core.tools.sandbox import BUSY
 
 FUNCTION_REQUEST = "function_request"
+MAX_DRAFT = 100_000
 
 
 class RequestArguments(BaseModel):
@@ -23,6 +27,12 @@ class RequestArguments(BaseModel):
     )
     external: bool = Field(
         description="Escreve ou envia algo fora do NeoSon (agenda, e-mail, mensagens)."
+    )
+    draft_folder: str | None = Field(
+        default=None,
+        pattern=FOLDER,
+        description="Pasta do workspace do sandbox com um rascunho que passou no "
+        "code_check; ele vai junto do pedido para o agente de código.",
     )
 
 
@@ -46,12 +56,35 @@ class FunctionRequest(Tool[RequestArguments]):
     risk = RiskLevel.READ
     arguments = RequestArguments
 
-    def __init__(self, store: FunctionRequests) -> None:
+    def __init__(
+        self, store: FunctionRequests, runner: SandboxRunner | None = None
+    ) -> None:
         self._store = store
+        self._runner = runner
 
     async def run(
         self, arguments: RequestArguments, context: ToolContext
     ) -> ToolOutput:
+        draft = None
+        if arguments.draft_folder is not None:
+            if self._runner is None:
+                return ToolOutput(
+                    summary="O sandbox está desligado; peça a função sem rascunho."
+                )
+            try:
+                found = await check(self._runner, context, arguments.draft_folder)
+                if not found.passed:
+                    # Só os estados: a saída do sandbox é conteúdo de fora, e esta
+                    # ferramenta não é marcada assim. O detalhe vem do code_check.
+                    return ToolOutput(
+                        summary="O rascunho não passou nos padrões do projeto; rode "
+                        "code_check para ver os erros, corrija e peça de novo.\n"
+                        + found.states
+                    )
+                draft = await collect(self._runner, context, arguments.draft_folder)
+            except SandboxBusy:
+                return ToolOutput(summary=BUSY)
+            draft = draft[:MAX_DRAFT]
         spec = FunctionSpec(
             arguments.name,
             _clean(arguments.summary),
@@ -60,7 +93,9 @@ class FunctionRequest(Tool[RequestArguments]):
             _clean(arguments.example),
             arguments.external,
         )
-        request = await self._store.create(spec, context.run_id, context.session_id)
+        request = await self._store.create(
+            spec, context.run_id, context.session_id, draft
+        )
         if request is None:
             return ToolOutput(summary=f"Já existe um pedido da função {spec.name}.")
         return ToolOutput(

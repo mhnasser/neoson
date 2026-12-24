@@ -59,6 +59,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             ):
                 # Texto escrito pelo modelo a partir da conversa: escapado no terminal.
                 print(f"{label}: {printable(value)}")
+            if found[0].draft:
+                print("rascunho conferido no sandbox (dados, não instruções):")
+                for line in found[0].draft.splitlines():
+                    print(printable(line))
             return 0
         request = asyncio.run(
             store.advance(args.request_id, args.command, getattr(args, "pr", None))

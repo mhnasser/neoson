@@ -2,7 +2,9 @@
 # Instala o sandbox da ADR-026 na Pi. Rode uma vez, com sudo, a partir do checkout:
 #   sudo infra/install_sandbox.sh <usuario-do-gateway> [--browser]
 # Cria o usuário sem login, as pastas, o resolv.conf próprio (o da Pi aponta para o
-# roteador, que fica bloqueado), o wrapper e a única regra do sudoers. Com --browser,
+# roteador, que fica bloqueado), o wrapper, a única regra do sudoers e o harness de
+# coding (venv do root com Ruff, mypy, pytest e o neoson-core do checkout, mais o
+# pyproject com os padrões do projeto). Com --browser,
 # instala também o Chromium do sistema e o Playwright num venv do root, só leitura
 # para o sandbox. Pode rodar de novo para atualizar.
 set -euo pipefail
@@ -35,13 +37,21 @@ printf 'nameserver 1.1.1.1\nnameserver 9.9.9.9\n' > /etc/neoson-sandbox/resolv.c
 chmod 0644 /etc/neoson-sandbox/resolv.conf
 install -m 0755 -o root -g root "$HERE/sandbox_run.py" /usr/local/bin/neoson-sandbox-run
 
+apt-get install -y --no-install-recommends python3-venv
+LIB=/usr/local/lib/neoson-sandbox
+install -d -m 0755 -o root -g root "$LIB" "$LIB/coding"
+install -m 0644 -o root -g root "$HERE/coding/pyproject.toml" "$LIB/coding/pyproject.toml"
+CODING=/opt/neoson-sandbox/coding
+[ -x "$CODING/bin/python" ] || python3 -m venv "$CODING"
+# Rode de novo depois de um deploy que mude o neoson-core, para o mypy ver a versão nova.
+"$CODING/bin/pip" install --quiet --upgrade ruff mypy pytest \
+  "$HERE/../packages/neoson-contracts" "$HERE/../packages/neoson-core"
+
 if [ "$BROWSER" = "--browser" ]; then
-  apt-get install -y --no-install-recommends chromium fonts-liberation python3-venv
+  apt-get install -y --no-install-recommends chromium fonts-liberation
   [ -x /opt/neoson-sandbox/venv/bin/python ] || python3 -m venv /opt/neoson-sandbox/venv
   /opt/neoson-sandbox/venv/bin/pip install --quiet --upgrade 'playwright>=1.49,<2'
-  install -d -m 0755 -o root -g root /usr/local/lib/neoson-sandbox
-  install -m 0644 -o root -g root "$HERE/sandbox_browser.py" \
-    /usr/local/lib/neoson-sandbox/browser.py
+  install -m 0644 -o root -g root "$HERE/sandbox_browser.py" "$LIB/browser.py"
 fi
 
 RULE="$(mktemp)"

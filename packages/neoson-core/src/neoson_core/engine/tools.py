@@ -30,6 +30,7 @@ NO_VOICE_TOOLS = GAME_TOOLS | {
     "browser_read",
     "browser_fill",
     "browser_submit",
+    "code_check",
 }
 # Enviar formulário só numa conversa com o dono: tarefa de fundo nunca envia (ADR-026).
 NOT_IN_TASKS = frozenset({"browser_submit"})
@@ -61,6 +62,7 @@ EXTERNAL_CONTENT_TOOLS = frozenset(
         "browser_read",
         "browser_fill",
         "browser_submit",
+        "code_check",
     }
 )
 

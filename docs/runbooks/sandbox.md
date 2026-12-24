@@ -1,4 +1,4 @@
-# Sandbox da Pi (terminal, Python, arquivos e navegador)
+# Sandbox da Pi (terminal, Python, arquivos, coding e navegador)
 
 Decisão na [ADR-026](../decisions/ADR-026-Sandbox-na-Pi.md). As ferramentas são estas:
 
@@ -7,6 +7,7 @@ Decisão na [ADR-026](../decisions/ADR-026-Sandbox-na-Pi.md). As ferramentas sã
 | `shell_run` | Terminal livre (bash) |
 | `python_run` | Roda Python 3 |
 | `file_read` e `file_write` | Lê e grava arquivos de texto |
+| `code_check` | Confere uma pasta pelos padrões do projeto: Ruff, formatação, mypy estrito e pytest |
 | `browser_read` | Abre uma página no Chromium (com JavaScript) e devolve o texto; captura opcional |
 | `browser_fill` | Confere um formulário **sem digitar nem enviar**: captura, destino, extras e impressão |
 | `browser_submit` | Envia o formulário; pede o sim do dono e nunca roda em tarefa de fundo |
@@ -36,12 +37,17 @@ Na Pi, no checkout:
 sudo infra/install_sandbox.sh "$USER"
 ```
 
-O script faz quatro coisas:
+O script faz cinco coisas:
 
 1. cria o usuário sem login;
 2. cria as pastas e o `/etc/neoson-sandbox/resolv.conf`;
 3. instala o wrapper em `/usr/local/bin/neoson-sandbox-run`;
-4. grava a regra do `sudoers`, conferida com `visudo -c`.
+4. grava a regra do `sudoers`, conferida com `visudo -c`;
+5. monta o harness de coding: o venv `/opt/neoson-sandbox/coding` (Ruff, mypy, pytest e o
+   `neoson-core` do checkout) e o `pyproject.toml` com os padrões do projeto.
+
+Rode de novo depois de um deploy que mude o `neoson-core`, para o mypy do harness ver a versão
+nova.
 
 A regra só libera esse wrapper com os subcomandos `run`, `freeze`, `thaw` e `clean`.
 
@@ -62,6 +68,17 @@ NEOSON_SANDBOX_ENABLED=true
 # Só depois de medir CPU e RAM do navegador na Pi:
 NEOSON_SANDBOX_BROWSER_ENABLED=true
 ```
+
+### Harness de coding
+
+O NeoSon escreve o código e os testes numa pasta do workspace (`file_write`) e chama
+`code_check`. O harness copia o `pyproject.toml` do projeto por cima (as regras não afrouxam) e
+roda, sem rede, `ruff check`, `ruff format --check`, `mypy` estrito e `pytest`. Sem testes, o
+pytest falha. O resultado volta gate a gate, com as últimas linhas de cada um.
+
+No construtor de funções, `function_request` aceita `draft_folder`: o rascunho só vai junto do
+pedido se passar nos gates, e o agente de código o vê no `show`, marcado como dado. Publicar
+continua pelo PR e pelo sim do dono (ADR-007).
 
 ### Envio de formulário
 

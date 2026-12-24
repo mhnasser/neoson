@@ -32,9 +32,13 @@ class SqliteFunctionRequests:
             migrate(connection)
 
     async def create(
-        self, spec: FunctionSpec, run_id: UUID, session_id: UUID
+        self,
+        spec: FunctionSpec,
+        run_id: UUID,
+        session_id: UUID,
+        draft: str | None = None,
     ) -> FunctionRequest | None:
-        return await asyncio.to_thread(self._create, spec, run_id, session_id)
+        return await asyncio.to_thread(self._create, spec, run_id, session_id, draft)
 
     async def requests(self) -> Sequence[FunctionRequest]:
         return await asyncio.to_thread(self._requests)
@@ -58,15 +62,19 @@ class SqliteFunctionRequests:
         return await asyncio.to_thread(self._move, request_id, allowed, status, pr_url)
 
     def _create(
-        self, spec: FunctionSpec, run_id: UUID, session_id: UUID
+        self,
+        spec: FunctionSpec,
+        run_id: UUID,
+        session_id: UUID,
+        draft: str | None,
     ) -> FunctionRequest | None:
         now = iso(datetime.now(UTC))
         with closing(connect(self._path)) as c, transaction(c):
             cursor = c.execute(
                 "INSERT OR IGNORE INTO function_requests (name, summary, inputs,"
                 " output, example, external, run_id, session_id, created_at,"
-                " updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " updated_at, draft)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     spec.name,
                     spec.summary,
@@ -78,6 +86,7 @@ class SqliteFunctionRequests:
                     str(session_id),
                     now,
                     now,
+                    draft,
                 ),
             )
             if not cursor.rowcount:
@@ -132,4 +141,5 @@ def _request(row: sqlite3.Row) -> FunctionRequest:
         pr_url=row["pr_url"],
         created_at=datetime.fromisoformat(row["created_at"]),
         updated_at=datetime.fromisoformat(row["updated_at"]),
+        draft=row["draft"],
     )

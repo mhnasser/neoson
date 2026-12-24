@@ -79,6 +79,7 @@ from neoson_core.skills.registry import SqliteSkillRegistry
 from neoson_core.telemetry.pricing import Price, price_for
 from neoson_core.tools.browser import BrowserFill, BrowserRead, BrowserSubmit
 from neoson_core.tools.built import BUILT_TOOLS
+from neoson_core.tools.coding import CodeCheck
 from neoson_core.tools.conversation import EndConversation, ScreenView, VoiceReply
 from neoson_core.tools.decisions import DecisionRecord, InitiativeFeedback
 from neoson_core.tools.documents import DocumentSave
@@ -193,6 +194,7 @@ OPTIONAL_TOOL_NAMES = (
     BrowserRead.name,
     BrowserFill.name,
     BrowserSubmit.name,
+    CodeCheck.name,
 )
 SKILL_TOOL_NAMES = TOOL_NAMES + OPTIONAL_TOOL_NAMES
 
@@ -701,6 +703,12 @@ def build_tools(
         else None
     )
     image_provider = build_image_provider(settings) if media is not None else None
+    runner = None
+    if settings.sandbox_enabled:
+        from neoson_gateway.sandbox import GATE
+
+        runner = SudoSandbox(settings.sandbox_command, GATE)
+        GATE.pause = runner.pause
     tools: list[Tool[Any]] = [
         EndConversation(),
         CalendarList(calendar),
@@ -732,7 +740,7 @@ def build_tools(
         GoalList(goals),
         DecisionRecord(autonomy),
         InitiativeFeedback(autonomy, clock),
-        FunctionRequest(functions),
+        FunctionRequest(functions, runner),
         FunctionList(functions),
         # Publicadas pelo construtor de funções: cada uso pede o sim do dono.
         *(tool() for tool in BUILT_TOOLS),
@@ -747,16 +755,13 @@ def build_tools(
     if settings.voice_provider != "disabled":
         # A nota de voz usa a mesma síntese das respostas a áudios.
         tools.append(VoiceReply())
-    if settings.sandbox_enabled:
-        from neoson_gateway.sandbox import GATE
-
-        runner = SudoSandbox(settings.sandbox_command, GATE)
-        GATE.pause = runner.pause
+    if runner is not None:
         tools += [
             ShellRun(runner),
             PythonRun(runner),
             FileRead(runner),
             FileWrite(runner),
+            CodeCheck(runner),
         ]
         if settings.sandbox_browser_enabled:
             tools += [

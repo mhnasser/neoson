@@ -2,7 +2,9 @@
 
 Quando o dono pede algo que o NeoSon não sabe fazer, ele pergunta se o dono quer que a função seja
 criada. Com o sim, o pedido fica registrado e aparece no painel (aba Decisões, "Funções pedidas").
-O NeoSon nunca escreve nem publica código (ADR-007, emenda de 2026-12-23).
+O NeoSon nunca publica código (ADR-007, emenda de 2026-12-23). Com o sandbox ligado, ele pode
+escrever um rascunho e conferi-lo com `code_check`; o rascunho que passa nos gates vai junto do
+pedido (`show`), como dado para o agente de código, que segue os passos abaixo.
 
 ## Para o agente de código
 

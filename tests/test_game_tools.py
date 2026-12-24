@@ -18,6 +18,7 @@ from neoson_core.memory.game import SqliteGameStore
 from neoson_core.providers.fake import ScriptedProvider, call_tool, reply
 from neoson_core.routing.rules import RulesRouter
 from neoson_core.tools.browser import BROWSER_TOOLS
+from neoson_core.tools.coding import CodeCheck
 from neoson_core.tools.decisions import DecisionRecord
 from neoson_core.tools.game import (
     CorrectArguments,
@@ -428,16 +429,11 @@ def test_game_writes_are_locked_in_task_runs(tools: Tools, tmp_path: Path) -> No
 
 
 def test_no_voice_tools_match_the_tool_classes() -> None:
-    assert (
-        NO_VOICE_TOOLS
-        == {
-            GameLog.name,
-            GameSpend.name,
-            GameCorrect.name,
-            GameReport.name,
-            GameSetup.name,
-            DecisionRecord.name,
-        }
-        | SANDBOX_TOOLS
-        | BROWSER_TOOLS
-    )
+    assert NO_VOICE_TOOLS == {
+        GameLog.name,
+        GameSpend.name,
+        GameCorrect.name,
+        GameReport.name,
+        GameSetup.name,
+        DecisionRecord.name,
+    } | SANDBOX_TOOLS | BROWSER_TOOLS | {CodeCheck.name}
