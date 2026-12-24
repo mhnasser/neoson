@@ -20,6 +20,11 @@ const HEARING = new Set(['invalid_transcription', 'transcription_timeout', 'spee
   'voice_upload_timeout', 'voice_busy']);
 const PRESENCE_DELAY_MS = 750;
 const RESEND_MEDIA = /^\s*(?:me\s+mande|manda(?:r)?|envia(?:r)?|reenvia(?:r)?)(?:\s+(?:a\s+)?(?:figurinha|sticker|imagem|foto))?[!.?\s]*$/i;
+// O WhatsApp não lê markdown: negrito e títulos viram *negrito*, links viram "texto: url".
+const whatsappText = text => text
+  .replace(/\*\*(.+?)\*\*/g, '*$1*')
+  .replace(/^#{1,6}[ \t]+(.+)$/gm, '*$1*')
+  .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, '$1: $2');
 const DOCUMENT_TYPES = new Set(['application/pdf', 'text/plain', 'text/markdown']);
 const hour = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const day = iso => new Date(iso).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' });
@@ -464,7 +469,7 @@ export class Bridge {
     this.lastMedia = Array.isArray(response.media) ? response.media : [];
     if (response.status !== 'needs_approval') {
       if (response.text.length > 60_000) return 'A resposta é grande demais. Peça uma resposta mais curta.';
-      return (response.text || 'Não consegui concluir o pedido.').replace(/\*\*(.+?)\*\*/g, '*$1*');
+      return whatsappText(response.text || 'Não consegui concluir o pedido.');
     }
     const actions = await this.gateway.request(`/runs/${response.run_id}/actions`);
     if (!Array.isArray(actions) || actions.length === 0) throw new Error('missing_actions');

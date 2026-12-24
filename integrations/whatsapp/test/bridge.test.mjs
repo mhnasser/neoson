@@ -321,6 +321,13 @@ test('markdown bold becomes WhatsApp bold', async t => {
   assert.equal(await f.bridge.answer('Agenda?'), 'Livre de *segunda a domingo*.');
 });
 
+test('markdown headings and links become WhatsApp text', async t => {
+  const text = '### Ranking\n**1º — Midea** [Amazon](https://www.amazon.com.br/dp/B0F9) · [x](javascript:alert(1))';
+  const f = fixture(t, { request: async () => ({ ...response, text }) });
+  assert.equal(await f.bridge.answer('Ar?'),
+    '*Ranking*\n*1º — Midea* Amazon: https://www.amazon.com.br/dp/B0F9 · [x](javascript:alert(1))');
+});
+
 test('changed, expired, invalid and completed actions cannot be approved again', async t => {
   let current = action(); const calls = [];
   const f = fixture(t, { request: async path => { calls.push(path); return current; } });
