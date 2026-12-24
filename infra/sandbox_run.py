@@ -51,15 +51,20 @@ MAX_OUTPUT = 16_000_000  # bytes de saída; acima disso, a unidade é encerrada
 STALE_SECONDS = 24 * 3600
 # Rede da casa, a própria Pi e faixas especiais. O DNS vai a resolvedores públicos pelo
 # resolv.conf próprio, porque o da Pi aponta para o roteador.
+# Só prefixos: o `systemd-run -p` não aceita os nomes `localhost`, `link-local` e
+# `multicast` que o arquivo de unidade aceita.
 DENIED = (
-    "localhost",
-    "link-local",
-    "multicast",
+    "127.0.0.0/8",
+    "::1/128",
+    "169.254.0.0/16",
+    "fe80::/10",
+    "224.0.0.0/4",
+    "ff00::/8",
+    "0.0.0.0/8",
     "10.0.0.0/8",
     "172.16.0.0/12",
     "192.168.0.0/16",
     "100.64.0.0/10",
-    "169.254.0.0/16",
     "fc00::/7",
     # Sem IPv6: a rede da casa pode ter prefixo global, que nenhuma faixa fixa cobre.
     "::/0",

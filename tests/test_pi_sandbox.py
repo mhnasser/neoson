@@ -82,8 +82,10 @@ def test_the_unit_isolates_limits_and_keeps_the_home_network_out() -> None:
     ):
         assert expected in properties
     denied = next(p for p in properties if p.startswith("IPAddressDeny="))
-    for blocked in ("localhost", "192.168.0.0/16", "10.0.0.0/8", "link-local"):
+    for blocked in ("127.0.0.0/8", "192.168.0.0/16", "10.0.0.0/8", "169.254.0.0/16"):
         assert blocked in denied
+    # O systemd-run só aceita prefixos: nome simbólico derruba todo job com rede.
+    assert all(any(c.isdigit() for c in item) for item in denied.split("=")[1].split())
     assert "--uid=neoson-sandbox" in argv and argv[-3:] == ["/bin/bash", "-c", "ls"]
 
 
