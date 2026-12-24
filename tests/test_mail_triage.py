@@ -134,6 +134,7 @@ def test_an_unconfirmed_cleanup_says_the_draft_is_still_there(tmp_path: Path) ->
         "Inbox/Itens Excluídos",
         "Projetos\\Spam",
         "AAMkAGI2THVSAAA" + "x" * 30 + "==",
+        "AAMkAGI2THVS/AAAxxxxxxxx/xxxxxxxxxxxxx/xxx==",  # id com "/", partes curtas
     ],
 )
 def test_moving_to_trash_or_by_raw_id_is_refused(folder: str) -> None:

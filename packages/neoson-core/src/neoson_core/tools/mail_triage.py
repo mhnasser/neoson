@@ -76,7 +76,8 @@ class MoveArguments(MailArguments):
     @classmethod
     def _not_deletion(cls, value: str) -> str:
         parts = re.split(r"[/\\]", value)
-        if any(
+        # O valor inteiro também: um id do Graph pode ter "/" e partes curtas.
+        if RAW_ID.fullmatch(value.strip()) or any(
             _plain(part) in REFUSED_FOLDERS or RAW_ID.fullmatch(part.strip())
             for part in parts
         ):
