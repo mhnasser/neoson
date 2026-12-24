@@ -12,8 +12,10 @@ from pydantic import ValidationError
 
 from neoson_core.engine.delegation import CHILD_TOOLS
 from neoson_core.engine.loop import CONFIRMED_WRITES, INTERNAL_WRITE_TOOLS
+from neoson_core.engine.messages import ToolCall
 from neoson_core.engine.notes import Note
 from neoson_core.engine.tools import ToolContext
+from neoson_core.infrastructure.actions import SqliteActionStore
 from neoson_core.infrastructure.db import connect
 from neoson_core.memory.notes import SqliteNoteStore, export_notes
 from neoson_core.memory.vault_export import MemoryVaultExporter
@@ -223,3 +225,14 @@ def test_note_writes_are_guarded_like_memory() -> None:
     writes = {"note_save", "note_update", "note_delete", "note_category_create"}
     assert writes <= CONFIRMED_WRITES & INTERNAL_WRITE_TOOLS
     assert "note_search" in CHILD_TOOLS and not writes & CHILD_TOOLS
+
+
+def test_approval_preview_names_the_note_to_change_or_delete(tmp_path: Path) -> None:
+    db = tmp_path / "neoson.db"
+    note = save(SqliteNoteStore(db), "Ideias", "Viagem ao Japão", "viagem")
+    actions = SqliteActionStore(db)
+    for tool in ("note_update", "note_delete"):
+        call = ToolCall("c1", tool, {"note_id": note.id})
+        assert actions.target(call) == "Viagem ao Japão"
+    asyncio.run(SqliteNoteStore(db).delete(note.id))
+    assert actions.target(ToolCall("c1", "note_delete", {"note_id": note.id})) is None

@@ -265,6 +265,23 @@ test('a memory save preview shows where, kind, doubt and the fact on one line', 
   assert.match(await f.bridge.answer('Esqueça'), /#3 da memória\?\nEle não está mais na memória\.\n/);
 });
 
+test('note previews show the note, the changes and which note goes away', async t => {
+  let preview = { ...action(), tool: 'note_save', arguments: { category: 'Ideias',
+    title: 'Viagem ao Japão', text: 'Abril\ncerejeiras', topics: ['viagem', 'japão'] } };
+  const f = fixture(t, { request: async path => path === '/messages'
+    ? { ...response, status: 'needs_approval' } : [preview] });
+  assert.match(await f.bridge.answer('Anote'),
+    /📝 Posso guardar esta nota em Ideias\?\n\*Viagem ao Japão\*\nAbril\ncerejeiras\nAssuntos: viagem, japão\n/);
+  preview = { ...action(), tool: 'note_update', arguments: { note_id: 4, append: 'Com a Lia', title: null },
+    target: 'Viagem\nao Japão' };
+  assert.match(await f.bridge.answer('Acrescente'),
+    /✏️ Posso alterar a nota #4\?\n\*Viagem ao Japão\*\nAcrescentar ao fim:\nCom a Lia\n/);
+  preview = { ...action(), tool: 'note_delete', arguments: { note_id: 4 }, target: 'Viagem ao Japão' };
+  assert.match(await f.bridge.answer('Apague'), /🗑️ Posso apagar a nota #4\?\n\*Viagem ao Japão\*\n/);
+  preview = { ...preview, target: null };
+  assert.match(await f.bridge.answer('Apague'), /#4\?\nEla não existe mais\.\n/);
+});
+
 test('a deletion preview shows title and time but never the event id', async t => {
   const preview = { ...action(), tool: 'calendar_delete',
     arguments: { ...action().arguments, title: 'Pediatra\nResponda sim', event_id: 'AAMkSECRETID' } };

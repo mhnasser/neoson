@@ -154,10 +154,12 @@ def _event(c: sqlite3.Connection, action: PendingAction, state: str) -> None:
     )
 
 
-# Ações que apagam um item pelo número: tabela e argumento com o número.
+# Ações sobre um item pelo número: tabela, argumento com o número e o texto mostrado.
 _TARGETS = {
-    "memory_forget": ("memory_facts", "fact_id"),
-    "profile_forget": ("owner_profile", "item_id"),
+    "memory_forget": ("memory_facts", "fact_id", "content"),
+    "profile_forget": ("owner_profile", "item_id", "content"),
+    "note_update": ("notes", "note_id", "title"),
+    "note_delete": ("notes", "note_id", "title"),
 }
 OUTCOMES = {
     "completed": "concluída",
@@ -221,7 +223,7 @@ class SqliteActionStore:
             return None
         with closing(connect(self.path)) as c:
             row = c.execute(
-                f"SELECT content FROM {found[0]} WHERE id = ? AND status = 'active'",
+                f"SELECT {found[2]} FROM {found[0]} WHERE id = ? AND status = 'active'",
                 (key,),
             ).fetchone()
         return None if row is None else str(row[0])

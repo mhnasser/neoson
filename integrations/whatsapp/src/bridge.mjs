@@ -68,6 +68,17 @@ const DESCRIBE = {
     a => `🧠 Posso guardar isto no seu perfil (seção ${line(a.section)})?\n${line(a.content)}`],
   profile_forget: ['item_id', '', (a, target) => `🗑️ Posso apagar o item #${line(a.item_id)} do seu perfil?\n`
     + (target ? line(target) : 'Ele não está mais no perfil.')],
+  note_save: ['category,text,title,topics', '', a => `📝 Posso guardar esta nota em ${line(a.category)}?`
+    + `\n*${line(a.title)}*\n${a.text}\nAssuntos: ${[a.topics].flat().map(line).join(', ')}`],
+  note_update: ['note_id', 'append,category,text,title,topics', (a, target) =>
+    `✏️ Posso alterar a nota #${line(a.note_id)}?\n` + (target ? `*${line(target)}*` : 'Ela não existe mais.')
+    + (a.title ? `\nNovo título: ${line(a.title)}` : '')
+    + (a.category ? `\nNova categoria: ${line(a.category)}` : '')
+    + (a.topics ? `\nAssuntos: ${[a.topics].flat().map(line).join(', ')}` : '')
+    + (a.text ? `\nNovo texto:\n${a.text}` : '')
+    + (a.append ? `\nAcrescentar ao fim:\n${a.append}` : '')],
+  note_delete: ['note_id', '', (a, target) => `🗑️ Posso apagar a nota #${line(a.note_id)}?\n`
+    + (target ? `*${line(target)}*` : 'Ela não existe mais.')],
   email_draft: ['body,recipient,subject', '', a => '✉️ Posso criar este rascunho? Ele não será enviado.\n'
     + `Para: ${line(a.recipient)}\nAssunto: ${line(a.subject)}\n\n${a.body}`],
 };
