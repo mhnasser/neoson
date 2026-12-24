@@ -15,6 +15,7 @@ from neoson_core.engine.sandbox import SandboxBusy, VoiceGate
 from neoson_core.engine.tools import NO_VOICE_TOOLS, ToolContext, from_outside
 from neoson_core.tools.sandbox import (
     BUSY,
+    KEEP_BYTES,
     SANDBOX_TOOLS,
     FileRead,
     FileWrite,
@@ -148,7 +149,7 @@ def test_shell_runs_and_a_flood_of_output_is_cut(runner: SudoSandbox) -> None:
             "import sys\nfor _ in range(400): sys.stdout.write('x' * 65536)",
         )
     )
-    assert flood.truncated and len(flood.stdout) <= 256_000
+    assert flood.truncated and len(flood.stdout) <= KEEP_BYTES
 
 
 def test_a_job_past_its_time_is_reported(runner: SudoSandbox) -> None:

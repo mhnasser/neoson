@@ -77,6 +77,7 @@ from neoson_core.routing.policy_registry import PolicyRegistry
 from neoson_core.routing.session_router import SessionRouter
 from neoson_core.skills.registry import SqliteSkillRegistry
 from neoson_core.telemetry.pricing import Price, price_for
+from neoson_core.tools.browser import BrowserFill, BrowserRead, BrowserSubmit
 from neoson_core.tools.built import BUILT_TOOLS
 from neoson_core.tools.conversation import EndConversation, ScreenView, VoiceReply
 from neoson_core.tools.decisions import DecisionRecord, InitiativeFeedback
@@ -189,6 +190,9 @@ OPTIONAL_TOOL_NAMES = (
     PythonRun.name,
     FileRead.name,
     FileWrite.name,
+    BrowserRead.name,
+    BrowserFill.name,
+    BrowserSubmit.name,
 )
 SKILL_TOOL_NAMES = TOOL_NAMES + OPTIONAL_TOOL_NAMES
 
@@ -754,6 +758,12 @@ def build_tools(
             FileRead(runner),
             FileWrite(runner),
         ]
+        if settings.sandbox_browser_enabled:
+            tools += [
+                BrowserRead(runner, media),
+                BrowserFill(runner, media),
+                BrowserSubmit(runner),
+            ]
     if settings.camera_look_enabled:
         if settings.openai_api_key is None or not (
             settings.camera_look_model or settings.llm_model

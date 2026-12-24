@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Literal, Protocol
 from uuid import UUID
 
-Kind = Literal["shell", "python", "read", "write"]
+Kind = Literal["shell", "python", "read", "write", "browser"]
 
 
 @dataclass(frozen=True, slots=True)

@@ -7,7 +7,8 @@ como o usuário `neoson-sandbox`, com o workspace da conversa como única pasta 
 sem acesso ao home nem à rede da casa, e com limites de memória, tempo e CPU.
 
 Subcomandos: `run` (pedido na entrada), `freeze` e `thaw` (a voz pausa os jobs) e
-`clean` (apaga workspaces parados há mais de um dia).
+`clean` (apaga workspaces parados há mais de um dia). O navegador (`browser`) é um
+script fixo com Chromium, num perfil mais pesado de memória e de tarefas.
 """
 
 import json
@@ -28,7 +29,20 @@ ROOT = Path("/var/lib/neoson-sandbox")
 WORKSPACES = ROOT / "ws"
 RESOLV = "/etc/neoson-sandbox/resolv.conf"
 PREFIX = "neoson-sb-"
-KINDS = ("shell", "python", "read", "write")
+KINDS = ("shell", "python", "read", "write", "browser")
+FIELDS = {
+    "shell": "command",
+    "python": "code",
+    "read": "path",
+    "write": "path",
+    "browser": "url",
+}
+# Instalados pelo `install_sandbox.sh`: Playwright num venv do root e o script fixo.
+BROWSER = (
+    "/opt/neoson-sandbox/venv/bin/python",
+    "-I",
+    "/usr/local/lib/neoson-sandbox/browser.py",
+)
 SESSION = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 MAX_TIMEOUT = 120
 MAX_INPUT = 200_000  # bytes do pedido (código ou conteúdo de arquivo)
@@ -89,18 +103,18 @@ def validate(raw: bytes) -> dict[str, object]:
     timeout = request.get("timeout", 60)
     if type(timeout) is not int or not 1 <= timeout <= MAX_TIMEOUT:
         raise Refused("tempo inválido")
-    field = {"shell": "command", "python": "code", "read": "path", "write": "path"}[
-        str(kind)
-    ]
+    field = FIELDS[str(kind)]
     value = request.get(field)
     if not isinstance(value, str) or not value or "\x00" in value:
         raise Refused(f"{field} inválido")
     if len(value.encode("utf-8")) > MAX_INPUT:
         raise Refused(f"{field} grande demais")
+    if kind == "browser" and not re.fullmatch(r"https?://[^\s]{1,2000}", value):
+        raise Refused("url inválida")
     if type(request.get("network", True)) is not bool:
         raise Refused("rede inválida")
     content = request.get("content", "")
-    if kind == "write" and (
+    if kind in ("write", "browser") and (
         not isinstance(content, str) or len(content.encode("utf-8")) > MAX_INPUT
     ):
         raise Refused("conteúdo inválido")
@@ -108,14 +122,7 @@ def validate(raw: bytes) -> dict[str, object]:
 
 
 def command(request: dict[str, object]) -> list[str]:
-    kind, value = (
-        request["kind"],
-        request.get(
-            {"shell": "command", "python": "code", "read": "path", "write": "path"}[
-                str(request["kind"])
-            ]
-        ),
-    )
+    kind, value = request["kind"], request.get(FIELDS[str(request["kind"])])
     assert isinstance(value, str)
     if kind == "shell":
         return ["/bin/bash", "-c", value]
@@ -123,6 +130,8 @@ def command(request: dict[str, object]) -> list[str]:
         return ["/usr/bin/python3", "-I", "-c", value]
     if kind == "read":
         return ["/usr/bin/python3", "-I", "-c", READ_CODE, value]
+    if kind == "browser":
+        return [*BROWSER, value]
     return ["/usr/bin/python3", "-I", "-c", WRITE_CODE, value]
 
 
@@ -154,7 +163,8 @@ def unit_argv(
         f"MemoryMax={memory}",
         "MemorySwapMax=0",
         "CPUQuota=100%",
-        "TasksMax=64",
+        # O Chromium abre muitos processos e threads; o resto cabe em 64.
+        f"TasksMax={256 if request['kind'] == 'browser' else 64}",
         f"RuntimeMaxSec={timeout}",
         "Nice=15",
         "IOSchedulingClass=idle",
@@ -201,7 +211,7 @@ def run(raw: bytes) -> int:
     session = str(request["session"])
     workspace = workspace_for(session)
     unit = f"{PREFIX}{session[:8]}-{secrets.token_hex(4)}"
-    memory = "1G" if request.get("heavy") is True else "512M"
+    memory = "1G" if request["kind"] == "browser" else "512M"
     stdin = str(request.get("content", "")).encode("utf-8")
     process = subprocess.Popen(
         unit_argv(request, workspace, unit, memory=memory),
@@ -220,7 +230,7 @@ def run(raw: bytes) -> int:
     ]
     for copy in copies:
         copy.start()
-    process.stdin.write(stdin if request["kind"] == "write" else b"")
+    process.stdin.write(stdin if request["kind"] in ("write", "browser") else b"")
     process.stdin.close()
     code = process.wait()
     for copy in copies:

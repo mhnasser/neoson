@@ -192,6 +192,8 @@ class ServerSettings(BaseSettings):
     sandbox_command: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(
         default=["sudo", "-n", "/usr/local/bin/neoson-sandbox-run"], min_length=1
     )
+    # Navegador (Chromium) no sandbox: pede o sandbox ligado e o Chromium instalado.
+    sandbox_browser_enabled: bool = False
     web_fetch_allowed_domains: Annotated[list[str], NoDecode] = Field(
         default_factory=list
     )

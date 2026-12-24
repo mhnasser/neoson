@@ -124,6 +124,14 @@ os tokens para fora ou travar a Pi no meio de uma conversa.
    tamanho e a marca de conteúdo de fora. Pesquisa de produtos (custo-benefício em OLX, Mercado
    Livre e Amazon) é um uso principal.
 
+### Emenda de implementação (2026-12-24): impressão do formulário
+
+A aprovação do envio fica presa à URL, aos campos com os valores e a uma impressão do formulário,
+e não ao hash da captura de tela. Uma captura muda a cada carga (anúncios, animações, horário), o
+que invalidaria quase toda aprovação. A impressão é o SHA-256 da URL final, do HTML de cada campo e
+do botão de envio, lido antes de preencher, e dos valores. A captura continua indo ao dono com o
+pedido. No envio, o job carrega a página de novo, refaz a impressão e só clica se ela for igual.
+
 Fica como estava: tarefas de fundo nunca enviam, o sandbox não recebe senhas nem cookies, e nada
 disputa com a voz.
 

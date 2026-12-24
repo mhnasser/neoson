@@ -1,4 +1,4 @@
-# Sandbox da Pi (terminal, Python e arquivos)
+# Sandbox da Pi (terminal, Python, arquivos e navegador)
 
 Decisão na [ADR-026](../decisions/ADR-026-Sandbox-na-Pi.md). As ferramentas são estas:
 
@@ -7,6 +7,9 @@ Decisão na [ADR-026](../decisions/ADR-026-Sandbox-na-Pi.md). As ferramentas sã
 | `shell_run` | Terminal livre (bash) |
 | `python_run` | Roda Python 3 |
 | `file_read` e `file_write` | Lê e grava arquivos de texto |
+| `browser_read` | Abre uma página no Chromium (com JavaScript) e devolve o texto; captura opcional |
+| `browser_fill` | Preenche um formulário **sem enviar** e devolve a captura e a impressão dele |
+| `browser_submit` | Envia o formulário; pede o sim do dono e nunca roda em tarefa de fundo |
 
 Tudo roda como o usuário `neoson-sandbox`, numa unidade transitória do systemd por job, com as
 seguintes condições:
@@ -18,8 +21,8 @@ seguintes condições:
   (`localhost`), link-local, multicast e todo o IPv6 ficam bloqueados. O DNS vai a resolvedores
   públicos por um `resolv.conf` próprio, porque o da Pi aponta para o roteador.
 - **Tarefas de fundo:** rodam sem rede nenhuma, porque ninguém está olhando.
-- **Limites:** 512 MB de memória, até 120 s por job, um núcleo, `Nice=15` e disco em prioridade
-  baixa.
+- **Limites:** 512 MB de memória (1 GB e até 256 tarefas no navegador), até 120 s por job, um
+  núcleo, `Nice=15` e disco em prioridade baixa.
 - **Voz primeiro:** um job novo espera a fala terminar, e os que estão rodando ficam congelados
   durante um turno de voz. As ferramentas não são oferecidas na voz.
 - **Saída:** é conteúdo de fora. Trava as escritas internas na mesma execução e volta cortada se
@@ -42,11 +45,34 @@ O script faz quatro coisas:
 
 A regra só libera esse wrapper com os subcomandos `run`, `freeze`, `thaw` e `clean`.
 
+Para o navegador, rode de novo com `--browser`:
+
+```bash
+sudo infra/install_sandbox.sh "$USER" --browser
+```
+
+Ele instala o Chromium do sistema (`apt`), cria o venv `/opt/neoson-sandbox/venv` com o
+Playwright e copia o script fixo para `/usr/local/lib/neoson-sandbox/browser.py`. O Playwright
+fala com o Chromium por pipe, então o bloqueio de `localhost` continua valendo.
+
 Depois, ligue no `server.env` e reinicie o gateway:
 
 ```dotenv
 NEOSON_SANDBOX_ENABLED=true
+# Só depois de medir CPU e RAM do navegador na Pi:
+NEOSON_SANDBOX_BROWSER_ENABLED=true
 ```
+
+### Envio de formulário
+
+1. `browser_fill` preenche e tira a captura, que vai junto com a resposta no WhatsApp. A
+   impressão é o hash da URL, do HTML dos campos e do botão (antes de preencher) e dos valores.
+2. `browser_submit` leva a URL, os campos e a impressão, e o cartão de aprovação mostra tudo.
+3. Aprovado, o job carrega a página de novo, refaz a impressão e só clica se ela for igual. Se a
+   página mudou, nada é enviado.
+
+Sites com proteção contra robôs (Cloudflare, por exemplo) podem bloquear o navegador; o NeoSon
+não tenta contornar.
 
 ## Conferir
 
@@ -63,14 +89,22 @@ Alguns testes devem falhar, porque é o isolamento funcionando:
 - falar com o gateway em `127.0.0.1:8000`;
 - falar com o roteador.
 
+Para o navegador:
+
+```bash
+echo '{"session":"00000000-0000-4000-8000-000000000000","kind":"browser","url":"https://example.com","content":"{\"action\":\"read\"}"}' \
+  | sudo -n /usr/local/bin/neoson-sandbox-run run
+```
+
 Para limpar os workspaces parados, rode `sudo -n /usr/local/bin/neoson-sandbox-run clean`.
 
 ## Remover
 
 ```bash
 sudo rm /etc/sudoers.d/neoson-sandbox /usr/local/bin/neoson-sandbox-run
-sudo rm -rf /var/lib/neoson-sandbox /etc/neoson-sandbox
+sudo rm -rf /var/lib/neoson-sandbox /etc/neoson-sandbox /opt/neoson-sandbox \
+  /usr/local/lib/neoson-sandbox
 sudo userdel neoson-sandbox
 ```
 
-Depois, apague `NEOSON_SANDBOX_ENABLED` do `server.env`.
+Depois, apague `NEOSON_SANDBOX_ENABLED` e `NEOSON_SANDBOX_BROWSER_ENABLED` do `server.env`.

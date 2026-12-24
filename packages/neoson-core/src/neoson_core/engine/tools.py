@@ -27,7 +27,12 @@ NO_VOICE_TOOLS = GAME_TOOLS | {
     "python_run",
     "file_read",
     "file_write",
+    "browser_read",
+    "browser_fill",
+    "browser_submit",
 }
+# Enviar formulário só numa conversa com o dono: tarefa de fundo nunca envia (ADR-026).
+NOT_IN_TASKS = frozenset({"browser_submit"})
 CAMERA_LOOK = "camera_look"
 CAMERA_PHOTO = "camera_photo"
 # Tiram foto: o robô solta a prévia ao vivo, porque a câmera atende um programa por vez.
@@ -53,6 +58,9 @@ EXTERNAL_CONTENT_TOOLS = frozenset(
         "shell_run",
         "python_run",
         "file_read",
+        "browser_read",
+        "browser_fill",
+        "browser_submit",
     }
 )
 
@@ -68,6 +76,8 @@ def offered(name: str, channel: str) -> bool:
         return channel == "voice"
     if name in WHATSAPP_ONLY_TOOLS:
         return channel == "whatsapp"
+    if name in NOT_IN_TASKS and channel == "task":
+        return False
     return name not in NO_VOICE_TOOLS or channel != "voice"
 
 

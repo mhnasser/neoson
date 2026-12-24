@@ -18,6 +18,8 @@ ROOT = Path(os.environ["FAKE_SANDBOX_ROOT"])
 REPLACE = {
     "/bin/bash": shutil.which("bash") or "bash",
     "/usr/bin/python3": sys.executable,
+    sandbox_run.BROWSER[0]: sys.executable,
+    sandbox_run.BROWSER[2]: str(Path(__file__).with_name("fake_browser.py")),
 }
 
 
@@ -35,13 +37,13 @@ def main() -> int:
     workspace = ROOT / "ws" / str(request["session"])
     workspace.mkdir(parents=True, exist_ok=True)
     argv = sandbox_run.command(request)
-    argv[0] = REPLACE.get(argv[0], argv[0])
+    argv = [REPLACE.get(item, item) for item in argv]
     content = str(request.get("content", "")).encode("utf-8")
     try:
         done = subprocess.run(
             argv,
             cwd=workspace,
-            input=content if request["kind"] == "write" else b"",
+            input=content if request["kind"] in ("write", "browser") else b"",
             timeout=int(str(request.get("timeout", 60))),
             env={**os.environ, "PYTHONIOENCODING": "utf-8"},
             check=False,

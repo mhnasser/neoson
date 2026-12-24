@@ -209,6 +209,10 @@ Ferramentas disponíveis:
   sandbox isolado da Pi, como um usuário sem segredos, com internet pública e sem a rede da casa.
   Os limites são de memória, tempo e CPU, e os jobs pausam durante a voz. Desativado por padrão;
   veja o [runbook](docs/runbooks/sandbox.md) e a [ADR-026](docs/decisions/ADR-026-Sandbox-na-Pi.md).
+- `browser_read`, `browser_fill` e `browser_submit`: Chromium headless no mesmo sandbox, para
+  páginas com JavaScript e formulários. Preencher nunca envia; enviar pede o sim do dono, preso
+  à URL, aos campos e à impressão do formulário, e não roda em tarefa de fundo. Desativado por
+  padrão (`NEOSON_SANDBOX_BROWSER_ENABLED`).
 - `delegate`: análise delegada, só com a tarefa e o trecho escolhidos.
   - O subagente só lê: ferramentas de leitura, até 3 chamadas, sem escrita nem aprovação (na
     voz, sem ferramentas).

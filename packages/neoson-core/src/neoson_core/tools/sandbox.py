@@ -30,8 +30,9 @@ FIELDS: dict[str, str] = {
     "python": "code",
     "read": "path",
     "write": "path",
+    "browser": "url",
 }
-KEEP_BYTES = 256_000  # guardado de cada fluxo
+KEEP_BYTES = 2_000_000  # guardado de cada fluxo (a captura do navegador cabe)
 FLOOD_BYTES = 16_000_000  # além disso, o job é encerrado
 SHOWN = 6000  # caracteres de cada fluxo que voltam ao modelo
 BUSY = "A voz está em uso agora; tente de novo em instantes."
@@ -65,7 +66,7 @@ class SudoSandbox:
             "timeout": timeout,
             "network": network,
         }
-        if kind == "write":
+        if kind in ("write", "browser"):
             request["content"] = content
         slot: AbstractAsyncContextManager[None] = (
             nullcontext() if self.gate is None else self.gate.job(self.wait)
