@@ -146,6 +146,7 @@ class Guard:
         self.frame = page.main_frame if shape["target"] in ("", "_self") else None
         self.target: str | None = None
         self.blocked = False
+        self.clicked = False  # antes do clique, nenhuma navegação passa
         if action.startswith(("http://", "https://")):
             self.target = self._key(action)
             context.route(re.compile(".*"), self._check)
@@ -158,7 +159,8 @@ class Guard:
         request = route.request
         if self.target is not None and request.is_navigation_request():
             approved = (
-                self._key(request.url) == self.target
+                self.clicked
+                and self._key(request.url) == self.target
                 and (request.method == "POST") == self.post
                 and (self.frame is None or request.frame == self.frame)
             )
@@ -204,12 +206,14 @@ def browse(url: str, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
                 for item in fields:
                     put(element(page, item["selector"]), item["value"])
                 _, after = inspect(page, fields, submit)
-                # Digitar não pode mudar o destino nem o resto do formulário.
-                same = ("action", "method", "target", "controls")
+                # Digitar não pode mudar o destino nem o resto do formulário, nem os
+                # ocultos: na mesma carga, eles não têm por que mudar.
+                same = ("action", "method", "target", "controls", "extras")
                 if [after[k] for k in same] != [shape[k] for k in same]:
                     return 3, {"error": "changed", **result}
                 if guard.blocked:
                     return 4, {"error": "blocked", **result}
+                guard.clicked = True
                 element(page, submit).click()
                 page.wait_for_timeout(1000)
                 settle(page)

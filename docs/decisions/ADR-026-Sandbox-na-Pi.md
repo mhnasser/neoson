@@ -141,10 +141,11 @@ que invalidaria quase toda aprovação.
   aprovação. Nada do que o dono vai mandar chega à página antes do sim. Cortar a rede no meio do
   job não bastaria: conexões abertas pela página (WebSocket, workers) seguiriam vivas.
 - **Envio:** o job carrega a página, confere a impressão **antes** de digitar, arma o guarda,
-  digita, confere que destino, método, alvo e os outros controles não mudaram e clica. Com o
-  guarda armado, nenhum quadro ou pop-up navega para outro destino (o POST compara a URL inteira;
-  o GET, sem a consulta, que é o próprio formulário); só a navegação do envio, com o mesmo método
-  e no quadro esperado, o desarma. Outra é bloqueada e o envio volta como desviado. Service
+  digita, confere que destino, método, alvo e os outros controles (ocultos inclusive) não
+  mudaram e clica. Com o guarda armado, nenhuma navegação passa antes do clique, e depois dele
+  nenhum quadro ou pop-up navega para outro destino (o POST compara a URL inteira; o GET, sem a
+  consulta, que é o próprio formulário); só a navegação do envio, com o mesmo método e no quadro
+  esperado, o desarma. Outra é bloqueada e o envio volta como desviado. Service
   workers ficam bloqueados.
 - **Limite:** JavaScript malicioso da própria página pode mexer no DOM que o job lê. O dono vê a
   captura, o destino e os extras antes de aprovar.
