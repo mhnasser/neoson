@@ -161,7 +161,7 @@ class MicrosoftPersonalWriter:
     # shortcut: o Graph direto ainda não faz triagem; implementar se o dono deixar o
     # Outlook MCP. O MCP faz rascunho de resposta, sinalizar e mover.
     async def reply_draft(
-        self, mail: MailRef, body: str, reply_all: bool, action_id: UUID
+        self, mail: MailRef, body: str, action_id: UUID
     ) -> PersonalEffect:
         raise IntegrationError("unsupported")
 

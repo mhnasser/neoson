@@ -38,6 +38,7 @@ ALLOWED_TOOLS = frozenset(
         "outlook_update_event",
         "outlook_delete_event",
         "outlook_create_draft",
+        "outlook_delete_draft",
         "outlook_read_message",
         "outlook_flag_message",
         "outlook_move_message",
@@ -433,7 +434,7 @@ class OutlookMCP:
             raise IntegrationError("mail_changed")
 
     async def reply_draft(
-        self, mail: MailRef, body: str, reply_all: bool, action_id: UUID
+        self, mail: MailRef, body: str, action_id: UUID
     ) -> PersonalEffect:
         self._approve(action_id)
         async with self._operation() as peer:
@@ -443,14 +444,25 @@ class OutlookMCP:
                 {
                     "body": body,
                     "reply_to_message_id": mail.id,
-                    "reply_all": reply_all,
+                    "reply_all": False,
                     "is_html": False,
                     "is_markdown": False,
                 },
             )
             if created.get("status") != "created":
                 raise IntegrationError("response")
-            return PersonalEffect(identifier(created.get("draft_id")))
+            draft = identifier(created.get("draft_id"))
+            to = created.get("to")
+            # Um Reply-To da mensagem desviaria a resposta do remetente aprovado.
+            if (
+                not isinstance(to, list)
+                or [str(a).casefold() for a in to] != [mail.sender.casefold()]
+                or created.get("cc") != []
+                or created.get("bcc") != []
+            ):
+                await peer.call("outlook_delete_draft", {"draft_id": draft})
+                raise IntegrationError("reply_recipients")
+            return PersonalEffect(draft)
 
     async def flag(
         self, mail: MailRef, flagged: bool, action_id: UUID

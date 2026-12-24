@@ -144,8 +144,10 @@ class MailTriageWriter(Protocol):
     """Triagem sem envio: rascunho de resposta, sinalizar e mover (ADR-012)."""
 
     async def reply_draft(
-        self, mail: MailRef, body: str, reply_all: bool, action_id: UUID
-    ) -> PersonalEffect: ...
+        self, mail: MailRef, body: str, action_id: UUID
+    ) -> PersonalEffect:
+        """Só para o remetente: sem responder a todos nem seguir outro Reply-To."""
+        ...
 
     async def flag(
         self, mail: MailRef, flagged: bool, action_id: UUID

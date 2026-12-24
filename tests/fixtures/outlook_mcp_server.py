@@ -214,7 +214,16 @@ async def outlook_create_draft(
     if reply_to_message_id is not None:
         reply = {"body": body, "reply_to_message_id": reply_to_message_id}
         record("reply_draft", reply | {"reply_all": reply_all})
-        return {"status": "created", "draft_id": "reply-draft"}
+        # Com Reply-To, o Graph endereça a resposta a outro lugar.
+        user = "outro" if args.mode == "redirect" else "sender"
+        return {
+            "status": "created",
+            "draft_id": "reply-draft",
+            "to": [user + chr(64) + "example.test"],
+            "cc": [],
+            "bcc": [],
+            "reply_to": [],
+        }
     payload = {
         "to": to,
         "subject": subject,
@@ -227,6 +236,12 @@ async def outlook_create_draft(
     if args.mode == "uncertain":
         raise ValueError("PRIVATE_AFTER_EFFECT")
     return {"status": "created", "draft_id": "created-draft", **payload}
+
+
+@server.tool()
+async def outlook_delete_draft(draft_id: str) -> dict[str, Any]:
+    record("delete_draft", {"draft_id": draft_id})
+    return {"status": "deleted", "draft_id": draft_id}
 
 
 @server.tool()

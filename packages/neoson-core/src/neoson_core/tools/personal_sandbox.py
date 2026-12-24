@@ -60,7 +60,7 @@ class DisabledPersonalWriter:
         raise IntegrationError("disabled")
 
     async def reply_draft(
-        self, mail: MailRef, body: str, reply_all: bool, action_id: UUID
+        self, mail: MailRef, body: str, action_id: UUID
     ) -> PersonalEffect:
         raise IntegrationError("disabled")
 
@@ -158,10 +158,9 @@ class SqlitePersonalSandbox:
         )
 
     async def reply_draft(
-        self, mail: MailRef, body: str, reply_all: bool, action_id: UUID
+        self, mail: MailRef, body: str, action_id: UUID
     ) -> PersonalEffect:
         payload = {"message_id": mail.id, "subject": mail.subject, "body": body}
-        payload["reply_all"] = str(reply_all).lower()
         return self._create(action_id, "mail_reply_draft", payload)
 
     async def flag(

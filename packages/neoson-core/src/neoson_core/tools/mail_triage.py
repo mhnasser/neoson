@@ -5,7 +5,10 @@ assunto e o remetente que o modelo copiou da `email_list`, e o fornecedor confer
 dois contra o id antes de agir, para a aprovação valer para a mensagem certa.
 """
 
-from pydantic import BaseModel, ConfigDict, Field
+import re
+import unicodedata
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from neoson_core.engine.integrations import IntegrationError, MailRef, MailTriageWriter
 from neoson_core.engine.tools import RiskLevel, ToolContext
@@ -14,6 +17,31 @@ from neoson_core.tools.personal_write import completed
 from neoson_core.tools.registry import Tool, ToolOutput
 
 MAIL_HELP = "Copie da email_list: o id, o assunto e o remetente da mesma mensagem."
+# Mover para a lixeira ou o spam é excluir: fica de fora (nomes do Graph e traduzidos).
+REFUSED_FOLDERS = frozenset(
+    {
+        "deleteditems",
+        "deleted items",
+        "itens excluidos",
+        "lixeira",
+        "junkemail",
+        "junk email",
+        "junk",
+        "lixo eletronico",
+        "spam",
+        "recoverableitemsdeletions",
+        "recoverableitemspurges",
+    }
+)
+# Id cru do Graph: o dono não saberia que pasta aprovou.
+RAW_ID = re.compile(r"^[A-Za-z0-9+/=_-]{32,}$")
+
+
+def _plain(name: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", name.casefold())
+    return " ".join(
+        "".join(c for c in decomposed if not unicodedata.combining(c)).split()
+    )
 
 
 class MailArguments(BaseModel):
@@ -29,7 +57,6 @@ class MailArguments(BaseModel):
 
 class ReplyArguments(MailArguments):
     body: str = Field(min_length=1, max_length=8000, description="Texto da resposta.")
-    reply_all: bool = Field(default=False, description="Responder a todos.")
 
 
 class FlagArguments(MailArguments):
@@ -40,8 +67,16 @@ class MoveArguments(MailArguments):
     folder: str = Field(
         min_length=1,
         max_length=100,
-        description="Pasta de destino pelo nome (ex.: 'archive' ou 'Projetos').",
+        description="Pasta de destino pelo nome (ex.: 'archive' ou 'Projetos'); "
+        "nunca a lixeira ou o spam.",
     )
+
+    @field_validator("folder")
+    @classmethod
+    def _not_deletion(cls, value: str) -> str:
+        if _plain(value) in REFUSED_FOLDERS or RAW_ID.fullmatch(value.strip()):
+            raise ValueError("Destino recusado: use o nome de uma pasta comum.")
+        return value.strip()
 
 
 class _Triage[ArgsT: MailArguments](Tool[ArgsT]):
@@ -54,8 +89,8 @@ class _Triage[ArgsT: MailArguments](Tool[ArgsT]):
 class EmailReplyDraft(_Triage[ReplyArguments]):
     name = "email_reply_draft"
     description = (
-        "Cria um rascunho de resposta a uma mensagem da caixa de entrada, sem enviar; "
-        "exige aprovação."
+        "Cria um rascunho de resposta ao remetente de uma mensagem da caixa de "
+        "entrada, sem enviar; exige aprovação."
     )
     arguments = ReplyArguments
 
@@ -64,7 +99,7 @@ class EmailReplyDraft(_Triage[ReplyArguments]):
             return failed(IntegrationError("approval"))
         try:
             effect = await self.writer.reply_draft(
-                arguments.mail(), arguments.body, arguments.reply_all, context.action_id
+                arguments.mail(), arguments.body, context.action_id
             )
         except IntegrationError as error:
             return failed(error)

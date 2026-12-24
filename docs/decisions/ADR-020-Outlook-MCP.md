@@ -114,4 +114,10 @@ O adaptador ganha três escritas, cada uma uma ação aprovável concreta (`sens
 - **Nunca enviar:** `outlook_reply`, `outlook_send_draft` e `outlook_send_message` continuam fora
   da lista. A categoria `mail_send` também, e `mail_triage` entra nas categorias do ambiente e do
   arquivo local.
+- **Só para o remetente:** a resposta não tem a opção de responder a todos. Se o servidor endereçar
+  o rascunho a outro lugar (um `Reply-To` da mensagem, cópias), o adaptador apaga o rascunho que
+  acabou de criar e recusa.
+- **Mover não é excluir:** a lixeira, a pasta de recuperáveis e o spam ficam de fora, com os nomes
+  do Graph e os traduzidos, e um id cru de pasta também. Assim, o dono sempre aprova um nome que
+  reconhece.
 - **Graph direto:** o adaptador Graph direto responde "não suportado" a essas três escritas.

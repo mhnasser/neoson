@@ -66,7 +66,7 @@ def test_disabled_writer_refuses_triage() -> None:
 def test_mcp_checks_the_message_then_drafts_flags_and_moves(tmp_path: Path) -> None:
     writer = adapter(tmp_path)
 
-    draft = asyncio.run(writer.reply_draft(MAIL, "Obrigado!", False, uuid4()))
+    draft = asyncio.run(writer.reply_draft(MAIL, "Obrigado!", uuid4()))
     asyncio.run(writer.flag(MAIL, True, uuid4()))
     asyncio.run(writer.move(MAIL, "archive", uuid4()))
 
@@ -103,3 +103,29 @@ def test_readonly_adapter_cannot_triage(tmp_path: Path) -> None:
     )
     with pytest.raises(IntegrationError, match="approval"):
         asyncio.run(reader.flag(MAIL, True, uuid4()))
+
+
+def test_a_reply_routed_elsewhere_is_undone(tmp_path: Path) -> None:
+    writer = adapter(tmp_path, "redirect")
+
+    with pytest.raises(IntegrationError, match="reply_recipients"):
+        asyncio.run(writer.reply_draft(MAIL, "Obrigado!", uuid4()))
+    deleted = [c["payload"] for c in calls(tmp_path) if c["name"] == "delete_draft"]
+    assert deleted == [{"draft_id": "reply-draft"}]
+
+
+@pytest.mark.parametrize(
+    "folder",
+    [
+        "deleteditems",
+        "Itens Excluídos",
+        "  LIXEIRA ",
+        "Lixo Eletrônico",
+        "JunkEmail",
+        "AAMkAGI2THVSAAA" + "x" * 30 + "==",
+    ],
+)
+def test_moving_to_trash_or_by_raw_id_is_refused(folder: str) -> None:
+    with pytest.raises(ValueError):
+        EmailMove.arguments(**ARGS, folder=folder)
+    assert EmailMove.arguments(**ARGS, folder=" Projetos ").folder == "Projetos"

@@ -35,6 +35,8 @@ ERRORS = {
     "unsupported": "Esse fornecedor ainda não faz essa operação; use o Outlook MCP.",
     "mail_changed": "A mensagem não confere com a da lista ou não foi encontrada; "
     "nada foi alterado.",
+    "reply_recipients": "A resposta iria para outro endereço além do remetente; "
+    "desfiz o rascunho.",
 }
 
 
