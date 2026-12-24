@@ -1015,7 +1015,9 @@ class _Run:
 
     async def execute(self, tools: ToolCatalog, call: ToolCall) -> ToolResult:
         context = ToolContext(
-            run_id=self.context.run_id, session_id=self.context.session_id
+            run_id=self.context.run_id,
+            session_id=self.context.session_id,
+            offline=self.channel == "task",
         )
         began = _begin()
         try:

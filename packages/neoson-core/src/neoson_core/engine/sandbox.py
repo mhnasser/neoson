@@ -37,6 +37,7 @@ class SandboxRunner(Protocol):
         *,
         content: str = "",
         timeout: int = 60,
+        network: bool = True,
     ) -> SandboxResult: ...
 
 

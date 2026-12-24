@@ -3,6 +3,7 @@
 import asyncio
 import json
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from uuid import uuid4
@@ -214,3 +215,60 @@ async def _busy_job(gate: VoiceGate) -> None:
 def test_sandbox_tools_stay_off_voice_and_count_as_outside_content() -> None:
     assert SANDBOX_TOOLS <= NO_VOICE_TOOLS
     assert all(from_outside(name) for name in ("shell_run", "python_run", "file_read"))
+
+
+def test_background_tasks_run_offline_and_ipv6_is_off() -> None:
+    offline = sandbox_run.validate(request(network=False))
+    argv = sandbox_run.unit_argv(offline, Path("/w"), "u", memory="512M")
+    assert "IPAddressDeny=any" in argv
+    online = sandbox_run.unit_argv(
+        sandbox_run.validate(request()), Path("/w"), "u", memory="512M"
+    )
+    denied = next(p for p in online if p.startswith("IPAddressDeny="))
+    assert "::/0" in denied
+    assert "RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK" in online
+    with pytest.raises(sandbox_run.Refused):
+        sandbox_run.validate(request(network="no"))
+
+
+class Spy:
+    def __init__(self) -> None:
+        self.network: list[bool] = []
+
+    async def run(self, session_id, kind, value, **options):  # type: ignore[no-untyped-def]
+        from neoson_core.engine.sandbox import SandboxResult
+
+        self.network.append(options["network"])
+        return SandboxResult(0, "ok", "")
+
+
+def test_the_tool_passes_offline_from_the_context() -> None:
+    spy = Spy()
+    shell = ShellRun(spy)
+
+    asyncio.run(shell.run(shell.arguments(command="curl x"), context()))
+    asyncio.run(
+        shell.run(
+            shell.arguments(command="curl x"),
+            ToolContext(uuid4(), uuid4(), offline=True),
+        )
+    )
+
+    assert spy.network == [True, False]
+
+
+def test_the_wrapper_cuts_a_flood_and_kills_the_unit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import io
+
+    killed: list[list[str]] = []
+    monkeypatch.setattr(sandbox_run, "MAX_OUTPUT", 10)
+    monkeypatch.setattr(subprocess, "run", lambda argv, **_: killed.append(argv))
+    target = io.BytesIO()
+
+    sandbox_run.Budget("neoson-sb-x").copy(io.BytesIO(b"x" * 100), target)
+
+    assert target.getvalue() == b"" and killed == [
+        ["systemctl", "kill", "--signal=KILL", "neoson-sb-x"]
+    ]

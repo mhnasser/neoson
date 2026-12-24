@@ -8,7 +8,7 @@ da conversa e dura um dia. Tudo o que volta é conteúdo de fora.
 import asyncio
 import json
 from collections.abc import Sequence
-from contextlib import AbstractAsyncContextManager, nullcontext
+from contextlib import AbstractAsyncContextManager, nullcontext, suppress
 from time import monotonic
 from typing import Any
 from uuid import UUID
@@ -56,12 +56,14 @@ class SudoSandbox:
         *,
         content: str = "",
         timeout: int = 60,
+        network: bool = True,
     ) -> SandboxResult:
         request: dict[str, object] = {
             "session": str(session_id),
             "kind": kind,
             FIELDS[kind]: value,
             "timeout": timeout,
+            "network": network,
         }
         if kind == "write":
             request["content"] = content
@@ -96,9 +98,18 @@ class SudoSandbox:
         except TimeoutError:
             pass
         if process.returncode is None:
-            process.kill()
-            await process.wait()
-        (out, out_cut), (err, err_cut) = await asyncio.gather(*readers)
+            # O `sudo` é do root: o gateway pode não conseguir matá-lo. Quem encerra a
+            # unidade é o wrapper (teto de saída) ou o systemd (RuntimeMaxSec).
+            with suppress(PermissionError, ProcessLookupError):
+                process.kill()
+            with suppress(TimeoutError):
+                await asyncio.wait_for(process.wait(), 5)
+        done, pending = await asyncio.wait(readers, timeout=5)
+        for reader in pending:
+            reader.cancel()
+        (out, out_cut), (err, err_cut) = (
+            reader.result() if reader in done else (b"", True) for reader in readers
+        )
         return SandboxResult(
             exit_code=process.returncode if process.returncode is not None else -1,
             stdout=out.decode("utf-8", "replace"),
@@ -193,7 +204,13 @@ class _SandboxTool[ArgsT: BaseModel](Tool[ArgsT]):
         self, context: ToolContext, kind: Kind, value: str, **options: Any
     ) -> ToolOutput:
         try:
-            result = await self.runner.run(context.session_id, kind, value, **options)
+            result = await self.runner.run(
+                context.session_id,
+                kind,
+                value,
+                network=not context.offline,
+                **options,
+            )
         except SandboxBusy:
             return ToolOutput(summary=BUSY)
         return ToolOutput(

@@ -14,15 +14,16 @@ seguintes condições:
 - **Workspace:** só a pasta da conversa (`/var/lib/neoson-sandbox/ws/<sessão>`) é gravável. Ela
   dura um dia sem uso.
 - **Sem segredos:** o job não vê o home do dono, o banco, o `server.env` nem os outros processos.
-- **Rede:** a internet pública está liberada. A rede da casa, a própria Pi (`localhost`),
-  link-local e multicast ficam bloqueados. O DNS vai a resolvedores públicos por um `resolv.conf`
-  próprio, porque o da Pi aponta para o roteador.
+- **Rede:** a internet pública está liberada (só IPv4). A rede da casa, a própria Pi
+  (`localhost`), link-local, multicast e todo o IPv6 ficam bloqueados. O DNS vai a resolvedores
+  públicos por um `resolv.conf` próprio, porque o da Pi aponta para o roteador.
+- **Tarefas de fundo:** rodam sem rede nenhuma, porque ninguém está olhando.
 - **Limites:** 512 MB de memória, até 120 s por job, um núcleo, `Nice=15` e disco em prioridade
   baixa.
 - **Voz primeiro:** um job novo espera a fala terminar, e os que estão rodando ficam congelados
   durante um turno de voz. As ferramentas não são oferecidas na voz.
 - **Saída:** é conteúdo de fora. Trava as escritas internas na mesma execução e volta cortada se
-  for grande.
+  for grande. Acima de 16 MB, o wrapper encerra a unidade.
 
 ## Instalar (uma vez, com sudo)
 

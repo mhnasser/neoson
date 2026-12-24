@@ -17,9 +17,11 @@ import secrets
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from typing import IO
 
 USER = "neoson-sandbox"
 ROOT = Path("/var/lib/neoson-sandbox")
@@ -31,6 +33,7 @@ SESSION = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 MAX_TIMEOUT = 120
 MAX_INPUT = 200_000  # bytes do pedido (código ou conteúdo de arquivo)
 MAX_READ = 100_000
+MAX_OUTPUT = 16_000_000  # bytes de saída; acima disso, a unidade é encerrada
 STALE_SECONDS = 24 * 3600
 # Rede da casa, a própria Pi e faixas especiais. O DNS vai a resolvedores públicos pelo
 # resolv.conf próprio, porque o da Pi aponta para o roteador.
@@ -44,6 +47,8 @@ DENIED = (
     "100.64.0.0/10",
     "169.254.0.0/16",
     "fc00::/7",
+    # Sem IPv6: a rede da casa pode ter prefixo global, que nenhuma faixa fixa cobre.
+    "::/0",
 )
 READ_CODE = (
     "import pathlib,sys\n"
@@ -92,6 +97,8 @@ def validate(raw: bytes) -> dict[str, object]:
         raise Refused(f"{field} inválido")
     if len(value.encode("utf-8")) > MAX_INPUT:
         raise Refused(f"{field} grande demais")
+    if type(request.get("network", True)) is not bool:
+        raise Refused("rede inválida")
     content = request.get("content", "")
     if kind == "write" and (
         not isinstance(content, str) or len(content.encode("utf-8")) > MAX_INPUT
@@ -138,6 +145,8 @@ def unit_argv(
         "ProtectControlGroups=yes",
         "RestrictSUIDSGID=yes",
         "LockPersonality=yes",
+        "RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK",
+        "RestrictNamespaces=yes",
         "CapabilityBoundingSet=",
         "AmbientCapabilities=",
         f"ReadWritePaths={home}",
@@ -149,7 +158,10 @@ def unit_argv(
         f"RuntimeMaxSec={timeout}",
         "Nice=15",
         "IOSchedulingClass=idle",
-        f"IPAddressDeny={' '.join(DENIED)}",
+        # Sem rede nenhuma nas tarefas de fundo; senão, só a internet pública.
+        "IPAddressDeny=any"
+        if request.get("network") is False
+        else f"IPAddressDeny={' '.join(DENIED)}",
         f"Environment=HOME={home}",
         "Environment=LANG=C.UTF-8",
         "Environment=PYTHONIOENCODING=utf-8",
@@ -191,12 +203,49 @@ def run(raw: bytes) -> int:
     unit = f"{PREFIX}{session[:8]}-{secrets.token_hex(4)}"
     memory = "1G" if request.get("heavy") is True else "512M"
     stdin = str(request.get("content", "")).encode("utf-8")
-    done = subprocess.run(
+    process = subprocess.Popen(
         unit_argv(request, workspace, unit, memory=memory),
-        input=stdin if request["kind"] == "write" else b"",
-        check=False,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
     )
-    return done.returncode
+    assert process.stdin and process.stdout and process.stderr
+    budget = Budget(unit)
+    copies = [
+        threading.Thread(target=budget.copy, args=(src, dst), daemon=True)
+        for src, dst in (
+            (process.stdout, sys.stdout.buffer),
+            (process.stderr, sys.stderr.buffer),
+        )
+    ]
+    for copy in copies:
+        copy.start()
+    process.stdin.write(stdin if request["kind"] == "write" else b"")
+    process.stdin.close()
+    code = process.wait()
+    for copy in copies:
+        copy.join(5)
+    return code
+
+
+class Budget:
+    """Repassa a saída da unidade até `MAX_OUTPUT`; acima disso, encerra a unidade."""
+
+    def __init__(self, unit: str) -> None:
+        self.unit, self.total, self.lock = unit, 0, threading.Lock()
+
+    def copy(self, source: IO[bytes], target: IO[bytes]) -> None:
+        while chunk := source.read(65536):
+            with self.lock:
+                self.total += len(chunk)
+                over = self.total > MAX_OUTPUT
+            if over:
+                subprocess.run(
+                    ["systemctl", "kill", "--signal=KILL", self.unit], check=False
+                )
+                break
+            target.write(chunk)
+            target.flush()
 
 
 def units() -> list[str]:

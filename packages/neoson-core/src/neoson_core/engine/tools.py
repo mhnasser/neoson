@@ -82,6 +82,8 @@ class ToolContext:
     run_id: UUID
     session_id: UUID
     action_id: UUID | None = None
+    # Tarefa de fundo, sem ninguém olhando: o sandbox roda sem rede (nada sai).
+    offline: bool = False
 
 
 class ToolRejected(Exception):

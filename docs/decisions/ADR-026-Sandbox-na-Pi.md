@@ -104,6 +104,13 @@ os tokens para fora ou travar a Pi no meio de uma conversa.
    - O shell sai para a internet pública (instalar pacotes, baixar dados), com as mesmas faixas
      bloqueadas da `web_fetch`: rede da casa, `localhost`, link-local e multicast. Isso vale
      também para o Python.
+   - O IPv6 fica desligado no sandbox, porque um prefixo global da rede da casa escaparia às
+     faixas fixas.
+   - **Tarefas de fundo rodam sem rede.** Ninguém está olhando, e o histórico pode trazer
+     conteúdo de fora, então nada sai. Na conversa com o dono, o terminal segue livre, e o risco
+     de uma página induzir o envio de dados é o mesmo aceito na leitura livre da web.
+   - O próprio wrapper limita a saída da unidade (16 MB) e a encerra acima disso, porque o
+     gateway não consegue matar o `sudo`.
    - A saída é conteúdo de fora. Como no navegador, enviar dados a terceiros que exijam o dono
      (formulário, compra, login) continua pedindo o sim.
 2. **Harness de coding do NeoSon.** O código que o NeoSon gerar no sandbox segue os padrões do
