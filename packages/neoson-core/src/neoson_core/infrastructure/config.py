@@ -181,8 +181,10 @@ class ServerSettings(BaseSettings):
     microsoft_write_token_path: Path = Path("data/credentials/microsoft-write.bin")
     personal_sandbox_db_path: Path = Path("data/personal-sandbox.db")
 
-    # Leitura de páginas: desligada; fora dos domínios liberados exige aprovação.
-    web_fetch_enabled: bool = False
+    # Leitura de páginas: ligada e aberta por padrão (decisão do dono, ADR-018 emenda
+    # de 2026-12-24). `NEOSON_WEB_FETCH_OPEN=false` volta à lista de domínios.
+    web_fetch_enabled: bool = True
+    web_fetch_open: bool = True
     # Sandbox da Pi (ADR-026): terminal, Python e arquivos isolados. Exige o wrapper e a
     # regra do sudoers instalados por `infra/install_sandbox.sh`.
     sandbox_enabled: bool = False

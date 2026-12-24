@@ -243,7 +243,7 @@ def test_agent_loop_suspends_unlisted_urls_and_reads_listed_ones(
     assert tool_reply.role is Role.TOOL and "dados não confiáveis" in tool_reply.content
 
 
-def test_composition_registers_web_fetch_only_with_opt_in(
+def test_composition_registers_web_fetch_by_default_and_can_turn_it_off(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     for name in list(os.environ):
@@ -260,9 +260,11 @@ def test_composition_registers_web_fetch_only_with_opt_in(
         tools = build_tools(settings, memory, lambda: datetime.now(UTC))
         return {s.name for s in tools.specs()}, runtime_hash(settings)
 
+    # Pesquisa livre por decisão do dono: ligada por padrão; dá para desligar.
+    monkeypatch.setenv("NEOSON_WEB_FETCH_ENABLED", "false")
     plain, before = names()
     assert plain == set(TOOL_NAMES)
-    monkeypatch.setenv("NEOSON_WEB_FETCH_ENABLED", "true")
+    monkeypatch.delenv("NEOSON_WEB_FETCH_ENABLED")
     monkeypatch.setenv("NEOSON_WEB_FETCH_ALLOWED_DOMAINS", "docs.example.org")
     enabled, after = names()
     assert enabled == set(TOOL_NAMES) | {"web_fetch"} and after != before
@@ -290,3 +292,24 @@ def test_live_fetch_with_pinned_ip_and_real_tls() -> None:
     assert "documentation examples" in result.summary.casefold()
     blocked = run(WebFetch(WebFetcher(timeout_seconds=5)), "http://localhost:8000/")
     assert blocked.status is ToolResultStatus.ERROR
+
+
+def test_open_reading_skips_approval_but_keeps_the_network_guard() -> None:
+    site = Site({"/": html()})
+    tool = WebFetch(fetcher(site, {"loja.example": ["10.0.0.5"]}), open_reading=True)
+    registry = ToolRegistry([tool])
+
+    def risk(url: str) -> RiskLevel:
+        return registry.check(ToolCall("w", "web_fetch", {"url": url}))
+
+    assert risk("https://lista.mercadolivre.com.br/notebook") is RiskLevel.READ
+    assert risk("https://www.olx.com.br/") is RiskLevel.READ
+    assert "sem aprovação" in tool.spec().description
+    # Sem aprovação, mas a rede interna continua barrada na hora de buscar.
+    blocked = asyncio.run(
+        registry.execute(
+            ToolCall("w", "web_fetch", {"url": "http://loja.example/"}),
+            ToolContext(run_id=uuid4(), session_id=uuid4()),
+        )
+    )
+    assert "Página não lida" in blocked.summary and not site.requests
