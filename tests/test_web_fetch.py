@@ -313,3 +313,48 @@ def test_open_reading_skips_approval_but_keeps_the_network_guard() -> None:
         )
     )
     assert "Página não lida" in blocked.summary and not site.requests
+
+
+def test_background_tasks_read_only_listed_domains_even_when_open() -> None:
+    site = Site({"/": html()})
+    tool = WebFetch(
+        fetcher(site, {"loja.example": [PUBLIC], "docs.example.org": [PUBLIC]}),
+        allowed_domains=["docs.example.org"],
+        open_reading=True,
+    )
+    registry = ToolRegistry([tool])
+    offline = ToolContext(run_id=uuid4(), session_id=uuid4(), offline=True)
+
+    def read(url: str, context: ToolContext) -> str:
+        call = ToolCall("w", "web_fetch", {"url": url})
+        return asyncio.run(registry.execute(call, context)).summary
+
+    assert "domínios liberados" in read("http://loja.example/", offline)
+    assert not site.requests
+    assert "Olá" in read("http://docs.example.org/", offline)
+    assert "Olá" in read(
+        "http://loja.example/", ToolContext(run_id=uuid4(), session_id=uuid4())
+    )
+
+
+def test_an_explicit_allowlist_keeps_the_restricted_mode(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for name in list(os.environ):
+        if name.upper().startswith("NEOSON_"):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("OPENAI_API_KEY", "chave-ficticia")
+    monkeypatch.setenv("NEOSON_DB_PATH", str(tmp_path / "neoson.db"))
+
+    def mode() -> RiskLevel:
+        settings = load_settings(env_file=None)
+        tools = build_tools(
+            settings, SqliteCuratedMemory(settings.db_path), lambda: datetime.now(UTC)
+        )
+        return tools.check(ToolCall("w", "web_fetch", {"url": "https://loja.example/"}))
+
+    assert mode() is RiskLevel.READ  # sem lista: aberta
+    monkeypatch.setenv("NEOSON_WEB_FETCH_ALLOWED_DOMAINS", "docs.example.org")
+    assert mode() is RiskLevel.SENSITIVE_WRITE  # a lista explícita vale
+    monkeypatch.setenv("NEOSON_WEB_FETCH_OPEN", "true")
+    assert mode() is RiskLevel.READ

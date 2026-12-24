@@ -802,7 +802,9 @@ def build_tools(
                 ),
                 settings.web_fetch_allowed_domains,
                 settings.web_fetch_max_chars,
-                open_reading=settings.web_fetch_open,
+                open_reading=settings.web_fetch_open
+                if settings.web_fetch_open is not None
+                else not settings.web_fetch_allowed_domains,
             )
         )
     if settings.brave_api_key is not None and settings.brave_api_key.get_secret_value():

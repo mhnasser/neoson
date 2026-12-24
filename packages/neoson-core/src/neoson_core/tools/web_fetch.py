@@ -93,15 +93,18 @@ class WebFetcher:
         )
         self._resolve = resolver
 
-    async def fetch(self, url: str) -> Page:
+    async def fetch(self, url: str, allow: Callable[[str], bool] | None = None) -> Page:
+        """`allow`: o nome de cada salto (e de cada redirecionamento) precisa passar."""
         try:
-            return await asyncio.wait_for(self._fetch(url), self._timeout)
+            return await asyncio.wait_for(self._fetch(url, allow), self._timeout)
         except TimeoutError:
             raise FetchRejected("A página não respondeu no prazo.") from None
 
-    async def _fetch(self, url: str) -> Page:
+    async def _fetch(self, url: str, allow: Callable[[str], bool] | None) -> Page:
         current = url
         for _ in range(MAX_REDIRECTS + 1):
+            if allow is not None and not allow(urlsplit(current).hostname or ""):
+                raise FetchRejected("tarefa de fundo só lê os domínios liberados.")
             target, host, sni = await self._pin(current)
             headers = {"Host": host, "Accept": ", ".join(TEXT_TYPES)}
             extensions = {"sni_hostname": sni} if sni else {}
@@ -251,8 +254,15 @@ class WebFetch(Tool[WebFetchArguments]):
     async def run(
         self, arguments: WebFetchArguments, context: ToolContext
     ) -> ToolOutput:
+        # Tarefa de fundo, sem ninguém olhando: só os domínios liberados, mesmo no modo
+        # aberto (nada sai pela URL para um endereço qualquer).
+        allow = (
+            (lambda host: host_allowed(host, self._domains))
+            if context.offline
+            else None
+        )
         try:
-            page = await self._fetcher.fetch(arguments.url)
+            page = await self._fetcher.fetch(arguments.url, allow)
         except FetchRejected as reason:
             return ToolOutput(
                 summary=f"Página não lida: {reason}",

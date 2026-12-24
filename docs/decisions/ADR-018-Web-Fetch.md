@@ -75,3 +75,8 @@ mais aprovação para domínios fora de `allowed_domains`: toda página pública
   com dados no endereço, e sem o cartão de aprovação esse pedido não passa pelo dono.
 - **O que limita esse risco:** a trava de escrita depois de conteúdo de fora, e o fato de só GET
   sair.
+- **Tarefas de fundo continuam restritas:** sem ninguém olhando, elas só leem os domínios de
+  `allowed_domains`, em cada salto, redirecionamentos incluídos. É a mesma lógica do sandbox
+  sem rede no fundo (ADR-026).
+- **Lista explícita:** com `NEOSON_WEB_FETCH_OPEN` vazio e uma lista de domínios configurada, vale
+  a lista. O modo aberto não passa por cima de uma restrição escolhida.

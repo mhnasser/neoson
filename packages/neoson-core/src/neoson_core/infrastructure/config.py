@@ -184,7 +184,8 @@ class ServerSettings(BaseSettings):
     # Leitura de páginas: ligada e aberta por padrão (decisão do dono, ADR-018 emenda
     # de 2026-12-24). `NEOSON_WEB_FETCH_OPEN=false` volta à lista de domínios.
     web_fetch_enabled: bool = True
-    web_fetch_open: bool = True
+    # Sem valor: aberta, a não ser que haja lista de domínios (a lista explícita vale).
+    web_fetch_open: bool | None = None
     # Sandbox da Pi (ADR-026): terminal, Python e arquivos isolados. Exige o wrapper e a
     # regra do sudoers instalados por `infra/install_sandbox.sh`.
     sandbox_enabled: bool = False
