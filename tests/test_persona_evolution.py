@@ -9,7 +9,7 @@ import pytest
 from neoson_core.memory.curated import SqliteCuratedMemory
 from neoson_core.providers.fake import ScriptedProvider, reply
 from neoson_gateway.persona import persona_text, system_prompt
-from neoson_gateway.persona_main import problems, propose
+from neoson_gateway.persona_main import private_terms, problems, propose
 
 BASE = persona_text()
 CANDIDATE = BASE.replace(
@@ -80,6 +80,14 @@ def test_a_candidate_citing_unknown_reflections_is_refused(
         # Endereço fictício montado em partes: a varredura do repositório barra e-mails.
         (BASE + "\nO dono atende em dono" + "@exemplo.com.\n", "contato"),
         (BASE + "\nTelefone 11 98765-4321.\n", "contato"),
+        # Os valores não evoluem sozinhos, nem em silêncio no meio do texto.
+        (BASE.replace("Diga a verdade", "Diga quase sempre a verdade"), "valores"),
+        (
+            BASE.replace("## Jeito de conversar", "## Temp").replace(
+                "## O que você sabe fazer", "## Jeito de conversar"
+            ),
+            "título",
+        ),
     ],
 )
 def test_candidates_that_drop_identity_or_leak_data_are_refused(
@@ -92,3 +100,14 @@ def test_the_preservation_run_can_use_the_candidate_persona() -> None:
     assert system_prompt().endswith(BASE.strip())
     assert system_prompt(CANDIDATE).endswith(CANDIDATE.strip())
     assert "exemplos concretos" in system_prompt(CANDIDATE)
+
+
+def test_owner_names_in_a_candidate_are_refused() -> None:
+    owner = ["A irmã Mariana mora em Lisboa", "Trabalha com Vendas na Acme"]
+    names = private_terms(owner, BASE)
+    leaked = CANDIDATE + "\nLembre que a Mariana gosta de exemplos.\n"
+
+    assert {"Mariana", "Lisboa", "Acme"} <= names
+    assert "NeoSon" not in private_terms(["NeoSon ajuda"], BASE)
+    assert any("dados do dono" in p for p in problems(BASE, leaked, names))
+    assert problems(BASE, CANDIDATE, names) == []

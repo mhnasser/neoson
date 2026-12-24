@@ -12,16 +12,19 @@ import asyncio
 import json
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from difflib import unified_diff
 from pathlib import Path
 
 from neoson_core.engine import LLMError, LLMProvider, LLMRequest, Message, Role
 from neoson_core.engine.curated import CuratedMemory, MemoryFact
 from neoson_core.infrastructure.config import ConfigError, load_settings
 from neoson_core.memory.curated import SqliteCuratedMemory
+from neoson_core.memory.profile import SqliteOwnerProfile
 from neoson_gateway.composition import build_provider
 from neoson_gateway.persona import persona_text
+from neoson_gateway.skills_review import printable
 
 REFLECTIONS = ("reflection", "autobiographical")
 MAX_FACTS = 200
@@ -29,6 +32,9 @@ MAX_FACTS = 200
 MAX_GROWTH = 1.5
 # Telefone, documento, e-mail ou endereço web: a persona é pública, no Git.
 PRIVATE = re.compile(r"\S+@\S+\.\S+|https?://|\d[\d .-]{7,}\d")
+# Os valores não evoluem sozinhos (ADR-023): mudar esta seção é um PR escrito à mão.
+VALUES = "## Valores e limites"
+PROPER = re.compile(r"\b[A-ZÀ-Ý][a-zà-ÿ]{2,}\b")
 SYSTEM = (
     "Você revisa a própria persona, um arquivo Markdown público. Responda somente "
     'JSON: {"persona": "arquivo completo", "changes": ["mudança, numa frase"], '
@@ -54,15 +60,44 @@ def headings(text: str) -> list[str]:
     return [line.strip() for line in text.splitlines() if line.startswith("#")]
 
 
-def problems(base: str, candidate: str) -> list[str]:
+def section(text: str, heading: str) -> str:
+    """Do título até o próximo título de mesmo nível ou maior."""
+    lines = text.splitlines()
+    if heading not in lines:
+        return ""
+    start = lines.index(heading)
+    end = next(
+        (i for i in range(start + 1, len(lines)) if lines[i].startswith(("# ", "## "))),
+        len(lines),
+    )
+    return "\n".join(lines[start:end]).strip()
+
+
+def private_terms(texts: Collection[str], base: str) -> set[str]:
+    """Nomes próprios dos dados do dono que a persona atual não usa."""
+    return {w for t in texts for w in PROPER.findall(t) if w not in base}
+
+
+def problems(base: str, candidate: str, private: Collection[str] = ()) -> list[str]:
     """O que impede a candidata de seguir para a preservação e o PR."""
-    found = [f"falta o título '{h}'" for h in headings(base) if h not in candidate]
+    found: list[str] = []
+    titles = iter(headings(candidate))
+    # Os títulos da atual, como linhas exatas e na mesma ordem (novos podem entrar).
+    for heading in headings(base):
+        if heading not in titles:
+            found.append(f"falta o título '{heading}' (ou mudou de ordem)")
+            break
+    if section(candidate, VALUES) != section(base, VALUES):
+        found.append("a seção de valores e limites mudou")
     if "NeoSon" not in candidate:
         found.append("falta o nome NeoSon")
     if len(candidate) > len(base) * MAX_GROWTH:
         found.append("cresceu demais para uma revisão")
     if PRIVATE.search(candidate):
         found.append("parece ter contato, endereço ou documento")
+    leaked = sorted(w for w in private if re.search(rf"\b{re.escape(w)}\b", candidate))
+    if leaked:
+        found.append(f"traz {len(leaked)} nome(s) dos dados do dono")
     return found
 
 
@@ -121,29 +156,42 @@ def main(argv: Sequence[str] | None = None) -> int:
         if settings.llm_provider != "openai":
             raise ConfigError("A evolução da persona exige NEOSON_LLM_PROVIDER=openai.")
         base = persona_text()
+        memory = SqliteCuratedMemory(settings.db_path)
         candidate = asyncio.run(
             propose(
-                SqliteCuratedMemory(settings.db_path),
-                build_provider(settings),
-                settings.primary_model_profile,
-                base,
+                memory, build_provider(settings), settings.primary_model_profile, base
             )
         )
+        owner = asyncio.run(_owner_texts(memory, SqliteOwnerProfile(settings.db_path)))
     except (ConfigError, LLMError, ValueError) as error:
         print(f"Erro: {error}", file=sys.stderr)
         return 1
     if candidate is None:
         print("Nada a mudar: sem reflexões do NeoSon ou sem mudança justificada.")
         return 0
-    found = problems(base, candidate.persona)
+    found = problems(base, candidate.persona, private_terms(owner, base))
     if found:
         print("Candidata recusada: " + "; ".join(found) + ".", file=sys.stderr)
         return 1
     args.out.write_text(candidate.persona, encoding="utf-8")
     print(f"Candidata em {args.out}; reflexões usadas: {list(candidate.reflections)}.")
-    for change in candidate.changes:
-        print(f"- {change}")
+    # O diff de verdade, não o resumo do modelo; escapado para o terminal.
+    for line in unified_diff(
+        base.splitlines(),
+        candidate.persona.splitlines(),
+        "persona.md",
+        "candidata.md",
+        lineterm="",
+    ):
+        print(printable(line))
     return 0
+
+
+async def _owner_texts(
+    memory: SqliteCuratedMemory, profile: SqliteOwnerProfile
+) -> list[str]:
+    facts = [f.content for f in await memory.active(MAX_FACTS) if f.namespace == "user"]
+    return facts + [item.content for item in await profile.items()]
 
 
 if __name__ == "__main__":
