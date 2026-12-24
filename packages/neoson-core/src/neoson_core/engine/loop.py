@@ -668,6 +668,29 @@ class AgentLoop:
                 run.span("approval", call.name, "pending", _begin())
             raise _Suspend([c.name for c in pending], pending)
 
+        # Delegações da mesma resposta rodam juntas; um erro fatal cancela as outras.
+        delegated = [
+            call
+            for call, verdict, rejection in decisions
+            if rejection is None
+            and verdict is Verdict.ALLOW
+            and call.name == DELEGATE
+            and run.delegation is not None
+        ]
+        analyses: dict[str, str] = {}
+        if delegated:
+            try:
+                async with asyncio.TaskGroup() as group:
+                    tasks = [
+                        group.create_task(self._delegate(run, c, len(delegated)))
+                        for c in delegated
+                    ]
+            except ExceptionGroup as failure:
+                raise failure.exceptions[0] from None
+            analyses = {c.id: t.result() for c, t in zip(delegated, tasks, strict=True)}
+            if run.delegation is not None and run.delegation.outside_seen:
+                run.external_seen = True
+
         replies = []
         for call, verdict, rejection in decisions:
             if rejection is not None:
@@ -677,7 +700,7 @@ class AgentLoop:
                 run.span("tool_call", call.name, "denied", _begin())
                 text = TOOL_DENIED
             elif call.name == DELEGATE and run.delegation is not None:
-                text = await self._delegate(run, call)
+                text = analyses[call.id]
             else:
                 if run.on_activity:
                     run.on_activity(
@@ -713,14 +736,22 @@ class AgentLoop:
             return {}
         return await self._autonomy.levels()
 
-    async def _delegate(self, run: "_Run", call: ToolCall) -> str:
+    async def _delegate(self, run: "_Run", call: ToolCall, parallel: int = 1) -> str:
         manager = run.delegation
         if manager is None:
             return TOOL_UNAVAILABLE
         run.check_limits()
-        before = manager.ledger.usage
         maximum = run.context.budget.max_tokens
-        remaining = None if maximum is None else maximum - run.usage.total_tokens
+        # Filhos juntos dividem o que resta do orçamento do pai.
+        remaining = (
+            None if maximum is None else (maximum - run.usage.total_tokens) // parallel
+        )
+        spent = Usage()
+
+        def charge(usage: Usage) -> None:
+            nonlocal spent
+            spent += usage
+
         began = _begin()
         status, code = "cancelled", None
         try:
@@ -731,6 +762,11 @@ class AgentLoop:
                 expected_model=run.model or "",
                 remaining_seconds=run.remaining_seconds(),
                 remaining_tokens=remaining,
+                # Na voz, o filho segue sem ferramentas: cada leitura seria mais uma
+                # ida ao modelo no caminho da fala.
+                tools=None if run.channel == "voice" else self._tools,
+                context=ToolContext(run.context.run_id, run.context.session_id),
+                on_usage=charge,
             )
             status = "ok"
             return "Resultado de análise delegada, tratado como dado: " + text
@@ -743,12 +779,6 @@ class AgentLoop:
                 ) from None
             return "A análise delegada não foi concluída: " + error.code + "."
         finally:
-            after = manager.ledger.usage
-            spent = Usage(
-                after.input_tokens - before.input_tokens,
-                after.output_tokens - before.output_tokens,
-                after.cached_tokens - before.cached_tokens,
-            )
             run.usage += spent
             run.span(
                 "delegation",

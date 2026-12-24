@@ -93,3 +93,24 @@ bytes pode recusar contextos grandes com orçamento pequeno; não promete custo 
 quando a chamada termina por timeout. Os testes usam provedores determinísticos. O
 teste ao vivo opcional compara o uso real com a estimativa. Operação no
 [runbook](../runbooks/delegation.md).
+
+## Emenda (2026-12-24): leitura e paralelismo
+
+- **Ferramentas de leitura:** o filho pode receber uma lista fixa de ferramentas de leitura
+  (`CHILD_TOOLS`: agenda, caixa de entrada, busca na memória e na web, leitura de página, tempo,
+  tarefas, objetivos, relatório do jogo, funções pedidas).
+  - Cada chamada precisa estar nessa lista e ter risco `read` na verificação do catálogo. O resto
+    volta recusado ao filho, sem executar.
+  - O filho nunca recebe escrita, aprovação, câmera nem `delegate`.
+  - Faz até 3 chamadas ao modelo, dentro do mesmo prazo.
+- **Conteúdo de fora:** se um filho leu conteúdo de fora (e-mail, página, agenda, memória), o pai
+  fica marcado como se tivesse lido. As escritas internas seguintes da mesma execução ficam
+  travadas, como na ADR-003/023.
+- **Paralelismo:** várias delegações na mesma resposta rodam juntas, até `max_parallel` (2 por
+  padrão); acima disso, o pedido é recusado.
+  - Cada chamada reserva tokens antes de sair, e os filhos dividem o que resta do orçamento do pai.
+  - Um erro fatal de um filho cancela os outros.
+  - O uso é medido por chamada e somado ao pai uma vez só.
+  - Cada filho continua sendo um span `delegation`.
+- **Voz:** na voz, o filho continua sem ferramentas, como antes: cada leitura seria mais uma ida ao
+  modelo no caminho da fala.

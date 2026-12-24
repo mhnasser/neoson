@@ -1,9 +1,19 @@
-# Análise delegada (subagente sem ferramentas)
+# Análise delegada (subagentes de leitura)
 
-Com a delegação ligada, o modelo pode chamar `delegate` com uma tarefa curta e um
-trecho de contexto. O NeoSon faz uma chamada separada ao mesmo perfil de modelo, sem
-ferramentas, histórico, memória ou skills, e devolve a resposta ao pai como dado. A
-decisão está no [ADR-013](../decisions/ADR-013-Delegation.md).
+Com a delegação ligada, o modelo pode chamar `delegate` com uma tarefa curta e um trecho de
+contexto. O NeoSon faz uma chamada separada ao mesmo perfil de modelo, sem histórico, memória
+ou skills, e devolve a resposta ao pai como dado.
+
+- **Leitura:** o filho só recebe ferramentas de leitura (agenda, caixa de entrada, buscas,
+  leitura de página, tempo, tarefas, objetivos) e faz até 3 chamadas. Nunca escreve, aprova ou
+  delega; um pedido de escrita volta recusado.
+- **Conteúdo de fora:** se o filho leu conteúdo de fora, as escritas internas do pai na mesma
+  execução ficam travadas.
+- **Paralelismo:** várias delegações na mesma resposta rodam juntas (até 2), dividindo o
+  orçamento do pai. Cada uma aparece como um passo `delegation` no trace do painel.
+- **Voz:** na voz, o filho continua sem ferramentas, como antes.
+
+A decisão está no [ADR-013](../decisions/ADR-013-Delegation.md).
 
 ## Ligar
 

@@ -9,6 +9,7 @@ from typing import Any, cast
 import pytest
 
 from neoson_core.engine import AgentLoop, EchoEngine, Role, RunStatus, UserMessage
+from neoson_core.engine.delegation import CHILD_TOOLS
 from neoson_core.engine.tools import GAME_TOOLS
 from neoson_core.infrastructure.config import ConfigError, load_settings
 from neoson_core.providers.fake import ScriptedProvider, call_tool, reply
@@ -183,7 +184,9 @@ def test_delegation_is_off_by_default_and_needs_explicit_opt_in(
     assert run_with(monkeypatch, on, "pedido-do-pai") is RunStatus.COMPLETED
     parent, child, _ = on.requests
     assert "delegate" in {spec.name for spec in parent.tools}
-    assert child.tools == () and child.max_output_tokens == 300
+    # O filho só recebe ferramentas de leitura.
+    assert {t.name for t in child.tools} <= CHILD_TOOLS
+    assert child.max_output_tokens == 300
     assert child.model_profile == parent.model_profile
     assert "pedido-do-pai" not in str(child.messages)
 

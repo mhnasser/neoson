@@ -205,9 +205,12 @@ Ferramentas disponíveis:
 - `web_search`: busca na web pela Brave Search API e devolve título, link e trecho, com as
   fontes registradas; serve também para pesquisas em tarefas de fundo. Ligada só com
   `NEOSON_BRAVE_API_KEY`; veja o [runbook](docs/runbooks/web-search.md).
-- `delegate`: análise delegada a uma chamada sem ferramentas, só com a tarefa e o trecho
-  escolhidos, com tentativas, prazo e tokens limitados por execução e custo contabilizado
-  inclusive em falhas. Desativada por padrão; veja o [runbook](docs/runbooks/delegation.md)
+- `delegate`: análise delegada, só com a tarefa e o trecho escolhidos.
+  - O subagente só lê: ferramentas de leitura, até 3 chamadas, sem escrita nem aprovação (na
+    voz, sem ferramentas).
+  - Vários pedidos na mesma resposta rodam em paralelo (até 2), dentro do orçamento do pai.
+  - Tentativas, prazo e tokens são limitados por execução, e o custo é contabilizado inclusive
+    em falhas. Desativada por padrão; veja o [runbook](docs/runbooks/delegation.md)
   e o [ADR-013](docs/decisions/ADR-013-Delegation.md).
 - `memory_search`: busca em conversas anteriores e no começo da conversa atual que já saiu da
   janela do histórico (índice FTS5 no SQLite, sem diferenciar acentos) e devolve trechos com data
