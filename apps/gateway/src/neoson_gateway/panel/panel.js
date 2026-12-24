@@ -540,9 +540,40 @@ const RATINGS = { low: "baixo", medium: "médio", high: "alto" };
 const FEEDBACK = { useful: "útil", not_useful: "não foi útil" };
 
 async function loadAutonomy() {
-  const [board, review] = await Promise.all([api("/autonomy"), api("/self-review")]);
+  const [board, review, functions] = await Promise.all([api("/autonomy"), api("/self-review"), api("/functions")]);
   renderAutonomy(board);
   renderReview(review);
+  renderFunctions(functions.items);
+}
+
+const FUNCTION_STATES = {
+  requested: "pedida", building: "em construção", review: "pronta: publicar?",
+  approved: "aprovada, esperando a implantação", published: "publicada", rejected: "recusada",
+};
+
+function renderFunctions(items) {
+  $("function-list").replaceChildren(...(items.length ? items.map((f) => el("article", { class: "action" },
+    el("p", { class: "eyebrow" }, `#${f.id} · ${FUNCTION_STATES[f.status] || f.status}${f.external ? " · escreve fora do NeoSon" : ""}`),
+    el("h3", {}, f.name),
+    el("p", {}, f.summary),
+    el("p", { class: "meta" }, `Entrada: ${f.inputs} · Saída: ${f.output}`),
+    el("p", { class: "hint" }, `Exemplo: ${f.example}`),
+    f.pr_url ? el("p", { class: "meta" }, `PR: ${f.pr_url}`) : null,
+    f.status === "review" ? el("div", { class: "choices" },
+      el("button", { type: "button", class: "deny", on: { click: () => decideFunction(f.id, false) } }, "Recusar"),
+      el("button", { type: "button", class: "approve", on: { click: () => decideFunction(f.id, true) } }, "Publicar"),
+    ) : null,
+  )) : [el("p", { class: "hint" }, "Nenhuma função pedida. Quando o NeoSon não souber fazer algo, ele pergunta se você quer que a função seja criada.")]));
+}
+
+async function decideFunction(id, publish) {
+  try {
+    renderFunctions((await api(`/functions/${id}/decision`, { method: "POST", body: JSON.stringify({ publish }) })).items);
+    setStatus(publish ? "Publicação aprovada: o agente implanta e cada uso pede o seu sim." : "Função recusada.");
+  } catch (error) {
+    if (error instanceof Unauthorized) return logout("Token recusado.");
+    setStatus(error.message, true);
+  }
 }
 
 const PROPOSAL_KINDS = { prompt: "prompt", persona: "persona", skill: "skill", config: "configuração", retrieval: "recuperação da memória" };

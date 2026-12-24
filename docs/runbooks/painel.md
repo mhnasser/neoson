@@ -37,6 +37,9 @@ aprovações:
   propostas de mudança, cada uma com a evidência, a métrica-alvo (valor na proposta → valor
   medido nas semanas seguintes) e os botões Aceitar e Recusar. Aceitar não muda nada sozinho:
   a proposta entra na fila de mudanças, feitas por PR ou pela curadoria.
+  Ainda na aba Decisões, as **funções pedidas** ao agente de código mostram o estado e, quando
+  ficam prontas, o PR e os botões Publicar e Recusar
+  ([construtor de funções](construtor-de-funcoes.md)).
 
 Os passos e códigos estão descritos em [logs e resiliência](logs-e-resiliencia.md#trace-das-execuções).
 

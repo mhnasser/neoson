@@ -88,3 +88,23 @@ metadados, fixtures, propostas e conversas continuam fora. A escrita é atômica
 - Alterar uma skill é uma mudança de código normal (PR e CI), seguida da aprovação local da
   versão nova.
 - Scripts de skill e o sandbox para eles ficam para uma decisão futura.
+
+## Emenda (2026-12-23): construtor de funções
+
+Quando falta uma função (código, não procedimento), o NeoSon continua sem escrever nem publicar
+código.
+
+1. Ele diz que não tem a função e pergunta se o dono quer que ela seja criada. Com o sim, a
+   ferramenta `function_request` registra a especificação: o que faz, entradas, saída, um
+   exemplo e se escreve fora do NeoSon.
+   - É escrita interna (`INTERNAL_WRITE_TOOLS` e `CONFIRMED_WRITES`, categoria de autonomia
+     "tarefas").
+   - Conteúdo de fora não consegue pedir uma função.
+2. O agente de código lê o pedido (`python -m neoson_gateway.functions_main show`) e implementa
+   num PR com testes e CI.
+3. Depois, marca `review` com o link do PR, e o dono recebe o aviso.
+4. O dono decide publicar no painel, na aba Decisões. Só o dono leva o pedido a `approved`; a CLI
+   do agente não tem esse passo.
+5. Com o sim, o agente faz o merge, implanta e marca `published`.
+6. Toda função publicada assim fica em `neoson_core.tools.built`, com risco `sensitive_write`:
+   cada uso pede o sim do dono, e um teste confere.

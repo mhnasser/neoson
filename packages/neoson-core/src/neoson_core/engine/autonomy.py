@@ -37,6 +37,7 @@ CATEGORY_TOOLS: dict[str, Category] = {
     "task_cancel": "tasks",
     "goal_create": "tasks",
     "goal_update": "tasks",
+    "function_request": "tasks",
     "document_save": "documents",
     "game_log": "game",
     "game_spend": "game",

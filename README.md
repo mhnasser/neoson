@@ -284,6 +284,10 @@ no `persona.md`. O merge é o sim do dono ([runbook](docs/runbooks/evolucao-da-p
   objetivo estão concluídas e quantas esperam outra; às segundas, o briefing da manhã traz a
   revisão dos objetivos. Criar e atualizar objetivos seguem a mesma regra de confirmação das
   tarefas.
+- `function_request` e `function_list`: quando o NeoSon não sabe fazer algo, ele pergunta se o dono
+  quer que a função seja criada. Com o sim, registra a especificação para o agente de código, que
+  implementa por PR com testes e CI. O dono decide publicar no painel, e cada uso da função nova
+  pede o sim dele ([construtor de funções](docs/runbooks/construtor-de-funcoes.md)).
 - `decision_record` e `initiative_feedback`: o NeoSon registra as decisões que toma por
   iniciativa própria (alternativas com risco, custo, benefício e reversibilidade; urgência e
   confiança) e guarda o que o dono achou do último aviso ou de uma decisão. Na aba Decisões do

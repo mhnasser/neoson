@@ -54,6 +54,7 @@ from neoson_core.memory.document_jobs import DocumentExtractor
 from neoson_core.memory.document_search import SqliteDocumentSearch
 from neoson_core.memory.documents import DocumentLimits, DocumentStore
 from neoson_core.memory.episodes import SqliteEpisodeStore
+from neoson_core.memory.functions import SqliteFunctionRequests
 from neoson_core.memory.game import SqliteGameStore
 from neoson_core.memory.goals import SqliteGoalStore
 from neoson_core.memory.graph_backend import graph_store
@@ -76,9 +77,11 @@ from neoson_core.routing.policy_registry import PolicyRegistry
 from neoson_core.routing.session_router import SessionRouter
 from neoson_core.skills.registry import SqliteSkillRegistry
 from neoson_core.telemetry.pricing import Price, price_for
+from neoson_core.tools.built import BUILT_TOOLS
 from neoson_core.tools.conversation import EndConversation, ScreenView, VoiceReply
 from neoson_core.tools.decisions import DecisionRecord, InitiativeFeedback
 from neoson_core.tools.documents import DocumentSave
+from neoson_core.tools.functions import FunctionList, FunctionRequest
 from neoson_core.tools.game import (
     GameCorrect,
     GameLog,
@@ -151,6 +154,8 @@ TOOL_NAMES = (
     GoalList.name,
     DecisionRecord.name,
     InitiativeFeedback.name,
+    FunctionRequest.name,
+    FunctionList.name,
     GameLog.name,
     GameSpend.name,
     GameCorrect.name,
@@ -665,6 +670,7 @@ def build_tools(
     tasks = SqliteTaskStore(settings.db_path)
     goals = SqliteGoalStore(settings.db_path)
     autonomy = SqliteAutonomy(settings.db_path)
+    functions = SqliteFunctionRequests(settings.db_path)
     game = SqliteGameStore(settings.db_path)
     media = (
         MediaAssetStore(
@@ -704,6 +710,10 @@ def build_tools(
         GoalList(goals),
         DecisionRecord(autonomy),
         InitiativeFeedback(autonomy, clock),
+        FunctionRequest(functions),
+        FunctionList(functions),
+        # Publicadas pelo construtor de funções: cada uso pede o sim do dono.
+        *(tool() for tool in BUILT_TOOLS),
         GameLog(game, clock),
         GameSpend(
             game, clock, settings.game_coins_per_real, settings.game_interest_pct

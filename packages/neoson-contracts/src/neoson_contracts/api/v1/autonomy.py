@@ -84,6 +84,38 @@ class ProposalDecision(BaseModel):
     note: str | None = Field(default=None, max_length=300)
 
 
+class FunctionItem(BaseModel):
+    """Pedido do construtor de funções; `review` espera o sim do dono para publicar."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    name: str
+    summary: str
+    inputs: str
+    output: str
+    example: str
+    external: bool
+    status: Literal[
+        "requested", "building", "review", "approved", "published", "rejected"
+    ]
+    pr_url: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class FunctionBoard(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[FunctionItem]
+
+
+class FunctionDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    publish: bool
+
+
 class LevelChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

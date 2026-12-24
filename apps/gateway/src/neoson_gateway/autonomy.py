@@ -19,6 +19,9 @@ from neoson_contracts.api.v1.autonomy import (
     DecisionAlternative,
     DecisionItem,
     FeedbackRequest,
+    FunctionBoard,
+    FunctionDecision,
+    FunctionItem,
     LevelChange,
     ProposalDecision,
     ProposalItem,
@@ -26,6 +29,7 @@ from neoson_contracts.api.v1.autonomy import (
 )
 from neoson_core.engine.autonomy import CATEGORIES, DEFAULT_LEVEL, Category, Feedback
 from neoson_core.memory.autonomy import SqliteAutonomy
+from neoson_core.memory.functions import FunctionConflict, SqliteFunctionRequests
 from neoson_core.memory.self_review import SqliteSelfReview
 
 
@@ -42,6 +46,41 @@ def autonomy_router(db: Path, auth: Callable[..., Awaitable[None]]) -> APIRouter
     @cache
     def review() -> SqliteSelfReview:
         return SqliteSelfReview(db, UTC)
+
+    @cache
+    def functions() -> SqliteFunctionRequests:
+        return SqliteFunctionRequests(db)
+
+    async def function_board() -> FunctionBoard:
+        return FunctionBoard(
+            items=[
+                FunctionItem(
+                    id=r.id,
+                    **asdict(r.spec),
+                    status=r.status,
+                    pr_url=r.pr_url,
+                    created_at=r.created_at,
+                    updated_at=r.updated_at,
+                )
+                for r in await functions().requests()
+            ]
+        )
+
+    @router.get("/functions", response_model=FunctionBoard)
+    async def get_functions(response: Response) -> FunctionBoard:
+        response.headers["Cache-Control"] = "no-store"
+        return await function_board()
+
+    @router.post("/functions/{request_id}/decision", response_model=FunctionBoard)
+    async def decide_function(
+        request: FunctionDecision, request_id: int = PathParam(ge=1)
+    ) -> FunctionBoard:
+        """O sim (ou não) do dono para publicar o que o agente deixou pronto."""
+        try:
+            await functions().decide(request_id, request.publish)
+        except FunctionConflict:
+            raise HTTPException(409, "Função inexistente ou não está pronta.") from None
+        return await function_board()
 
     async def board() -> AutonomyBoard:
         levels = await store().levels()
