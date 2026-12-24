@@ -55,6 +55,20 @@ Lembrete, rotina, ciclo noturno, pesquisa e passo de objetivo são tarefas:
   resultado, e a próxima execução da tarefa continua dali. A retomada continua sem nova chamada ao
   modelo.
 
+Emenda (2026-12-24): uma tarefa `agent` com resultado esperado passa por verificação antes de
+concluir.
+
+- **Verificação:** uma chamada sem ferramentas compara a resposta com o esperado e devolve
+  `ok`/`reason`. Resposta fora do formato conta como reprovada.
+- **Refazer:** se for reprovada, a execução continua uma vez com o motivo (mensagem marcada como
+  conteúdo de fora).
+- **Falhar:** na segunda reprovação, a execução falha com `verify_failed`, e o relógio trata como
+  as outras falhas (nova tentativa, pausa).
+- **Trace e custo:** cada conferência vira um passo `verify` no trace, e o custo dela entra no uso
+  da execução, logo no orçamento de fundo.
+- **Delegação:** com a delegação ligada, a nota do canal de tarefa sugere dividir as partes
+  independentes em delegações (ADR-013).
+
 ### Notificações e entrega
 
 Uma notificação tem texto, urgência, chave de deduplicação e momento de entrega.

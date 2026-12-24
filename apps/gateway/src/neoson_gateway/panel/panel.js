@@ -51,7 +51,7 @@ const ACTION_STATES = {
 };
 const KINDS = {
   route: "rota", recall: "memória", model_call: "modelo",
-  tool_call: "ferramenta", delegation: "delegação", approval: "aprovação",
+  tool_call: "ferramenta", delegation: "delegação", approval: "aprovação", verify: "verificação",
 };
 
 function setStatus(text, isError = false) {

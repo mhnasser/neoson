@@ -35,7 +35,7 @@ class OutboxEvent:
 
 
 SpanKind = Literal[
-    "route", "recall", "model_call", "tool_call", "delegation", "approval"
+    "route", "recall", "model_call", "tool_call", "delegation", "approval", "verify"
 ]
 
 

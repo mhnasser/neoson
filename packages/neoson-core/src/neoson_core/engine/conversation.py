@@ -24,6 +24,8 @@ class UserMessage:
         default=None, repr=False, compare=False
     )
     on_text: TextObserver | None = field(default=None, repr=False, compare=False)
+    # Tarefa de fundo: a resposta final é conferida com isto antes de concluir.
+    expected_result: str | None = None
 
 
 class RunStatus(StrEnum):

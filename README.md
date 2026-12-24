@@ -281,7 +281,9 @@ no `persona.md`. O merge é o sim do dono ([runbook](docs/runbooks/evolucao-da-p
   (de 5 a 1440 minutos). Dá para pausar, retomar e cancelar pelo número. O relógio do gateway
   verifica as tarefas a cada 30 s: um lembrete vira mensagem no WhatsApp no horário, mesmo depois
   de um reinício; uma tarefa de trabalho (`agent`) roda no fundo, sem poder aprovar ações, e o
-  resultado chega pelo WhatsApp. O trabalho de fundo tem teto mensal (`NEOSON_BACKGROUND_MONTHLY_USD`,
+  resultado chega pelo WhatsApp. Com "resultado esperado", a resposta passa por uma verificação
+  antes de concluir. Reprovada, é refeita uma vez com o motivo. Na segunda reprovação, a execução
+  falha (`verify_failed`), e o custo da verificação conta no orçamento de fundo. O trabalho de fundo tem teto mensal (`NEOSON_BACKGROUND_MONTHLY_USD`,
   US$ 15): cada execução reserva o pior caso antes de rodar e, sem espaço, para e avisa uma vez.
   Numa conversa que ainda traz conteúdo de fora no histórico, criar, mudar ou cancelar tarefa
   pede o seu sim (veja a memória curada acima).

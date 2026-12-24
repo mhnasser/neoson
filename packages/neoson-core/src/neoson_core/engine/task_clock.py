@@ -108,7 +108,12 @@ class TaskClock:
         prompt += " Faça o trabalho e responda com o resultado, para o dono ler depois."
         try:
             result = await self._engine.run(
-                UserMessage(prompt, session_id=claimed.session_id, channel="task")
+                UserMessage(
+                    prompt,
+                    session_id=claimed.session_id,
+                    channel="task",
+                    expected_result=task.expected_result,
+                )
             )
         except Exception:
             logger.exception("tarefa %s falhou no engine de fundo", task.id)
