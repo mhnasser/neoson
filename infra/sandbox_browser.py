@@ -138,8 +138,12 @@ def put(target: Locator, value: str) -> None:
 class Guard:
     """Até o envio aprovado sair, nenhuma navegação vai para outro destino."""
 
-    def __init__(self, context: BrowserContext, shape: dict[str, Any]) -> None:
+    def __init__(
+        self, context: BrowserContext, page: Page, shape: dict[str, Any]
+    ) -> None:
         action, self.post = shape["action"], shape["method"].lower() == "post"
+        # Sem alvo (ou `_self`), o envio navega o próprio quadro principal.
+        self.frame = page.main_frame if shape["target"] in ("", "_self") else None
         self.target: str | None = None
         self.blocked = False
         if action.startswith(("http://", "https://")):
@@ -153,11 +157,16 @@ class Guard:
     def _check(self, route: Route) -> None:
         request = route.request
         if self.target is not None and request.is_navigation_request():
-            if self._key(request.url) != self.target:
+            approved = (
+                self._key(request.url) == self.target
+                and (request.method == "POST") == self.post
+                and (self.frame is None or request.frame == self.frame)
+            )
+            if not approved:
                 self.blocked = True
                 route.abort()
                 return
-            self.target = None
+            self.target = None  # só o envio aprovado desarma o guarda
         route.continue_()
 
 
@@ -191,13 +200,16 @@ def browse(url: str, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             if action == "submit":
                 if print_ != request.get("expect"):
                     return 3, {"error": "changed", **result}
+                guard = Guard(context, page, shape)
                 for item in fields:
                     put(element(page, item["selector"]), item["value"])
                 _, after = inspect(page, fields, submit)
-                route = ("action", "method", "target")
-                if [after[k] for k in route] != [shape[k] for k in route]:
+                # Digitar não pode mudar o destino nem o resto do formulário.
+                same = ("action", "method", "target", "controls")
+                if [after[k] for k in same] != [shape[k] for k in same]:
                     return 3, {"error": "changed", **result}
-                guard = Guard(context, shape)
+                if guard.blocked:
+                    return 4, {"error": "blocked", **result}
                 element(page, submit).click()
                 page.wait_for_timeout(1000)
                 settle(page)

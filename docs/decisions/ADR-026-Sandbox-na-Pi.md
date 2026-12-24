@@ -140,11 +140,12 @@ que invalidaria quase toda aprovação.
   extras e tira a captura **sem digitar nada**; os valores aparecem só no resumo e no cartão de
   aprovação. Nada do que o dono vai mandar chega à página antes do sim. Cortar a rede no meio do
   job não bastaria: conexões abertas pela página (WebSocket, workers) seguiriam vivas.
-- **Envio:** o job carrega a página, confere a impressão **antes** de digitar, digita, confere que
-  destino, método e alvo não mudaram e clica. Até a navegação aprovada, nenhum quadro ou pop-up
-  navega para outro destino (o POST compara a URL inteira; o GET, sem a consulta, que é o próprio
-  formulário); outra navegação é bloqueada e o envio volta como desviado. Service workers ficam
-  bloqueados.
+- **Envio:** o job carrega a página, confere a impressão **antes** de digitar, arma o guarda,
+  digita, confere que destino, método, alvo e os outros controles não mudaram e clica. Com o
+  guarda armado, nenhum quadro ou pop-up navega para outro destino (o POST compara a URL inteira;
+  o GET, sem a consulta, que é o próprio formulário); só a navegação do envio, com o mesmo método
+  e no quadro esperado, o desarma. Outra é bloqueada e o envio volta como desviado. Service
+  workers ficam bloqueados.
 - **Limite:** JavaScript malicioso da própria página pode mexer no DOM que o job lê. O dono vê a
   captura, o destino e os extras antes de aprovar.
 - **Sandbox do Chromium:** desligado, porque precisa de namespaces que a unidade proíbe. Quem isola
