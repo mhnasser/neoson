@@ -166,3 +166,25 @@ preços configurados. Toda falha de provedor usa código genérico sem expor sua
   explícita futura; o fluxo atual não as apaga.
 - Propostas conservadoras podem ser recusadas mesmo sendo úteis; ampliar o contrato exige
   outra decisão e validação, preservando a aprovação humana para alterações sensíveis.
+
+## Emenda (2026-12-23): skill nova a partir de conversas
+
+Com a curadoria ligada, o executor também procura, uma vez por semana, pedidos que se
+repetem e que nenhuma skill atendeu.
+
+- **O que vai ao modelo:** só o que o dono digitou ou falou (`external = 0`, canais `http`,
+  `whatsapp` e `voice`), em execuções concluídas sem skill nos últimos 14 dias. São até 120
+  pedidos de até 200 caracteres cada, além das skills ativas e das ferramentas que o NeoSon já
+  chamou. Respostas do NeoSon, conteúdo de fora e tarefas de fundo ficam de fora. É a única
+  parte da curadoria que envia texto de conversa, e vai para o mesmo fornecedor das conversas.
+- **Saída:** um rascunho, não uma proposta de melhoria (não há versão base). A versão é
+  `1.0.0`, `risk_level: low` e sem aprovação própria. O modelo cita os números de pelo menos 3
+  pedidos, que viram as fontes. Rascunho sem seções obrigatórias, com 1 caso só ou mais de 4,
+  com ferramenta fora da lista ou com fixture inválida é descartado.
+- **Orçamento:** a reserva da descoberta conta nos mesmos tetos diários de tokens e de custo
+  da curadoria.
+- **Revisão:** `neoson-skills draft` lista, mostra (texto escapado), avalia e aprova. A
+  avaliação usa o `SkillEvaluator` com as fixtures do próprio rascunho. A aprovação só aceita o
+  mesmo conteúdo avaliado, com todos os casos aprovados e as ferramentas conferidas com as do
+  gateway, e ativa pelo registro de skills, com rollback.
+- Nada é ativado sem o dono.

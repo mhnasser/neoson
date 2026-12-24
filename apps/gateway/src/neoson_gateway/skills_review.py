@@ -10,9 +10,10 @@ from difflib import unified_diff
 from uuid import UUID
 
 from neoson_core.infrastructure.config import ServerSettings
+from neoson_core.skills.discovery import SqliteSkillDrafts
 from neoson_core.skills.evaluation import Evaluation
 from neoson_core.skills.review import Comparison, ProposalReview
-from neoson_gateway.composition import TOOL_NAMES
+from neoson_gateway.composition import SKILL_TOOL_NAMES, TOOL_NAMES
 from neoson_gateway.skills_eval import build_evaluator
 
 
@@ -33,6 +34,50 @@ def add_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) 
             action.add_argument("--comparison", type=UUID, required=True)
             action.add_argument("--accept-unknown-cost", action="store_true")
             action.add_argument("--accept-resource-increase", action="store_true")
+    draft = commands.add_parser(
+        "draft", help="skills novas propostas a partir das conversas"
+    )
+    steps = draft.add_subparsers(dest="draft_command", required=True)
+    steps.add_parser("list", help="lista os rascunhos")
+    for name in ("inspect", "eval", "approve", "reject"):
+        steps.add_parser(name).add_argument("draft_id", type=UUID)
+
+
+def execute_draft(args: argparse.Namespace, settings: ServerSettings) -> int:
+    """Skill nova: avaliar com as fixtures dela, e só então o dono aprova."""
+    drafts = SqliteSkillDrafts(settings.db_path)
+    if args.draft_command == "list":
+        for d in drafts.list():
+            score = (
+                "" if d.total_cases is None else f" {d.passed_cases}/{d.total_cases}"
+            )
+            print(f"{d.id} {d.candidate.metadata.id} {d.status}{score}")
+        return 0
+    draft = drafts.get(args.draft_id)
+    if args.draft_command == "eval":
+        report = asyncio.run(
+            build_evaluator(settings).evaluate_package(draft.candidate)
+        )
+        drafts.evaluated(draft, report.passed_cases, len(report.cases))
+        for case in report.cases:
+            print(f"{'PASS' if case.passed else 'FAIL'} {case.id}")
+        _metrics("Rascunho", report)
+        return 0 if report.passed_cases == len(report.cases) else 1
+    if args.draft_command == "approve":
+        drafts.approve(draft.id, SKILL_TOOL_NAMES)
+        print(f"Aprovada {draft.candidate.metadata.id} 1.0.0.")
+        return 0
+    if args.draft_command == "reject":
+        drafts.reject(draft.id)
+        print("Rascunho recusado.")
+        return 0
+    print(f"Rascunho {draft.id}: {draft.status}; fontes: {len(draft.sources)}")
+    for name, text in sorted(draft.candidate.contents.items()):
+        print(f"--- {name}")
+        for line in text.splitlines():
+            # Escapar controles impede execução de sequências no terminal.
+            print(json.dumps(line, ensure_ascii=False)[1:-1])
+    return 0
 
 
 def context_hash(settings: ServerSettings) -> str:

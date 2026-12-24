@@ -386,9 +386,17 @@ uv run --package neoson-worker neoson-curator --once  # tenta um job, sem ativar
 ```
 
 Sem `--once`, os dois processos permanecem ativos. A conversa não espera a curadoria;
-o worker só agenda e o executor chama o modelo fora das transações do SQLite. Não são
-enviadas transcrições de conversas: o modelo recebe o procedimento e um sinal de falha
-ou um resumo limitado da avaliação, tratados como dados não confiáveis. Não há ferramentas
+o worker só agenda e o executor chama o modelo fora das transações do SQLite. Para melhorar
+uma skill, não são enviadas transcrições de conversas: o modelo recebe o procedimento e um
+sinal de falha ou um resumo limitado da avaliação, tratados como dados não confiáveis.
+
+Uma vez por semana, sem melhoria na fila, o executor procura **skills novas**. O modelo recebe
+os pedidos que o dono digitou ou falou nos últimos 14 dias e que nenhuma skill atendeu: até 120,
+de até 200 caracteres cada, sem respostas, conteúdo de fora nem tarefas de fundo. Se um padrão se
+repete em pelo menos 3 conversas, ele escreve um rascunho com `SKILL.md` e fixtures. O rascunho só
+vira skill depois de `neoson-skills draft eval` (todos os casos aprovados) e
+`neoson-skills draft approve`. A reserva conta nos mesmos tetos diários da curadoria
+([ADR-008](docs/decisions/ADR-008-Propostas-Skills.md)). Não há ferramentas
 disponíveis nessa chamada, e candidatos só podem mudar o procedimento e a versão.
 
 Os padrões são cinco jobs por dia UTC, três tentativas por job, 30 segundos por chamada,

@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from neoson_core.infrastructure.config import ConfigError, ServerSettings, load_settings
 from neoson_core.providers.openai_provider import OpenAIProvider
 from neoson_core.skills.curation import CurationLimits, Curator
+from neoson_core.skills.discovery import SkillDiscovery
 from neoson_core.telemetry.pricing import Price
 
 
@@ -52,9 +53,28 @@ def build_curator(settings: ServerSettings) -> Curator:
     )
 
 
-async def execute(curator: Curator, once: bool, poll_seconds: float) -> None:
+def build_discovery(settings: ServerSettings, curator: Curator) -> SkillDiscovery:
+    """Mesmo fornecedor e mesmos limites diários da curadoria."""
+    return SkillDiscovery(
+        settings.db_path,
+        curator.provider,
+        profile=curator.profile,
+        limits=curator.limits,
+        prices=curator.prices,
+        model=curator.model,
+    )
+
+
+async def execute(
+    curator: Curator,
+    once: bool,
+    poll_seconds: float,
+    discovery: SkillDiscovery | None = None,
+) -> None:
     while True:
-        await curator.run_once()
+        # Sem melhoria de skill na fila, a vez é da descoberta (uma por semana).
+        if not await curator.run_once() and discovery is not None:
+            await discovery.run_if_due()
         if once:
             return
         await asyncio.sleep(poll_seconds)
@@ -70,7 +90,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ConfigError as error:
         raise SystemExit(str(error)) from None
     try:
-        asyncio.run(execute(curator, args.once, settings.worker_poll_seconds))
+        asyncio.run(
+            execute(
+                curator,
+                args.once,
+                settings.worker_poll_seconds,
+                build_discovery(settings, curator),
+            )
+        )
     except KeyboardInterrupt:
         pass
     return 0

@@ -25,6 +25,24 @@ permanecem iguais. Geração e avaliação não alteram a versão ativa ou a bib
 Sem uma fonte elegível, o executor não cria uma proposta. Não importe falhas artificiais
 no banco real para preencher o painel; valide esse cenário num ambiente isolado.
 
+## Skill nova a partir de conversas
+
+Com a curadoria ligada, o `neoson-curator` procura, uma vez por semana, pedidos que se repetem
+sem skill e grava um **rascunho** (veja a emenda da ADR-008). Revise e decida:
+
+```bash
+neoson-skills draft list                 # id, skill, estado e casos aprovados
+neoson-skills draft inspect RASCUNHO_UUID  # arquivos completos, com controles escapados
+neoson-skills draft eval RASCUNHO_UUID     # SkillEvaluator com as fixtures do rascunho
+neoson-skills draft approve RASCUNHO_UUID  # só avaliado, todos os casos aprovados
+neoson-skills draft reject RASCUNHO_UUID
+```
+
+Leia o `inspect` antes de aprovar: as fixtures foram escritas pelo modelo a partir dos seus
+pedidos, e devem usar só exemplos fictícios. A aprovação recusa rascunho mudado depois da
+avaliação, caso reprovado, ferramenta que o gateway não tem e id de skill já existente. Depois
+de aprovada, a skill segue o fluxo normal: `neoson-skills eval`, rollback e retirada.
+
 ## Inspecionar
 
 ```bash

@@ -131,6 +131,20 @@ class Scheduler:
             )
 
 
+def daily_reservations(c: sqlite3.Connection, day: str) -> tuple[int, float, int]:
+    """Tokens e custo reservados desde `day` pela curadoria e pela descoberta de skills,
+    e quantas reservas não têm custo (modelo sem preço)."""
+    row = c.execute(
+        "SELECT COALESCE(SUM(reserved_tokens),0), COALESCE(SUM(reserved_cost_usd),0),"
+        " COUNT(*)-COUNT(reserved_cost_usd) FROM ("
+        " SELECT reserved_tokens, reserved_cost_usd, started_at FROM curation_attempts"
+        " UNION ALL SELECT reserved_tokens, reserved_cost_usd, started_at"
+        " FROM skill_discoveries) WHERE started_at>=?",
+        (day,),
+    ).fetchone()
+    return row[0], row[1], row[2]
+
+
 @dataclass(frozen=True, slots=True)
 class Claim:
     job_id: UUID
@@ -236,11 +250,7 @@ class Curator:
                 + 512
                 + self.limits.max_output_tokens
             )
-            used = c.execute(
-                "SELECT COALESCE(SUM(reserved_tokens),0) FROM "
-                "curation_attempts WHERE started_at>=?",
-                (now.date().isoformat(),),
-            ).fetchone()[0]
+            used, spent, unknown = daily_reservations(c, now.date().isoformat())
             if used + reserved > self.limits.max_daily_tokens:
                 c.execute(
                     "UPDATE curation_jobs SET last_error='daily_token_budget'"
@@ -265,12 +275,6 @@ class Curator:
                     )
                     return None
                 # Reservas e erros contam integralmente, inclusive após reinício.
-                spent, unknown = c.execute(
-                    "SELECT "
-                    "COALESCE(SUM(reserved_cost_usd),0),COUNT(*)-COUNT(reserved_cost_usd)"
-                    " FROM curation_attempts WHERE started_at>=?",
-                    (now.date().isoformat(),),
-                ).fetchone()
                 if unknown or spent + (worst or 0) > self.limits.max_daily_cost_usd:
                     c.execute(
                         "UPDATE curation_jobs SET last_error='daily_cost_budget'"

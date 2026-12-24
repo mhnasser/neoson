@@ -9,6 +9,7 @@ from pathlib import Path
 from neoson_core.engine import LLMError
 from neoson_core.engine.skills import SkillNotFound
 from neoson_core.infrastructure.config import ConfigError, ServerSettings, load_settings
+from neoson_core.skills.discovery import DraftConflict
 from neoson_core.skills.fixtures import FixtureInvalid
 from neoson_core.skills.loader import SkillInvalid, load_library, load_skill
 from neoson_core.skills.proposals import (
@@ -23,7 +24,7 @@ from neoson_core.skills.registry import (
 )
 from neoson_gateway.composition import SKILL_TOOL_NAMES
 from neoson_gateway.skills_eval import evaluate_skill
-from neoson_gateway.skills_review import add_commands, execute
+from neoson_gateway.skills_review import add_commands, execute, execute_draft
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -60,6 +61,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "proposal":
             return execute(args, settings)
+        if args.command == "draft":
+            return execute_draft(args, settings)
         if args.command == "eval":
             return _evaluate(settings, args.skill_id)
         # Valida antes de abrir o banco: uma pasta inválida não altera o registro.
@@ -100,6 +103,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         ProposalConflict,
         ProposalInvalid,
         ProposalNotFound,
+        DraftConflict,
         LLMError,
     ) as error:
         print(f"Erro: {error}", file=sys.stderr)
