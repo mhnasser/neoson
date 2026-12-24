@@ -37,6 +37,8 @@ ERRORS = {
     "nada foi alterado.",
     "reply_recipients": "A resposta iria para outro endereço além do remetente; "
     "desfiz o rascunho.",
+    "reply_recipients_kept": "A resposta iria para outro endereço além do remetente, "
+    "e não consegui apagar o rascunho: apague-o em Rascunhos no Outlook.",
 }
 
 

@@ -114,6 +114,13 @@ def test_a_reply_routed_elsewhere_is_undone(tmp_path: Path) -> None:
     assert deleted == [{"draft_id": "reply-draft"}]
 
 
+def test_an_unconfirmed_cleanup_says_the_draft_is_still_there(tmp_path: Path) -> None:
+    writer = adapter(tmp_path, "redirect_kept")
+
+    with pytest.raises(IntegrationError, match="reply_recipients_kept"):
+        asyncio.run(writer.reply_draft(MAIL, "Obrigado!", uuid4()))
+
+
 @pytest.mark.parametrize(
     "folder",
     [
@@ -122,6 +129,10 @@ def test_a_reply_routed_elsewhere_is_undone(tmp_path: Path) -> None:
         "  LIXEIRA ",
         "Lixo Eletrônico",
         "JunkEmail",
+        "Deleted   Items",
+        "Lixo  eletrônico",
+        "Inbox/Itens Excluídos",
+        "Projetos\\Spam",
         "AAMkAGI2THVSAAA" + "x" * 30 + "==",
     ],
 )

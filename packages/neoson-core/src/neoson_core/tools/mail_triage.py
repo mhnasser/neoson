@@ -18,19 +18,20 @@ from neoson_core.tools.registry import Tool, ToolOutput
 
 MAIL_HELP = "Copie da email_list: o id, o assunto e o remetente da mesma mensagem."
 # Mover para a lixeira ou o spam é excluir: fica de fora (nomes do Graph e traduzidos).
+# Comparados sem acento, sem caixa e sem espaço, em cada parte do caminho.
 REFUSED_FOLDERS = frozenset(
     {
         "deleteditems",
-        "deleted items",
-        "itens excluidos",
+        "itensexcluidos",
         "lixeira",
         "junkemail",
-        "junk email",
         "junk",
-        "lixo eletronico",
+        "lixoeletronico",
         "spam",
+        "recoverableitems",
         "recoverableitemsdeletions",
         "recoverableitemspurges",
+        "itensrecuperaveis",
     }
 )
 # Id cru do Graph: o dono não saberia que pasta aprovou.
@@ -39,8 +40,8 @@ RAW_ID = re.compile(r"^[A-Za-z0-9+/=_-]{32,}$")
 
 def _plain(name: str) -> str:
     decomposed = unicodedata.normalize("NFKD", name.casefold())
-    return " ".join(
-        "".join(c for c in decomposed if not unicodedata.combining(c)).split()
+    return "".join(
+        c for c in decomposed if not unicodedata.combining(c) and not c.isspace()
     )
 
 
@@ -74,7 +75,11 @@ class MoveArguments(MailArguments):
     @field_validator("folder")
     @classmethod
     def _not_deletion(cls, value: str) -> str:
-        if _plain(value) in REFUSED_FOLDERS or RAW_ID.fullmatch(value.strip()):
+        parts = re.split(r"[/\\]", value)
+        if any(
+            _plain(part) in REFUSED_FOLDERS or RAW_ID.fullmatch(part.strip())
+            for part in parts
+        ):
             raise ValueError("Destino recusado: use o nome de uma pasta comum.")
         return value.strip()
 

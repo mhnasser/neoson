@@ -215,7 +215,7 @@ async def outlook_create_draft(
         reply = {"body": body, "reply_to_message_id": reply_to_message_id}
         record("reply_draft", reply | {"reply_all": reply_all})
         # Com Reply-To, o Graph endereça a resposta a outro lugar.
-        user = "outro" if args.mode == "redirect" else "sender"
+        user = "outro" if args.mode.startswith("redirect") else "sender"
         return {
             "status": "created",
             "draft_id": "reply-draft",
@@ -241,6 +241,8 @@ async def outlook_create_draft(
 @server.tool()
 async def outlook_delete_draft(draft_id: str) -> dict[str, Any]:
     record("delete_draft", {"draft_id": draft_id})
+    if args.mode == "redirect_kept":
+        raise ValueError("PRIVATE_DELETE_FAILED")
     return {"status": "deleted", "draft_id": draft_id}
 
 

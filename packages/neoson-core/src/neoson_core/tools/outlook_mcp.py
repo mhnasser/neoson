@@ -460,7 +460,14 @@ class OutlookMCP:
                 or created.get("cc") != []
                 or created.get("bcc") != []
             ):
-                await peer.call("outlook_delete_draft", {"draft_id": draft})
+                try:
+                    deleted = await peer.call(
+                        "outlook_delete_draft", {"draft_id": draft}
+                    )
+                except IntegrationError:
+                    deleted = {}
+                if deleted.get("status") != "deleted":
+                    raise IntegrationError("reply_recipients_kept")
                 raise IntegrationError("reply_recipients")
             return PersonalEffect(draft)
 
