@@ -213,6 +213,29 @@ test('a short reply right after a single preview decides it; anything else clear
   assert.match(await f.bridge.answer('/aprovar'), /Use/); assert.equal(calls.length, count);
 });
 
+test('short approval phrases decide the preview; changes still reach the model', async t => {
+  const calls = [], preview = action();
+  const f = fixture(t, { request: async (path, body) => {
+    calls.push([path, body]);
+    if (path === '/messages') return { ...response, status: 'needs_approval' };
+    if (path.endsWith('/actions')) return [preview];
+    if (path.endsWith('/decision')) return { ...preview, state: body.approve ? 'approved' : 'denied' };
+    if (path.endsWith('/resume')) return { ...preview, state: 'completed' };
+    return preview;
+  } });
+  for (const text of ['Pode guardar!', 'Sim, pode salvar por favor', 'ok, manda']) {
+    await f.bridge.answer('Guarde a nota');
+    assert.match(await f.bridge.answer(text), /executada/, text);
+    assert.deepEqual(calls.at(-2)[1], { approve: true });
+  }
+  for (const text of ['pode guardar em Casamento', 'não pode guardar', '/aprovar sim', 'pode guardar isso amanhã cedo']) {
+    await f.bridge.answer('Guarde a nota');
+    const before = calls.length;
+    await f.bridge.answer(text);
+    assert.ok(calls.slice(before).every(([path]) => !path.endsWith('/decision')), text);
+  }
+});
+
 test('several actions in one preview still require an explicit ID', async t => {
   const second = { ...action(), id: '44444444-4444-4444-8444-444444444444' };
   const f = fixture(t, { request: async path => path === '/messages'

@@ -15,6 +15,17 @@ const SHORT = Object.fromEntries([
     .map(word => [word, 'negar']),
 ]);
 const plain = text => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s.!]+$/, '');
+// "pode guardar", "sim, pode salvar": approval words plus action verbs only. Anything else
+// ("pode guardar em Casamento", "não, mude") reaches the model.
+const APPROVE_WITH = new Set(['guardar', 'guarda', 'salvar', 'salva', 'gravar', 'grava', 'criar', 'cria',
+  'enviar', 'envia', 'mandar', 'manda', 'fazer', 'faz', 'seguir', 'segue', 'executar', 'executa',
+  'por', 'favor', 'claro', 'isso']);
+const yes = word => SHORT[word] === 'aprovar' && !word.startsWith('/');
+const verbOf = text => {
+  const words = plain(text).replace(/[,;]/g, ' ').split(/\s+/).filter(Boolean);
+  if (words.length === 1) return SHORT[words[0]];
+  return words.some(yes) && words.every(word => yes(word) || APPROVE_WITH.has(word)) ? 'aprovar' : undefined;
+};
 const HEARD_NOT = 'Não consegui ouvir esse áudio. Pode mandar de novo?';
 const HEARING = new Set(['invalid_transcription', 'transcription_timeout', 'speech_unavailable',
   'voice_upload_timeout', 'voice_busy']);
@@ -384,7 +395,7 @@ export class Bridge {
 
   async answer(text, media = [], id = undefined) {
     if (text.length > 8000) return 'Envie até 8.000 caracteres por mensagem.';
-    const awaiting = this.store.awaiting(this.owner), verb = SHORT[plain(text)];
+    const awaiting = this.store.awaiting(this.owner), verb = verbOf(text);
     if (awaiting && verb) {
       if (awaiting.length > 1) return 'Há mais de uma ação. Use /aprovar ID ou /negar ID.';
       const reply = await this.decide(verb, awaiting[0]);
@@ -426,7 +437,7 @@ export class Bridge {
       if (!spoken) return HEARD_NOT;
       if (typeof spoken.text !== 'string') throw new Error('invalid_gateway_response');
       // Approval is typed only: a spoken yes/no never decides, and the preview stays pending.
-      if (SHORT[plain(spoken.text)]) return 'Para responder à ação, digite *sim* ou *não*.';
+      if (verbOf(spoken.text)) return 'Para responder à ação, digite *sim* ou *não*.';
       this.store.awaiting(this.owner, null);
     }
     const session = this.store.session(this.owner);
