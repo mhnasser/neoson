@@ -28,11 +28,17 @@ class WebSearchArguments(BaseModel):
     )
 
 
+class _Product(BaseModel):
+    price: str | float | None = None
+
+
 class _Result(BaseModel):
     title: str = ""
     url: str
     description: str = ""
     age: str | None = None
+    extra_snippets: list[str] = Field(default_factory=list)
+    product: _Product | None = None
 
 
 class _Web(BaseModel):
@@ -71,6 +77,7 @@ class WebSearch(Tool[WebSearchArguments]):
             "country": "BR",
             "search_lang": "pt-br",
             "text_decorations": "false",
+            "extra_snippets": "true",
         }
         if arguments.freshness:
             params["freshness"] = arguments.freshness
@@ -97,6 +104,11 @@ class WebSearch(Tool[WebSearchArguments]):
                 f"{n}. {_clean(result.title, 200)}{age} — {_clean(result.url, 500)}\n"
                 f"   {_clean(result.description, 400)}"
             )
+            if result.product and result.product.price is not None:
+                lines.append(
+                    f"   Preço na página: {_clean(str(result.product.price), 20)}"
+                )
+            lines.extend(f"   · {_clean(x, 300)}" for x in result.extra_snippets[:2])
         return ToolOutput(
             summary="\n".join(lines) + "\nFonte: Brave Search.",
             data={"sources": [_clean(r.url, 500) for r in results]},

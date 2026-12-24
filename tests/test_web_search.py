@@ -27,7 +27,13 @@ RESULTS = {
                 "age": "2 dias",
             },
             {"title": "Sem TLS", "url": "http://inseguro.example/x"},
-            {"title": "Outro", "url": "https://outro.example/y", "description": "Dica"},
+            {
+                "title": "Outro",
+                "url": "https://outro.example/y",
+                "description": "Dica",
+                "product": {"type": "Product", "price": "2199.0"},
+                "extra_snippets": ["Silencioso,\x00 nota 4,8.", "b", "terceiro"],
+            },
         ]
     }
 }
@@ -63,11 +69,17 @@ def test_search_sends_brazilian_plain_text_query_and_lists_https_sources() -> No
         "country": "BR",
         "search_lang": "pt-br",
         "text_decorations": "false",
+        "extra_snippets": "true",
         "freshness": "pm",
     }
     assert result.status is ToolResultStatus.OK
     assert "1. Guia de viagem (2 dias) — https://exemplo.com/guia" in result.summary
     assert "inseguro" not in result.summary and "\x00" not in result.summary
+    assert (
+        "Preço na página: 2199.0\n   · Silencioso, nota 4,8.\n   · b\n"
+        in result.summary
+    )
+    assert "terceiro" not in result.summary
     assert result.data["sources"] == [
         "https://exemplo.com/guia",
         "https://outro.example/y",

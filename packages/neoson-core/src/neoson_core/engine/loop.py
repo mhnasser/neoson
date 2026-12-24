@@ -191,6 +191,10 @@ MEMORY_LOCKED = (
     "externo nesta mesma resposta. Peça ao dono para dizer de novo o que quer guardar."
 )
 RUN_CANCELLED = "A execução foi cancelada antes de terminar."
+LAST_STEP = (
+    "Este é o último passo desta conversa: não chame mais ferramentas. Responda agora "
+    "com o que já encontrou e diga em uma linha o que faltou conferir."
+)
 # Tarefas de fundo com resultado esperado: a resposta passa por uma conferência.
 VERIFY_SYSTEM = (
     "Você confere o resultado de uma tarefa de fundo. Compare o resultado com o "
@@ -489,8 +493,11 @@ class AgentLoop:
         run.advance(RunState.RUNNING)
 
         checks = 0
-        for _ in range(self._budget.max_steps):
+        for step in range(self._budget.max_steps):
             run.check_limits()
+            if step and step == self._budget.max_steps - 1:
+                # Sem isso, o limite descarta tudo o que as ferramentas já trouxeram.
+                messages.append(Message(role=Role.SYSTEM, content=LAST_STEP))
             response = await run.complete(
                 self._provider,
                 LLMRequest(

@@ -18,7 +18,12 @@ from neoson_core.engine import (
     Usage,
     UserMessage,
 )
-from neoson_core.engine.loop import SYSTEM_PROMPT, TOOL_UNAVAILABLE, VOICE_NOTE
+from neoson_core.engine.loop import (
+    LAST_STEP,
+    SYSTEM_PROMPT,
+    TOOL_UNAVAILABLE,
+    VOICE_NOTE,
+)
 from neoson_core.providers.fake import ScriptedProvider, call_tool, reply
 from neoson_core.routing.rules import RulesRouter
 
@@ -116,6 +121,21 @@ def test_step_limit_ends_the_run_as_failed() -> None:
     assert "limite de passos" in result.text
     assert len(provider.requests) == BUDGET.max_steps
     assert states[-1] is RunState.FAILED
+
+
+def test_last_step_asks_for_an_answer_with_what_was_found() -> None:
+    provider = ScriptedProvider(
+        [call_tool("x", call_id=f"c{i}") for i in range(3)] + [reply("Achei dois.")]
+    )
+    agent, _ = loop(provider)
+
+    result = run(agent)
+
+    assert (result.text, result.status) == ("Achei dois.", RunStatus.COMPLETED)
+    assert [m.content for m in provider.requests[-1].messages][-1] == LAST_STEP
+    assert all(
+        LAST_STEP not in [m.content for m in r.messages] for r in provider.requests[:-1]
+    )
 
 
 def test_token_budget_stops_before_the_next_call() -> None:
