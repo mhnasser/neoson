@@ -49,7 +49,9 @@ CHILD_TOOLS = frozenset(
     }
 )
 CHILD_TOOL_DENIED = "Ferramenta não permitida ao subagente (só leitura)."
+CHILD_TOOL_EXCESS = "Limite de leituras deste passo atingido; responda com o que tem."
 MAX_CHILD_RESULT = 4000
+MAX_CHILD_CALLS = 3  # leituras por passo do filho
 DELEGATE_SPEC = ToolSpec(
     DELEGATE,
     "Delega uma análise limitada, com somente o contexto informado e, se houver, "
@@ -215,7 +217,7 @@ class DelegationManager:
                     self.ledger.completed += 1
                     return text
                 assert tools is not None and context is not None  # há specs
-                await self._read(tools, context, messages)
+                await self._read(tools, context, messages, deadline)
             self.ledger.failed += 1
             raise DelegationFailure("steps")
         finally:
@@ -331,20 +333,33 @@ class DelegationManager:
         return response.message.content, spent
 
     async def _read(
-        self, tools: ToolCatalog, context: ToolContext, messages: list[Message]
+        self,
+        tools: ToolCatalog,
+        context: ToolContext,
+        messages: list[Message],
+        deadline: float,
     ) -> None:
-        """Executa só leituras da lista; o resto volta recusado ao filho."""
-        for call in messages[-1].tool_calls:
+        """Executa só leituras da lista, dentro do prazo do filho; o resto volta
+        recusado."""
+        for number, call in enumerate(messages[-1].tool_calls):
             text = CHILD_TOOL_DENIED
-            if call.name in CHILD_TOOLS:
+            if number >= MAX_CHILD_CALLS:
+                text = CHILD_TOOL_EXCESS
+            elif call.name in CHILD_TOOLS:
                 try:
                     if tools.check(call) is RiskLevel.READ:
-                        result = await tools.execute(call, context)
+                        result = await asyncio.wait_for(
+                            tools.execute(call, context),
+                            timeout=max(deadline - monotonic(), 0),
+                        )
                         text = result.summary[:MAX_CHILD_RESULT]
                         if from_outside(call.name):
                             self.outside_seen = True
                 except ToolRejected as rejected:
                     text = rejected.summary
+                except TimeoutError:
+                    self.ledger.failed += 1
+                    raise DelegationFailure("timeout", fatal=True) from None
             messages.append(Message(Role.TOOL, text, tool_call_id=call.id))
 
     def _account(

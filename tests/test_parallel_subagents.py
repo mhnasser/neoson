@@ -3,7 +3,9 @@
 import asyncio
 from dataclasses import dataclass, field
 from pathlib import Path
+from uuid import uuid4
 
+import pytest
 from pydantic import BaseModel, ConfigDict
 
 from neoson_core.engine import (
@@ -21,8 +23,11 @@ from neoson_core.engine.delegation import (
     CHILD_READ_SYSTEM,
     CHILD_SYSTEM,
     CHILD_TOOL_DENIED,
+    CHILD_TOOL_EXCESS,
     DELEGATE,
+    DelegationFailure,
     DelegationLimits,
+    DelegationManager,
 )
 from neoson_core.engine.loop import MEMORY_LOCKED
 from neoson_core.engine.messages import Message, Role, ToolCall
@@ -219,3 +224,53 @@ def test_on_voice_a_child_gets_no_tools(tmp_path: Path) -> None:
 
     (child,) = [r for r in provider.requests if r.messages[0].content == CHILD_SYSTEM]
     assert child.tools == () and offered(DELEGATE, "voice")
+
+
+class Slow(Agenda):
+    name = "weather_forecast"
+
+    async def run(self, arguments: NoArguments, context: ToolContext) -> ToolOutput:
+        await asyncio.sleep(5)
+        return ToolOutput(summary="tarde demais")
+
+
+def test_child_reads_respect_the_deadline_and_a_per_step_cap() -> None:
+    manager = DelegationManager(DelegationLimits(timeout_seconds=0.2))
+    many = LLMResponse(
+        Message(
+            Role.ASSISTANT,
+            "",
+            tool_calls=tuple(ToolCall(f"c{n}", "calendar_list", {}) for n in range(4)),
+        ),
+        Usage(1, 1, 0),
+        FAKE_MODEL,
+    )
+    provider = Provider([], {"agenda": [many, reply("Pronto.")]})
+    tools = ToolRegistry([Agenda()])
+    asyncio.run(
+        manager.execute(
+            provider,
+            delegate("agenda", "d1"),
+            model_profile="p",
+            expected_model=FAKE_MODEL,
+            remaining_seconds=10,
+            tools=tools,
+            context=ToolContext(uuid4(), uuid4()),
+        )
+    )
+    last = children(provider)[1].messages
+    assert [m.content for m in last if m.role is Role.TOOL][-1] == CHILD_TOOL_EXCESS
+
+    slow = Provider([], {"tempo": [call_tool("weather_forecast", {}, "w1")]})
+    with pytest.raises(DelegationFailure, match="timeout"):
+        asyncio.run(
+            DelegationManager(DelegationLimits(timeout_seconds=0.2)).execute(
+                slow,
+                delegate("tempo", "d2"),
+                model_profile="p",
+                expected_model=FAKE_MODEL,
+                remaining_seconds=10,
+                tools=ToolRegistry([Slow()]),
+                context=ToolContext(uuid4(), uuid4()),
+            )
+        )
