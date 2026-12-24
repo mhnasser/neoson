@@ -214,7 +214,7 @@ test('a short reply right after a single preview decides it; anything else clear
 });
 
 test('short approval phrases decide the preview; changes still reach the model', async t => {
-  const calls = [], preview = action();
+  const calls = []; let preview = action();
   const f = fixture(t, { request: async (path, body) => {
     calls.push([path, body]);
     if (path === '/messages') return { ...response, status: 'needs_approval' };
@@ -223,17 +223,25 @@ test('short approval phrases decide the preview; changes still reach the model',
     if (path.endsWith('/resume')) return { ...preview, state: 'completed' };
     return preview;
   } });
-  for (const text of ['Pode guardar!', 'Sim, pode salvar por favor', 'ok, manda']) {
-    await f.bridge.answer('Guarde a nota');
+  for (const text of ['Pode criar!', 'Sim, pode salvar por favor', 'ok, pode seguir']) {
+    await f.bridge.answer('Crie o compromisso');
     assert.match(await f.bridge.answer(text), /executada/, text);
     assert.deepEqual(calls.at(-2)[1], { approve: true });
   }
-  for (const text of ['pode guardar em Casamento', 'não pode guardar', '/aprovar sim', 'pode guardar isso amanhã cedo']) {
-    await f.bridge.answer('Guarde a nota');
+  const undecided = async (text, media = []) => {
+    await f.bridge.answer('Crie o compromisso');
     const before = calls.length;
-    await f.bridge.answer(text);
+    await f.bridge.answer(text, media);
     assert.ok(calls.slice(before).every(([path]) => !path.endsWith('/decision')), text);
-  }
+  };
+  for (const text of ['pode criar em outro dia', 'não pode criar', '/aprovar sim', 'pode criar isso amanhã cedo',
+    'pode enviar']) await undecided(text);
+  await undecided('pode criar', [{ asset_id: '55555555-5555-4555-8555-555555555555', mimetype: 'image/jpeg' }]);
+  preview = { ...action(), tool: 'note_delete' };
+  await undecided('pode apagar');
+  await undecided('pode salvar');
+  await f.bridge.answer('Apague a nota');
+  assert.match(await f.bridge.answer('sim, pode seguir'), /executada/);
 });
 
 test('several actions in one preview still require an explicit ID', async t => {

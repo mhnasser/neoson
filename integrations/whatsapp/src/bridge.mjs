@@ -15,16 +15,20 @@ const SHORT = Object.fromEntries([
     .map(word => [word, 'negar']),
 ]);
 const plain = text => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s.!]+$/, '');
-// "pode guardar", "sim, pode salvar": approval words plus action verbs only. Anything else
-// ("pode guardar em Casamento", "não, mude") reaches the model.
-const APPROVE_WITH = new Set(['guardar', 'guarda', 'salvar', 'salva', 'gravar', 'grava', 'criar', 'cria',
-  'enviar', 'envia', 'mandar', 'manda', 'fazer', 'faz', 'seguir', 'segue', 'executar', 'executa',
-  'por', 'favor', 'claro', 'isso']);
+// "pode guardar", "sim, pode salvar": approval words, neutral words and only the verbs that
+// name the pending tool (nothing for delete or forget). Anything else reaches the model.
+const NEUTRAL = new Set(['fazer', 'faz', 'seguir', 'segue', 'executar', 'executa', 'por', 'favor', 'claro', 'isso']);
+const TOOL_VERBS = [
+  [/_(save|create|update)$|^email_draft$/, ['guardar', 'guarda', 'salvar', 'salva', 'gravar', 'grava', 'criar', 'cria']],
+  [/^browser_submit$/, ['enviar', 'envia', 'mandar', 'manda']],
+];
 const yes = word => SHORT[word] === 'aprovar' && !word.startsWith('/');
-const verbOf = text => {
+const verbOf = (text, tool = '') => {
   const words = plain(text).replace(/[,;]/g, ' ').split(/\s+/).filter(Boolean);
   if (words.length === 1) return SHORT[words[0]];
-  return words.some(yes) && words.every(word => yes(word) || APPROVE_WITH.has(word)) ? 'aprovar' : undefined;
+  const fits = new Set(TOOL_VERBS.filter(([pattern]) => pattern.test(tool)).flatMap(([, verbs]) => verbs));
+  return words.some(yes) && words.every(word => yes(word) || NEUTRAL.has(word) || fits.has(word))
+    ? 'aprovar' : undefined;
 };
 const HEARD_NOT = 'Não consegui ouvir esse áudio. Pode mandar de novo?';
 const HEARING = new Set(['invalid_transcription', 'transcription_timeout', 'speech_unavailable',
@@ -395,7 +399,10 @@ export class Bridge {
 
   async answer(text, media = [], id = undefined) {
     if (text.length > 8000) return 'Envie até 8.000 caracteres por mensagem.';
-    const awaiting = this.store.awaiting(this.owner), verb = verbOf(text);
+    const awaiting = this.store.awaiting(this.owner);
+    const tool = awaiting?.length === 1 ? this.store.action(this.owner, awaiting[0])?.tool : undefined;
+    // A caption is not an answer to the preview: media always reaches the model.
+    const verb = media.length ? undefined : verbOf(text, tool);
     if (awaiting && verb) {
       if (awaiting.length > 1) return 'Há mais de uma ação. Use /aprovar ID ou /negar ID.';
       const reply = await this.decide(verb, awaiting[0]);
