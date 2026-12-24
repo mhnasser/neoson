@@ -11,7 +11,7 @@ import re
 import sqlite3
 from collections.abc import Sequence
 from contextlib import closing
-from datetime import datetime, tzinfo
+from datetime import date, datetime, tzinfo
 from pathlib import Path
 from uuid import UUID
 
@@ -42,10 +42,11 @@ _NOTE = (
 
 
 class SqliteNoteStore:
-    def __init__(self, path: Path) -> None:
-        self._path = path
+    def __init__(self, path: Path, zone: tzinfo) -> None:
+        self._path, self._zone = path, zone
         with closing(connect(path)) as connection:
             migrate(connection)
+            _fill_days(connection, zone)
 
     async def categories(self) -> Sequence[tuple[str, int]]:
         return await asyncio.to_thread(self._categories)
@@ -60,9 +61,10 @@ class SqliteNoteStore:
         text: str,
         topics: Sequence[str],
         session_id: UUID | None,
+        day: date | None = None,
     ) -> Note:
         return await asyncio.to_thread(
-            self._save, category, title, text, topics, session_id
+            self._save, category, title, text, topics, session_id, day
         )
 
     async def update(
@@ -91,8 +93,9 @@ class SqliteNoteStore:
         category: str | None = None,
         topic: str | None = None,
         limit: int = 5,
+        day: date | None = None,
     ) -> Sequence[Note]:
-        return await asyncio.to_thread(self._search, query, category, topic, limit)
+        return await asyncio.to_thread(self._search, query, category, topic, limit, day)
 
     async def related(self, note: Note) -> Sequence[tuple[Note, tuple[str, ...]]]:
         return await asyncio.to_thread(self._related, note)
@@ -136,13 +139,19 @@ class SqliteNoteStore:
         text: str,
         topics: Sequence[str],
         session_id: UUID | None,
+        day: date | None,
     ) -> Note:
         title, body, keys = _title(title), _text(text), _topics(topics)
+        today = datetime.now(self._zone).date()
+        if day is not None and day > today:
+            raise ValueError(
+                "Esse dia ainda não chegou: anote em hoje ou num dia que já passou."
+            )
         now = now_iso()
         with closing(connect(self._path)) as c, transaction(c):
             cursor = c.execute(
                 "INSERT INTO notes (category_id, title, body, source_session_id,"
-                " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                " created_at, updated_at, day) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
                     _category_id(c, category),
                     title,
@@ -150,6 +159,7 @@ class SqliteNoteStore:
                     None if session_id is None else str(session_id),
                     now,
                     now,
+                    (day or today).isoformat(),
                 ),
             )
             note_id = int(cursor.lastrowid or 0)
@@ -211,10 +221,18 @@ class SqliteNoteStore:
             return _get(c, note_id)
 
     def _search(
-        self, query: str | None, category: str | None, topic: str | None, limit: int
+        self,
+        query: str | None,
+        category: str | None,
+        topic: str | None,
+        limit: int,
+        day: date | None,
     ) -> list[Note]:
         sql = _NOTE + " WHERE n.status = 'active'"
         params: list[object] = []
+        if day:
+            sql += " AND n.day = ?"
+            params.append(day.isoformat())
         if category:
             sql += " AND c.key = ?"
             params.append(name_key(category))
@@ -230,6 +248,9 @@ class SqliteNoteStore:
                 " WHERE notes_fts MATCH ? ORDER BY bm25(notes_fts) LIMIT ?"
             )
             params += [match, limit]
+        elif day:
+            sql += " ORDER BY n.created_at, n.id LIMIT ?"  # o dia na ordem em que foi
+            params.append(limit)
         else:
             sql += " ORDER BY n.created_at DESC, n.id DESC LIMIT ?"
             params.append(limit)
@@ -326,6 +347,22 @@ def _page(
     )
 
 
+def _fill_days(c: sqlite3.Connection, zone: tzinfo) -> None:
+    # Notas de antes do Diário: o dia em que foram escritas, no fuso do dono.
+    rows = c.execute("SELECT id, created_at FROM notes WHERE day IS NULL").fetchall()
+    if not rows:
+        return
+    with transaction(c):
+        c.executemany(
+            "UPDATE notes SET day = ? WHERE id = ?",
+            [
+                (f"{datetime.fromisoformat(at).astimezone(zone):%Y-%m-%d}", note_id)
+                for note_id, at in rows
+            ],
+        )
+        _changed(c)  # refaz a página que o worker tenha exportado antes disso
+
+
 def _changed(c: sqlite3.Connection) -> None:
     # Sem texto no evento: o worker regera o vault a partir do banco.
     outbox.insert(c, OutboxEvent(type=EVENT_TYPE, payload={"action": "note"}))
@@ -367,14 +404,17 @@ def _get(c: sqlite3.Connection, note_id: int) -> Note | None:
 
 
 def _note(row: sqlite3.Row) -> Note:
+    created_at = datetime.fromisoformat(row["created_at"])
     return Note(
         id=row["id"],
         category=row["category"],
         title=row["title"],
         text=row["body"],
         topics=tuple(json.loads(row["topic_names"])),
-        created_at=datetime.fromisoformat(row["created_at"]),
+        created_at=created_at,
         updated_at=datetime.fromisoformat(row["updated_at"]),
+        # Sem dia só entre a migração e o armazenamento abrir (ver `_fill_days`).
+        day=date.fromisoformat(row["day"]) if row["day"] else created_at.date(),
     )
 
 

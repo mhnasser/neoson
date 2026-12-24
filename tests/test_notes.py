@@ -3,7 +3,7 @@
 import asyncio
 import json
 from contextlib import closing
-from datetime import UTC
+from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -31,6 +31,7 @@ from neoson_core.tools.notes import (
 )
 
 CTX = ToolContext(run_id=uuid4(), session_id=uuid4())
+BRT = timezone(timedelta(hours=-3))
 
 
 def save(store: SqliteNoteStore, category: str, title: str, *topics: str) -> Note:
@@ -52,8 +53,12 @@ def page(vault: Path, note: Note, title: str | None = None) -> Path:
 def test_ideas_and_reflections_exist_and_new_categories_are_checked(
     tmp_path: Path,
 ) -> None:
-    store = SqliteNoteStore(tmp_path / "neoson.db")
-    assert asyncio.run(store.categories()) == [("Ideias", 0), ("Reflexões", 0)]
+    store = SqliteNoteStore(tmp_path / "neoson.db", UTC)
+    assert asyncio.run(store.categories()) == [
+        ("Ideias", 0),
+        ("Reflexões", 0),
+        ("Acontecimentos", 0),
+    ]
 
     tool = NoteCategoryCreate(store)
     out = asyncio.run(tool.run(NoteCategoryArguments(name="  Livros "), CTX))
@@ -64,13 +69,14 @@ def test_ideas_and_reflections_exist_and_new_categories_are_checked(
     assert [name for name, _ in asyncio.run(store.categories())] == [
         "Ideias",
         "Reflexões",
+        "Acontecimentos",
         "Livros",
     ]
 
 
 def test_unknown_category_lists_the_existing_ones(tmp_path: Path) -> None:
-    store = SqliteNoteStore(tmp_path / "neoson.db")
-    tool = NoteSave(store, UTC)
+    store = SqliteNoteStore(tmp_path / "neoson.db", UTC)
+    tool = NoteSave(store)
     arguments = NoteSaveArguments(
         category="Sonhos", title="Voar", text="Sonhei que voava.", topics=["sonho"]
     )
@@ -84,6 +90,67 @@ def test_unknown_category_lists_the_existing_ones(tmp_path: Path) -> None:
     assert out.summary.startswith("Nota guardada: #1 [Reflexões]")
 
 
+def test_entries_belong_to_today_or_a_past_day(tmp_path: Path) -> None:
+    store = SqliteNoteStore(tmp_path / "neoson.db", BRT)
+    today = datetime.now(BRT).date()
+    assert save(store, "Acontecimentos", "Ceia", "família").day == today
+    yesterday = today - timedelta(days=1)
+    past = asyncio.run(
+        store.save("Reflexões", "Ontem", "Pensei.", ["vida"], None, day=yesterday)
+    )
+    assert past.day == yesterday
+    with pytest.raises(ValueError, match="ainda não chegou"):
+        asyncio.run(
+            store.save("Ideias", "Amanhã", "x", ["x"], None, day=today + timedelta(1))
+        )
+
+    old = today - timedelta(days=4)
+    arguments = NoteSaveArguments.model_validate(
+        {
+            "category": "Ideias",
+            "title": "App",
+            "text": "x",
+            "topics": ["app"],
+            "day": old.isoformat(),
+        }
+    )
+    out = asyncio.run(NoteSave(store).run(arguments, CTX))
+    assert f"{old:%d/%m/%Y} App" in out.summary
+
+
+def test_old_notes_get_the_day_they_were_written(tmp_path: Path) -> None:
+    db = tmp_path / "neoson.db"
+    note = save(SqliteNoteStore(db, BRT), "Reflexões", "Antiga", "vida")
+    with closing(connect(db)) as c, c:  # como estava antes da migração
+        c.execute(
+            "UPDATE notes SET day = NULL, created_at = ? WHERE id = ?",
+            ("2026-12-24T01:30:00+00:00", note.id),
+        )
+    # 01:30 em UTC ainda é 23/12 no fuso do dono.
+    reopened = asyncio.run(SqliteNoteStore(db, BRT).get(note.id))
+    assert reopened is not None and reopened.day == date(2026, 12, 23)
+
+
+def test_search_by_day_brings_the_whole_day(tmp_path: Path) -> None:
+    store = SqliteNoteStore(tmp_path / "neoson.db", UTC)
+    today = datetime.now(UTC).date()
+    long = " ".join(["palavra"] * 60)
+    asyncio.run(store.save("Acontecimentos", "Ceia", long, ["família"], None))
+    for n in range(6):  # mais que o limite padrão da busca
+        save(store, "Reflexões", f"Paciência {n}", "família")
+    asyncio.run(
+        store.save("Ideias", "Antiga", "Texto.", ["x"], None, day=today - timedelta(1))
+    )
+
+    out = asyncio.run(
+        NoteSearch(store).run(NoteSearchArguments(day=today), CTX)
+    ).summary
+    assert out.index("Ceia") < out.index("Paciência 0") < out.index("Paciência 5")
+    assert "Antiga" not in out
+    assert long in out  # o dia inteiro, sem cortar o texto
+    assert not out.startswith("Categorias")
+
+
 def test_topics_are_required_and_bounded(tmp_path: Path) -> None:
     with pytest.raises(ValidationError):
         NoteSaveArguments(category="Ideias", title="Ideia", text="x", topics=[])
@@ -91,7 +158,7 @@ def test_topics_are_required_and_bounded(tmp_path: Path) -> None:
         NoteSaveArguments(
             category="Ideias", title="Ideia", text="x", topics=list("abcdef")
         )
-    store = SqliteNoteStore(tmp_path / "neoson.db")
+    store = SqliteNoteStore(tmp_path / "neoson.db", UTC)
     with pytest.raises(ValueError, match="assuntos"):
         save(store, "Ideias", "Ideia", "  ", "")
     with pytest.raises(ValueError, match="vazia"):
@@ -100,7 +167,7 @@ def test_topics_are_required_and_bounded(tmp_path: Path) -> None:
 
 def test_notes_with_a_shared_topic_link_across_categories(tmp_path: Path) -> None:
     db, vault = tmp_path / "neoson.db", tmp_path / "vault"
-    store = SqliteNoteStore(db)
+    store = SqliteNoteStore(db, UTC)
     asyncio.run(store.create_category("Livros"))
     japan = save(store, "Ideias", "Viagem ao Japão", "viagem", "Japão")
     travel = save(store, "Reflexões", "Quero viajar mais", "Viagem")
@@ -127,7 +194,7 @@ def test_notes_with_a_shared_topic_link_across_categories(tmp_path: Path) -> Non
 
 def test_deleted_and_renamed_notes_leave_the_vault(tmp_path: Path) -> None:
     db, vault = tmp_path / "neoson.db", tmp_path / "vault"
-    store = SqliteNoteStore(db)
+    store = SqliteNoteStore(db, UTC)
     japan = save(store, "Ideias", "Viagem ao Japão", "viagem")
     travel = save(store, "Reflexões", "Quero viajar mais", "viagem")
     export(db, vault)
@@ -145,7 +212,7 @@ def test_deleted_and_renamed_notes_leave_the_vault(tmp_path: Path) -> None:
 
 def test_text_never_becomes_a_link_image_or_html(tmp_path: Path) -> None:
     db, vault = tmp_path / "neoson.db", tmp_path / "vault"
-    store = SqliteNoteStore(db)
+    store = SqliteNoteStore(db, UTC)
     note = asyncio.run(
         store.save(
             "Ideias",
@@ -165,11 +232,11 @@ def test_text_never_becomes_a_link_image_or_html(tmp_path: Path) -> None:
 
 
 def test_search_read_update_and_delete(tmp_path: Path) -> None:
-    store = SqliteNoteStore(tmp_path / "neoson.db")
+    store = SqliteNoteStore(tmp_path / "neoson.db", UTC)
     japan = save(store, "Ideias", "Viagem ao Japão", "viagem")
     save(store, "Reflexões", "Quero viajar mais", "viagem")
     save(store, "Ideias", "App de hábitos", "rotina")
-    search = NoteSearch(store, UTC)
+    search = NoteSearch(store)
 
     def find(**arguments: object) -> str:
         parsed = NoteSearchArguments.model_validate(arguments)
@@ -179,7 +246,9 @@ def test_search_read_update_and_delete(tmp_path: Path) -> None:
     assert "App de hábitos" not in find(query="japão")
     assert find(category="reflexoes").count("\n") == 0
     assert "#1" in find(topic="Viagem") and "#3" not in find(topic="Viagem")
-    assert find().startswith("Categorias: Ideias (2), Reflexões (1).")
+    assert find().startswith(
+        "Categorias: Ideias (2), Reflexões (1), Acontecimentos (0)."
+    )
     assert find(query="ab") == "Nenhuma nota encontrada."
     full = find(note_id=japan.id)
     assert "Texto de Viagem ao Japão." in full and "Ligada a: #2" in full
@@ -207,7 +276,7 @@ def test_search_read_update_and_delete(tmp_path: Path) -> None:
 
 def test_writes_signal_the_vault_without_text(tmp_path: Path) -> None:
     db, vault = tmp_path / "neoson.db", tmp_path / "vault"
-    store = SqliteNoteStore(db)
+    store = SqliteNoteStore(db, UTC)
     note = save(store, "Ideias", "Viagem ao Japão", "viagem")
     asyncio.run(store.delete(note.id))
     with closing(connect(db)) as c:
@@ -229,10 +298,10 @@ def test_note_writes_are_guarded_like_memory() -> None:
 
 def test_approval_preview_names_the_note_to_change_or_delete(tmp_path: Path) -> None:
     db = tmp_path / "neoson.db"
-    note = save(SqliteNoteStore(db), "Ideias", "Viagem ao Japão", "viagem")
+    note = save(SqliteNoteStore(db, UTC), "Ideias", "Viagem ao Japão", "viagem")
     actions = SqliteActionStore(db)
     for tool in ("note_update", "note_delete"):
         call = ToolCall("c1", tool, {"note_id": note.id})
         assert actions.target(call) == "Viagem ao Japão"
-    asyncio.run(SqliteNoteStore(db).delete(note.id))
+    asyncio.run(SqliteNoteStore(db, UTC).delete(note.id))
     assert actions.target(ToolCall("c1", "note_delete", {"note_id": note.id})) is None

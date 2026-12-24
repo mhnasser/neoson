@@ -1,8 +1,8 @@
-"""Anotações do dono por categoria; notas com assunto em comum se ligam no vault."""
+"""Anotações do dono por categoria e por dia: cada dia vira uma página do Diário."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, tzinfo
+from datetime import date, datetime
 from functools import lru_cache
 from typing import Protocol
 from uuid import UUID
@@ -21,6 +21,7 @@ class Note:
     topics: tuple[str, ...]
     created_at: datetime
     updated_at: datetime
+    day: date  # o dia do Diário, no fuso do dono
 
 
 class NoteStore(Protocol):
@@ -39,8 +40,10 @@ class NoteStore(Protocol):
         text: str,
         topics: Sequence[str],
         session_id: UUID | None,
+        day: date | None = None,
     ) -> Note:
-        """`ValueError` se a categoria não existe."""
+        """`day` é hoje se faltar; `ValueError` se a categoria não existe ou o dia
+        ainda não chegou."""
         ...
 
     async def update(
@@ -66,6 +69,7 @@ class NoteStore(Protocol):
         category: str | None = None,
         topic: str | None = None,
         limit: int = 5,
+        day: date | None = None,
     ) -> Sequence[Note]: ...
 
     async def related(self, note: Note) -> Sequence[tuple[Note, tuple[str, ...]]]:
@@ -106,9 +110,8 @@ def related(
     return found[::-1][:limit]
 
 
-def note_line(note: Note, zone: tzinfo) -> str:
-    day = f"{note.created_at.astimezone(zone):%d/%m/%Y}"
+def note_line(note: Note) -> str:
     return (
-        f"#{note.id} [{note.category}] {day} {note.title}"
+        f"#{note.id} [{note.category}] {note.day:%d/%m/%Y} {note.title}"
         f" (assuntos: {', '.join(note.topics)})"
     )

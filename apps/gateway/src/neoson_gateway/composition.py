@@ -704,7 +704,7 @@ def build_tools(
     }[settings.personal_write_provider]
     tasks = SqliteTaskStore(settings.db_path)
     goals = SqliteGoalStore(settings.db_path)
-    notes = SqliteNoteStore(settings.db_path)
+    notes = SqliteNoteStore(settings.db_path, ZoneInfo(settings.timezone))
     autonomy = SqliteAutonomy(settings.db_path)
     functions = SqliteFunctionRequests(settings.db_path)
     game = SqliteGameStore(settings.db_path)
@@ -753,10 +753,10 @@ def build_tools(
         GoalCreate(goals),
         GoalUpdate(goals),
         GoalList(goals),
-        NoteSave(notes, ZoneInfo(settings.timezone)),
-        NoteUpdate(notes, ZoneInfo(settings.timezone)),
+        NoteSave(notes),
+        NoteUpdate(notes),
         NoteDelete(notes),
-        NoteSearch(notes, ZoneInfo(settings.timezone)),
+        NoteSearch(notes),
         NoteCategoryCreate(notes),
         DecisionRecord(autonomy),
         InitiativeFeedback(autonomy, clock),
