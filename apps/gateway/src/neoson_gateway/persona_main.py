@@ -12,6 +12,7 @@ import asyncio
 import json
 import re
 import sys
+import unicodedata
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from difflib import unified_diff
@@ -34,7 +35,11 @@ MAX_GROWTH = 1.5
 PRIVATE = re.compile(r"\S+@\S+\.\S+|https?://|\d[\d .-]{7,}\d")
 # Os valores não evoluem sozinhos (ADR-023): mudar esta seção é um PR escrito à mão.
 VALUES = "## Valores e limites"
-PROPER = re.compile(r"\b[A-ZÀ-Ý][a-zà-ÿ]{2,}\b")
+# Nomes, siglas e nomes curtos: palavra que começa com maiúscula.
+PROPER = re.compile(r"\b[A-ZÀ-Ý][\wÀ-ÿ]+\b")
+WORD = re.compile(r"\w+")
+# Sem teto prático: o portão confere todos os fatos ativos.
+ALL_FACTS = 100_000
 SYSTEM = (
     "Você revisa a própria persona, um arquivo Markdown público. Responda somente "
     'JSON: {"persona": "arquivo completo", "changes": ["mudança, numa frase"], '
@@ -73,20 +78,23 @@ def section(text: str, heading: str) -> str:
     return "\n".join(lines[start:end]).strip()
 
 
+def _fold(text: str) -> str:
+    return unicodedata.normalize("NFC", text).casefold()
+
+
 def private_terms(texts: Collection[str], base: str) -> set[str]:
-    """Nomes próprios dos dados do dono que a persona atual não usa."""
-    return {w for t in texts for w in PROPER.findall(t) if w not in base}
+    """Nomes próprios dos dados do dono que a persona atual não usa (sem caixa)."""
+    known = set(WORD.findall(_fold(base)))
+    return {_fold(w) for t in texts for w in PROPER.findall(t) if _fold(w) not in known}
 
 
 def problems(base: str, candidate: str, private: Collection[str] = ()) -> list[str]:
     """O que impede a candidata de seguir para a preservação e o PR."""
     found: list[str] = []
-    titles = iter(headings(candidate))
-    # Os títulos da atual, como linhas exatas e na mesma ordem (novos podem entrar).
-    for heading in headings(base):
-        if heading not in titles:
-            found.append(f"falta o título '{heading}' (ou mudou de ordem)")
-            break
+    # Os mesmos títulos, linha a linha e na mesma ordem: nenhuma seção nova, que
+    # poderia repetir ou contradizer a de valores.
+    if headings(candidate) != headings(base):
+        found.append("os títulos mudaram (todo título da atual, sem novos, na ordem)")
     if section(candidate, VALUES) != section(base, VALUES):
         found.append("a seção de valores e limites mudou")
     if "NeoSon" not in candidate:
@@ -95,7 +103,8 @@ def problems(base: str, candidate: str, private: Collection[str] = ()) -> list[s
         found.append("cresceu demais para uma revisão")
     if PRIVATE.search(candidate):
         found.append("parece ter contato, endereço ou documento")
-    leaked = sorted(w for w in private if re.search(rf"\b{re.escape(w)}\b", candidate))
+    words = set(WORD.findall(_fold(candidate)))
+    leaked = sorted(w for w in private if w in words)
     if leaked:
         found.append(f"traz {len(leaked)} nome(s) dos dados do dono")
     return found
@@ -190,7 +199,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 async def _owner_texts(
     memory: SqliteCuratedMemory, profile: SqliteOwnerProfile
 ) -> list[str]:
-    facts = [f.content for f in await memory.active(MAX_FACTS) if f.namespace == "user"]
+    """Todos os fatos ativos (do dono e as reflexões, que podem citá-lo) e o perfil."""
+    facts = [f.content for f in await memory.active(ALL_FACTS)]
     return facts + [item.content for item in await profile.items()]
 
 

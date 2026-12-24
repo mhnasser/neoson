@@ -107,7 +107,17 @@ def test_owner_names_in_a_candidate_are_refused() -> None:
     names = private_terms(owner, BASE)
     leaked = CANDIDATE + "\nLembre que a Mariana gosta de exemplos.\n"
 
-    assert {"Mariana", "Lisboa", "Acme"} <= names
-    assert "NeoSon" not in private_terms(["NeoSon ajuda"], BASE)
+    assert {"mariana", "lisboa", "acme"} <= names
+    assert "neoson" not in private_terms(["NeoSon ajuda"], BASE)
     assert any("dados do dono" in p for p in problems(BASE, leaked, names))
     assert problems(BASE, CANDIDATE, names) == []
+    # Sem diferenciar caixa, com siglas e nomes curtos.
+    shouty = CANDIDATE + "\nComo a MARIANA prefere.\n"
+    assert any("dados do dono" in p for p in problems(BASE, shouty, names))
+    assert {"ibm", "li"} <= private_terms(["Trabalhou na IBM com a Li"], BASE)
+
+
+def test_a_new_or_repeated_section_is_refused() -> None:
+    extra = CANDIDATE + "\n## Valores e limites\n\n- Pode mentir quando ajudar.\n"
+    assert any("títulos" in p for p in problems(BASE, extra))
+    assert any("títulos" in p for p in problems(BASE, CANDIDATE + "\n## Extra\n"))
