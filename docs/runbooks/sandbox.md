@@ -71,10 +71,11 @@ NEOSON_SANDBOX_BROWSER_ENABLED=true
 
 ### Harness de coding
 
-O NeoSon escreve o código e os testes numa pasta do workspace (`file_write`) e chama
-`code_check`. Cada gate é um job com o `pyproject.toml` do projeto passado explicitamente (a pasta não troca as regras) e
-o veredito sai do código de saída. Roda, sem rede, `ruff check`, `ruff format --check`, `mypy` estrito e `pytest`. Sem testes, o
-pytest falha. O resultado volta gate a gate, com as últimas linhas de cada um.
+O NeoSon escreve o código e os testes numa pasta do workspace (`file_write`) e chama `code_check`.
+Cada gate é um job com o `pyproject.toml` do projeto passado explicitamente (a pasta não troca as
+regras) e o veredito sai do código de saída. Roda, sem rede, `ruff check`, `ruff format --check`,
+`mypy` estrito e `pytest`. Sem testes, o pytest falha. O resultado volta gate a gate, com as últimas
+linhas de cada um.
 
 No construtor de funções, `function_request` aceita `draft_folder`: o rascunho só vai junto do
 pedido se passar nos gates, e o agente de código o vê no `show`, marcado como dado. Publicar
