@@ -1,5 +1,7 @@
 import asyncio
 import io
+import shutil
+import sys
 from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
@@ -10,7 +12,11 @@ from fastapi.testclient import TestClient
 from neoson_core.engine.tools import ToolContext
 from neoson_core.media.assets import MediaAssetStore
 from neoson_core.media.generation import TextRegion
-from neoson_core.media.stickers import render_sticker
+from neoson_core.media.stickers import (
+    StickerError,
+    render_animated_sticker,
+    render_sticker,
+)
 from neoson_core.media.studio import StudioDraftStore
 from neoson_core.tools.media import (
     StickerBatch,
@@ -525,6 +531,60 @@ def test_studio_band_text_is_honored_without_vision(tmp_path: Path) -> None:
     result = studio.do(operation="text", text="oi", layout="band", theme="black")
     assert vision.calls == 0 and not result.unmetered
     assert studio.image(result).height > 512
+
+
+def _fake_ffmpeg(tmp_path: Path, bytes_per_quality: int) -> tuple[list[str], Path]:
+    """Grava um arquivo proporcional à qualidade e anota cada tentativa."""
+    script, log = tmp_path / "ffmpeg.py", tmp_path / "log.txt"
+    script.write_text(
+        "import sys\n"
+        "args = sys.argv[1:]\n"
+        "quality = int(args[args.index('-quality') + 1])\n"
+        f"open({str(log)!r}, 'a').write(f'{{quality}} ')\n"
+        f"open(args[-1], 'wb').write(b'x' * quality * {bytes_per_quality})\n",
+        encoding="utf-8",
+    )
+    return [sys.executable, str(script)], log
+
+
+def test_animated_sticker_lowers_quality_only_until_it_fits(tmp_path: Path) -> None:
+    ffmpeg, log = _fake_ffmpeg(tmp_path, 10)
+    assert len(render_animated_sticker(b"gif", ffmpeg=ffmpeg, max_bytes=800)) == 750
+    assert log.read_text() == "75 "
+
+    log.unlink()
+    assert len(render_animated_sticker(b"gif", ffmpeg=ffmpeg, max_bytes=300)) == 250
+    assert log.read_text() == "75 50 25 "
+
+    with pytest.raises(StickerError, match="limite de tamanho"):
+        render_animated_sticker(b"gif", ffmpeg=ffmpeg, max_bytes=10)
+
+
+def test_animated_sticker_reports_a_broken_input(tmp_path: Path) -> None:
+    script = tmp_path / "ffmpeg.py"
+    script.write_text("raise SystemExit(1)", encoding="utf-8")
+    with pytest.raises(StickerError, match="figurinha animada"):
+        render_animated_sticker(b"x", ffmpeg=[sys.executable, str(script)])
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg não instalado")
+def test_animated_sticker_from_a_real_gif_fits_and_keeps_transparency(
+    tmp_path: Path,
+) -> None:
+    image_type = pytest.importorskip("PIL.Image")
+    frames = [
+        image_type.effect_noise((320, 160), 40 + 20 * i).convert("RGB")
+        for i in range(12)
+    ]
+    source = io.BytesIO()
+    frames[0].save(
+        source, format="GIF", save_all=True, append_images=frames[1:], duration=100
+    )
+    data = render_animated_sticker(source.getvalue())
+    image = image_type.open(io.BytesIO(data))
+    assert image.format == "WEBP" and image.size == (512, 512) and image.n_frames > 1
+    assert len(data) <= 500 * 1024
+    assert image.convert("RGBA").getpixel((256, 2))[3] == 0
 
 
 class FakeImageProvider:

@@ -3,7 +3,7 @@
 import io
 from collections.abc import Sequence
 from pathlib import Path
-from subprocess import DEVNULL, PIPE, run
+from subprocess import DEVNULL, PIPE, TimeoutExpired, run
 from typing import Any, Literal
 
 from neoson_core.media.generation import TextRegion
@@ -375,7 +375,6 @@ def render_animated_sticker(
     source: bytes,
     *,
     input_suffix: str = ".gif",
-    caption: str | None = None,
     max_seconds: float = 6.0,
     fps: int = 12,
     size: int = 512,
@@ -392,39 +391,46 @@ def render_animated_sticker(
         )
         output = root / "sticker.webp"
         incoming.write_bytes(source)
-        filter_graph = (
-            f"fps={fps},scale={size}:{size}:force_original_aspect_ratio=decrease,"
-            f"pad={size}:{size}:(ow-iw)/2:(oh-ih)/2:color=black@0,format=rgba"
-        )
-        extracted = [
-            *ffmpeg,
-            "-y",
-            "-v",
-            "error",
-            "-t",
-            str(max_seconds),
-            "-i",
-            str(incoming),
-            "-vf",
-            filter_graph,
-            "-an",
-            "-c:v",
-            "libwebp",
-            "-loop",
-            "0",
-            "-lossless",
-            "1",
-            str(output),
-        ]
-        result = run(extracted, stdout=PIPE, stderr=DEVNULL, check=False, timeout=30)
-        if result.returncode != 0 or not output.exists():
-            raise StickerError("O GIF/video nao pode virar figurinha animada.")
-        data = output.read_bytes()
-        if len(data) > max_bytes:
-            raise StickerError("A figurinha animada ficou acima do limite de tamanho.")
-        if caption:
-            raise StickerError("Texto em figurinha animada ainda nao esta disponivel.")
-        return data
+        # Com perdas: sem perdas, qualquer GIF com movimento passa do limite.
+        slow = min(fps, 8)
+        for quality, rate in ((75, fps), (50, fps), (25, fps), (25, slow), (5, slow)):
+            command = [
+                *ffmpeg,
+                "-y",
+                "-v",
+                "error",
+                "-t",
+                str(max_seconds),
+                "-i",
+                str(incoming),
+                "-vf",
+                f"fps={rate},"
+                f"scale={size}:{size}:force_original_aspect_ratio=decrease,"
+                f"format=yuva420p,"
+                f"pad={size}:{size}:(ow-iw)/2:(oh-ih)/2:color=black@0",
+                "-an",
+                "-c:v",
+                "libwebp",
+                "-loop",
+                "0",
+                "-quality",
+                str(quality),
+                str(output),
+            ]
+            try:
+                result = run(
+                    command, stdout=PIPE, stderr=DEVNULL, check=False, timeout=30
+                )
+            except (OSError, TimeoutExpired):
+                raise StickerError(
+                    "Não consegui converter o GIF/vídeo em figurinha animada."
+                ) from None
+            if result.returncode != 0 or not output.exists():
+                raise StickerError("O GIF/video nao pode virar figurinha animada.")
+            data = output.read_bytes()
+            if len(data) <= max_bytes:
+                return data
+    raise StickerError("A figurinha animada ficou acima do limite de tamanho.")
 
 
 def _plain_sticker(image: Any, size: int, image_type: Any, filter_type: Any) -> Any:

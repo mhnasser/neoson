@@ -149,7 +149,9 @@ class StickerCreate(Tool[StickerCreateArguments]):
             if arguments.edit_prompt and self._provider is not None:
                 source = await self._provider.edit(source, arguments.edit_prompt)
             if arguments.animated:
-                result = render_animated_sticker(
+                # Alguns segundos de FFmpeg: fora do laço de eventos.
+                result = await asyncio.to_thread(
+                    render_animated_sticker,
                     source,
                     input_suffix=_suffix(asset.file_name),
                 )
