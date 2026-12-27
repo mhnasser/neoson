@@ -1035,6 +1035,7 @@ class _Run:
             session_id=self.context.session_id,
             # Tarefa de fundo, sem ninguém olhando: sandbox sem rede e web só da lista.
             offline=self.channel == "task",
+            deadline=self.context.deadline,
         )
 
     async def execute(self, tools: ToolCatalog, call: ToolCall) -> ToolResult:

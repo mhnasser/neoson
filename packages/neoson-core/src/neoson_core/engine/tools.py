@@ -91,6 +91,10 @@ class RiskLevel(StrEnum):
     FORBIDDEN = "forbidden"
 
 
+# Reserva da execução para o modelo responder depois de um job longo.
+ANSWER_SECONDS = 15
+
+
 @dataclass(frozen=True, slots=True)
 class ToolContext:
     run_id: UUID
@@ -98,6 +102,14 @@ class ToolContext:
     action_id: UUID | None = None
     # Tarefa de fundo, sem ninguém olhando: o sandbox roda sem rede (nada sai).
     offline: bool = False
+    deadline: datetime | None = None
+
+    def job_seconds(self, wanted: int) -> int:
+        """Tempo de um job que ainda deixa a execução responder com o resultado."""
+        if self.deadline is None:
+            return wanted
+        left = (self.deadline - datetime.now(UTC)).total_seconds() - ANSWER_SECONDS
+        return max(1, min(wanted, int(left)))
 
 
 class ToolRejected(Exception):

@@ -108,7 +108,7 @@ class _Browser[ArgsT: BaseModel](Tool[ArgsT]):
                 "browser",
                 url,
                 content=json.dumps(spec),
-                timeout=TIMEOUT,
+                timeout=context.job_seconds(TIMEOUT),
                 network=not context.offline,
             )
         except SandboxBusy:

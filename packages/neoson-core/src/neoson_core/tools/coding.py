@@ -74,7 +74,7 @@ async def check(
             context.session_id,
             "shell",
             GATE.format(folder=folder, command=command),
-            timeout=120,
+            timeout=context.job_seconds(120),
             network=False,
         )
     return report(results)

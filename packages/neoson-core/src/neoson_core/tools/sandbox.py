@@ -13,7 +13,6 @@ import sys
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, nullcontext, suppress
 from time import monotonic
-from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -173,15 +172,22 @@ class _SandboxTool[ArgsT: BaseModel](Tool[ArgsT]):
         self.runner = runner
 
     async def _run(
-        self, context: ToolContext, kind: Kind, value: str, **options: Any
+        self,
+        context: ToolContext,
+        kind: Kind,
+        value: str,
+        *,
+        timeout: int,
+        content: str = "",
     ) -> ToolOutput:
         try:
             result = await self.runner.run(
                 context.session_id,
                 kind,
                 value,
+                content=content,
+                timeout=context.job_seconds(timeout),
                 network=not context.offline,
-                **options,
             )
         except SandboxBusy:
             return ToolOutput(summary=BUSY)

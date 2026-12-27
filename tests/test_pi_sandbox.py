@@ -4,6 +4,7 @@ import asyncio
 import json
 import shutil
 import subprocess
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,8 +12,15 @@ import pytest
 from conftest import FakeSandbox
 
 from infra import sandbox_run
+from neoson_core.engine import AgentLoop, Budget, RunStatus, UserMessage
 from neoson_core.engine.sandbox import SandboxBusy, VoiceGate
 from neoson_core.engine.tools import NO_VOICE_TOOLS, ToolContext, from_outside
+from neoson_core.memory.session_store import SqliteConversationStore
+from neoson_core.providers.fake import ScriptedProvider, call_tool, reply
+from neoson_core.routing.rules import RulesRouter
+from neoson_core.tools.browser import BrowserRead
+from neoson_core.tools.coding import CodeCheck
+from neoson_core.tools.registry import ToolRegistry
 from neoson_core.tools.sandbox import (
     BUSY,
     NO_REPLY,
@@ -265,11 +273,13 @@ def test_background_tasks_run_offline_and_ipv6_is_off() -> None:
 class Spy:
     def __init__(self) -> None:
         self.network: list[bool] = []
+        self.timeouts: list[int] = []
 
     async def run(self, session_id, kind, value, **options):  # type: ignore[no-untyped-def]
         from neoson_core.engine.sandbox import SandboxResult
 
         self.network.append(options["network"])
+        self.timeouts.append(options["timeout"])
         return SandboxResult(0, "ok", "")
 
 
@@ -286,6 +296,45 @@ def test_the_tool_passes_offline_from_the_context() -> None:
     )
 
     assert spy.network == [True, False]
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("shell_run", {"command": "sleep 120", "timeout": 120}),
+        ("python_run", {"code": "while True: pass", "timeout": 120}),
+        ("code_check", {"folder": "rascunho"}),
+        ("browser_read", {"url": "https://example.com"}),
+    ],
+)
+def test_a_job_ends_in_time_for_the_answer(
+    tmp_path: Path, name: str, arguments: dict[str, object]
+) -> None:
+    spy = Spy()
+    agent = AgentLoop(
+        ScriptedProvider([call_tool(name, arguments, "c1"), reply("Fim.")]),
+        RulesRouter("balanced"),
+        Budget(5, 60),
+        tools=ToolRegistry(
+            [ShellRun(spy), PythonRun(spy), CodeCheck(spy), BrowserRead(spy)]
+        ),
+        store=SqliteConversationStore(tmp_path / "neoson.db"),
+    )
+
+    result = asyncio.run(agent.run(UserMessage("Rode", channel="http")))
+
+    assert result.status is RunStatus.COMPLETED
+    assert spy.timeouts and all(1 <= seconds <= 45 for seconds in spy.timeouts)
+
+
+def test_a_short_job_keeps_the_time_it_asked_for() -> None:
+    now = datetime.now(UTC)
+    run = ToolContext(uuid4(), uuid4(), deadline=now + timedelta(seconds=100))
+    late = ToolContext(uuid4(), uuid4(), deadline=now + timedelta(seconds=5))
+
+    assert run.job_seconds(30) == 30
+    assert late.job_seconds(30) == 1
+    assert context().job_seconds(120) == 120
 
 
 def test_the_wrapper_cuts_a_flood_and_kills_the_unit(

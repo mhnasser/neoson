@@ -23,7 +23,8 @@ seguintes condições:
   públicos por um `resolv.conf` próprio, porque o da Pi aponta para o roteador.
 - **Tarefas de fundo:** rodam sem rede nenhuma, porque ninguém está olhando.
 - **Limites:** 512 MB de memória (1 GB e até 256 tarefas no navegador), até 120 s por job, um
-  núcleo, `Nice=15` e disco em prioridade baixa.
+  núcleo, `Nice=15` e disco em prioridade baixa. O job também para uns 15 s antes do prazo da
+  execução, para o NeoSon responder com o que ele já mostrou.
 - **Voz primeiro:** um job novo espera a fala terminar, e os que estão rodando ficam congelados
   durante um turno de voz. As ferramentas não são oferecidas na voz.
 - **Saída:** é conteúdo de fora. Trava as escritas internas na mesma execução e volta cortada se
