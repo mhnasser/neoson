@@ -40,7 +40,9 @@ class Calendar:
     def __init__(self, *items: CalendarItem) -> None:
         self.items, self.calls, self.down = list(items), 0, False
 
-    async def list_events(self, day: date, limit: int) -> ReadPage[CalendarItem]:
+    async def list_events(
+        self, day: date, limit: int, days: int = 1
+    ) -> ReadPage[CalendarItem]:
         self.calls += 1
         if self.down:
             raise RuntimeError("Outlook fora")

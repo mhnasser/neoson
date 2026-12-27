@@ -1,7 +1,7 @@
 import asyncio
 import os
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode
 from uuid import uuid4
@@ -127,6 +127,24 @@ def test_fake_reports_simulation_and_truncation() -> None:
     mail = asyncio.run(reader.list_mail(1))
     assert mail.simulated and mail.truncated and len(mail.items) == 1
     assert not asyncio.run(reader.list_events(date(2026, 10, 23), 10)).items
+
+
+def test_calendar_reads_a_week_in_one_call() -> None:
+    days = [NOW + timedelta(days=n) for n in (-1, 0, 6, 7)]
+    events = tuple(CalendarItem(f"e{d.day}", "Aula", d, d) for d in days)
+    tools = ToolRegistry([CalendarList(FakePersonalReader(events))])
+
+    def ids(**arguments: object) -> list[str]:
+        call = ToolCall("c", "calendar_list", {"day": "2026-10-22", **arguments})
+        tools.check(call)
+        result = asyncio.run(tools.execute(call, CONTEXT))
+        return [e.id for e in events if f'"{e.id}"' in result.summary]
+
+    assert ids() == ["e22"]
+    assert ids(days=7) == ["e22", "e28"]
+    for days_asked in (0, 32, "7"):
+        with pytest.raises(ToolRejected):
+            ids(days=days_asked)
 
 
 def test_provider_requires_explicit_configuration_and_changes_runtime() -> None:

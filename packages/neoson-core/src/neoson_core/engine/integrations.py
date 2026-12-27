@@ -52,7 +52,9 @@ class ReadPage[T]:
 
 
 class CalendarReader(Protocol):
-    async def list_events(self, day: date, limit: int) -> ReadPage[CalendarItem]: ...
+    async def list_events(
+        self, day: date, limit: int, days: int = 1
+    ) -> ReadPage[CalendarItem]: ...
 
 
 class EmailReader(Protocol):

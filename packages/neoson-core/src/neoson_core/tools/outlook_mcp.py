@@ -200,11 +200,13 @@ class OutlookMCP:
                 raise IntegrationError("keyring_locked") from None
             raise
 
-    async def list_events(self, day: date, limit: int) -> ReadPage[CalendarItem]:
+    async def list_events(
+        self, day: date, limit: int, days: int = 1
+    ) -> ReadPage[CalendarItem]:
         if not 1 <= limit <= 50:
             raise IntegrationError("request")
         start = datetime.combine(day, time(), self.zone)
-        end = datetime.combine(day + timedelta(days=1), time(), self.zone)
+        end = datetime.combine(day + timedelta(days=days), time(), self.zone)
         async with self._operation() as peer:
             body = await peer.call(
                 "outlook_list_events",

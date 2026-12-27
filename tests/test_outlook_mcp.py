@@ -63,6 +63,13 @@ def test_stdio_reads_project_metadata_and_preserve_timezones(
     assert next(c["payload"] for c in calls if c["name"] == "calendar")[
         "after"
     ].endswith("-03:00")
+    asyncio.run(client.list_events(date(2026, 11, 28), 5, days=7))
+    calls = json.loads((tmp_path / "calls.json").read_text(encoding="utf-8"))["calls"]
+    week = [c["payload"] for c in calls if c["name"] == "calendar"][-1]
+    assert (week["after"], week["before"]) == (
+        "2026-11-28T00:00:00-03:00",
+        "2026-12-05T00:00:00-03:00",
+    )
 
 
 @pytest.mark.parametrize(

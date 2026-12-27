@@ -50,7 +50,15 @@ class MailListArguments(BaseModel):
 
 
 class CalendarReadArguments(MailListArguments):
-    day: date = Field(description="Dia a consultar no formato AAAA-MM-DD.")
+    limit: int = Field(default=50, ge=1, le=50, strict=True)
+    day: date = Field(description="Primeiro dia a consultar, no formato AAAA-MM-DD.")
+    days: int = Field(
+        default=1,
+        ge=1,
+        le=31,
+        strict=True,
+        description="Quantos dias seguidos consultar de uma vez; 7 para uma semana.",
+    )
 
 
 def failed(error: IntegrationError) -> ToolOutput:
@@ -80,7 +88,8 @@ def output(
 class CalendarList(Tool[CalendarReadArguments]):
     name = "calendar_list"
     description = (
-        "Consulta os compromissos de um dia, com limite de resultados; "
+        "Consulta os compromissos de um dia ou de vários dias seguidos (days) numa "
+        "única chamada, com limite de resultados; "
         "series=true marca uma data de compromisso que se repete."
     )
     risk = RiskLevel.READ
@@ -93,7 +102,9 @@ class CalendarList(Tool[CalendarReadArguments]):
         self, arguments: CalendarReadArguments, context: ToolContext
     ) -> ToolOutput:
         try:
-            page = await self.reader.list_events(arguments.day, arguments.limit)
+            page = await self.reader.list_events(
+                arguments.day, arguments.limit, arguments.days
+            )
         except IntegrationError as error:
             return failed(error)
         return output(

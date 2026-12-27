@@ -127,9 +127,11 @@ class MicrosoftPersonalReader:
         if any(dict(values).get(key) != value for key, value in params.items()):
             raise IntegrationError("response")
 
-    async def list_events(self, day: date, limit: int) -> ReadPage[CalendarItem]:
+    async def list_events(
+        self, day: date, limit: int, days: int = 1
+    ) -> ReadPage[CalendarItem]:
         start = datetime.combine(day, time(), self.zone)
-        end = datetime.combine(day + timedelta(days=1), time(), self.zone)
+        end = datetime.combine(day + timedelta(days=days), time(), self.zone)
         rows, truncated = await self._pages(
             CALENDAR_PATH,
             {

@@ -12,7 +12,9 @@ from neoson_core.engine.integrations import (
 
 
 class DisabledPersonalReader:
-    async def list_events(self, day: date, limit: int) -> ReadPage[CalendarItem]:
+    async def list_events(
+        self, day: date, limit: int, days: int = 1
+    ) -> ReadPage[CalendarItem]:
         raise IntegrationError("disabled")
 
     async def list_mail(self, limit: int) -> ReadPage[MailItem]:
@@ -44,8 +46,11 @@ class FakePersonalReader:
             (MailItem("demo-mail", "Mensagem simulada", "Remetente fictício", now),),
         )
 
-    async def list_events(self, day: date, limit: int) -> ReadPage[CalendarItem]:
-        events = tuple(e for e in self.events if e.start.date() == day)
+    async def list_events(
+        self, day: date, limit: int, days: int = 1
+    ) -> ReadPage[CalendarItem]:
+        last = day + timedelta(days=days - 1)
+        events = tuple(e for e in self.events if day <= e.start.date() <= last)
         return ReadPage(events[:limit], len(events) > limit, simulated=True)
 
     async def list_mail(self, limit: int) -> ReadPage[MailItem]:
