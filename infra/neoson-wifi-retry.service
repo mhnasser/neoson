@@ -1,0 +1,11 @@
+# O NetworkManager desiste da rede depois de uma falha "no-secrets" (roteador
+# reiniciando, por exemplo) e só volta a tentar com um pedido explícito.
+[Unit]
+Description=NeoSon: reconecta o Wi-Fi parado
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+Environment=LC_ALL=C
+ExecCondition=/bin/sh -c 'nmcli -t -f DEVICE,STATE device | grep -qx wlan0:disconnected'
+ExecStart=/usr/bin/nmcli --wait 60 device connect wlan0

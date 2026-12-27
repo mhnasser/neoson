@@ -152,3 +152,23 @@ O áudio pode conter vozes reais: mantenha todo o corpus fora do Git.
 
 Os testes usam processos PipeWire simulados. Instalação, boot e captura reais
 precisam ser conferidos no equipamento; testes isolados não comprovam hardware.
+
+## Reconexão do Wi-Fi
+
+Quando o roteador reinicia, o NetworkManager pode tratar a recusa como senha ausente
+(`no-secrets`) e parar de tentar até alguém reiniciar a máquina. O timer
+`neoson-wifi-retry` confere a cada 5 minutos e pede a reconexão só se `wlan0` estiver
+em `disconnected`; Wi-Fi conectado, conectando ou desligado de propósito fica como está.
+Não ajuda quando o Wi-Fi está conectado e a internet é que caiu.
+
+São unidades do sistema, fora do `install.py`, e pedem sudo:
+
+```bash
+sudo install -m 644 infra/neoson-wifi-retry.service infra/neoson-wifi-retry.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now neoson-wifi-retry.timer
+```
+
+Conferir: `systemctl list-timers neoson-wifi-retry.timer` e
+`journalctl -u neoson-wifi-retry`. Remover:
+`sudo systemctl disable --now neoson-wifi-retry.timer` e apagar os dois arquivos.
