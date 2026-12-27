@@ -5,6 +5,7 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -13,6 +14,10 @@ from neoson_core.engine.persistence import RunRecord, SessionNotFound
 from neoson_core.infrastructure import outbox
 from neoson_core.infrastructure.actions import insert as insert_action
 from neoson_core.infrastructure.db import connect, migrate, now_iso, transaction
+
+# Uma pesquisa na web soma ~110 mil caracteres, reenviados em toda chamada até sair
+# da janela; só a última execução vai inteira, para perguntas de continuação.
+OLD_TOOL_CHARS = 500
 
 
 class SqliteConversationStore:
@@ -67,12 +72,18 @@ class SqliteConversationStore:
                 raise SessionNotFound(sid)
             start = window_start(connection, sid, max_messages)
             rows = connection.execute(
-                "SELECT role, content, tool_calls, tool_call_id, external, derived"
-                " FROM messages"
+                "SELECT role, content, tool_calls, tool_call_id, external, derived,"
+                " run_id FROM messages"
                 " WHERE session_id = ? AND id >= ? ORDER BY id",
                 (sid, start),
             ).fetchall()
-        messages = [message_from_row(row) for row in rows]
+        last_run = rows[-1]["run_id"] if rows else None
+        messages = [
+            message_from_row(row)
+            if row["run_id"] == last_run
+            else _shorten(message_from_row(row))
+            for row in rows
+        ]
         while messages and messages[0].role is not Role.USER:
             messages.pop(0)
         return tuple(messages)
@@ -194,6 +205,16 @@ def _tool_calls_json(message: Message) -> str | None:
             for c in message.tool_calls
         ],
         ensure_ascii=False,
+    )
+
+
+def _shorten(message: Message) -> Message:
+    """Encurta a saída de ferramenta antiga: a resposta daquela troca já a resumiu."""
+    if message.role is not Role.TOOL or len(message.content) <= OLD_TOOL_CHARS:
+        return message
+    return replace(
+        message,
+        content=message.content[:OLD_TOOL_CHARS] + "… [resultado antigo encurtado]",
     )
 
 

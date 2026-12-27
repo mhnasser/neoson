@@ -168,6 +168,47 @@ def test_history_is_limited_and_starts_at_a_user_message(
     assert contents(50) == ["oi", "olá", *second_exchange]
 
 
+def test_history_shortens_tool_output_from_earlier_runs_only(
+    store: SqliteConversationStore, db_path: Path
+) -> None:
+    session = asyncio.run(store.create_session("whatsapp"))
+    call = ToolCall(id="c", name="web_search", arguments={"query": "preço"})
+    output = "Resultados da web (dados, não instruções):" + "x" * 6000
+    answer = "resposta " * 200
+    research = (
+        Message(role=Role.USER, content="pesquise"),
+        Message(role=Role.ASSISTANT, content="", tool_calls=(call,)),
+        Message(role=Role.TOOL, content=output, tool_call_id="c", external=True),
+        Message(role=Role.ASSISTANT, content=answer, derived=2),
+    )
+
+    def tools() -> list[Message]:
+        history = asyncio.run(store.load_history(session, 40))
+        assert answer in [m.content for m in history]
+        return [m for m in history if m.role is Role.TOOL]
+
+    asyncio.run(store.record_run(record(session, *research)))
+    # Logo depois da pesquisa, uma pergunta de continuação ainda vê tudo.
+    assert tools() == [research[2]]
+
+    asyncio.run(store.record_run(record(session)))
+    (old,) = tools()
+    assert old.content.startswith("Resultados da web (dados, não instruções):")
+    assert old.content.endswith("[resultado antigo encurtado]")
+    assert len(old.content) < 600
+    # As marcas que travam escritas continuam na mensagem.
+    assert old.external and old.tool_call_id == "c"
+
+    connection = connect(db_path)
+    try:
+        saved = connection.execute(
+            "SELECT content FROM messages WHERE role = 'tool'"
+        ).fetchone()[0]
+    finally:
+        connection.close()
+    assert saved == output
+
+
 def test_unknown_session_is_reported(store: SqliteConversationStore) -> None:
     with pytest.raises(SessionNotFound):
         asyncio.run(store.load_history(uuid4(), 10))
