@@ -1,5 +1,6 @@
 """Outlook MCP: metadados e efeitos aprovados, sem expor o catálogo do servidor."""
 
+import asyncio
 import json
 import re
 from collections.abc import AsyncIterator, Sequence
@@ -44,6 +45,27 @@ ALLOWED_TOOLS = frozenset(
         "outlook_move_message",
     }
 )
+
+
+async def keyring_locked() -> bool:
+    """Depois de um boot, o Secret Service espera a senha e o servidor não responde."""
+    try:
+        process = await asyncio.create_subprocess_exec(
+            "busctl",
+            "--user",
+            "--timeout=3",
+            "get-property",
+            "org.freedesktop.secrets",
+            "/org/freedesktop/secrets/aliases/default",
+            "org.freedesktop.Secret.Collection",
+            "Locked",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+    except OSError:
+        return False
+    answer, _ = await process.communicate()
+    return answer.strip() == b"b true"
 
 
 def identifier(value: object) -> str:
@@ -162,16 +184,21 @@ class OutlookMCP:
     async def _operation(self) -> AsyncIterator[MCPConnection]:
         if not self.account_id:
             raise IntegrationError("account_binding")
-        async with self.client.session() as peer:
-            status = await peer.call("outlook_auth_status", {})
-            if status.get("authenticated") is not True:
-                raise IntegrationError("credentials")
-            if self.write and status.get("read_only") is not False:
-                raise IntegrationError("permissions")
-            account = await peer.call("outlook_whoami", {})
-            if account_identifier(account.get("id")) != self.account_id:
-                raise IntegrationError("account_binding")
-            yield peer
+        try:
+            async with self.client.session() as peer:
+                status = await peer.call("outlook_auth_status", {})
+                if status.get("authenticated") is not True:
+                    raise IntegrationError("credentials")
+                if self.write and status.get("read_only") is not False:
+                    raise IntegrationError("permissions")
+                account = await peer.call("outlook_whoami", {})
+                if account_identifier(account.get("id")) != self.account_id:
+                    raise IntegrationError("account_binding")
+                yield peer
+        except IntegrationError as error:
+            if error.code in ("timeout", "credentials") and await keyring_locked():
+                raise IntegrationError("keyring_locked") from None
+            raise
 
     async def list_events(self, day: date, limit: int) -> ReadPage[CalendarItem]:
         if not 1 <= limit <= 50:

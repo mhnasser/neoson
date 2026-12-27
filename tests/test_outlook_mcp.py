@@ -17,7 +17,12 @@ from neoson_core.engine.integrations import (
     PersonalEffect,
     Recurrence,
 )
-from neoson_core.tools.outlook_mcp import OutlookMCP, graph_recurrence
+from neoson_core.tools.outlook_mcp import (
+    OutlookMCP,
+    graph_recurrence,
+    keyring_locked,
+)
+from neoson_core.tools.personal_read import ERRORS
 
 SERVER = Path(__file__).parent / "fixtures/outlook_mcp_server.py"
 
@@ -447,6 +452,44 @@ def test_malformed_protocol_does_not_leak_private_payload(
     with pytest.raises(IntegrationError):
         asyncio.run(adapter(tmp_path, "malformed").list_mail(1))
     assert "PRIVATE_PROTOCOL_BODY" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("mode", "locked", "code"),
+    [
+        ("timeout", True, "keyring_locked"),
+        ("unauth", True, "keyring_locked"),
+        ("timeout", False, "timeout"),
+        ("unauth", False, "credentials"),
+    ],
+)
+def test_failure_names_the_locked_keyring_only_when_it_is_locked(
+    tmp_path: Path, monkeypatch: Any, mode: str, locked: bool, code: str
+) -> None:
+    async def state() -> bool:
+        return locked
+
+    monkeypatch.setattr("neoson_core.tools.outlook_mcp.keyring_locked", state)
+    client = adapter(tmp_path, mode)
+    client.client.timeout = 2 if mode == "timeout" else 20
+    with pytest.raises(IntegrationError) as caught:
+        asyncio.run(client.list_mail(1))
+    assert caught.value.code == code and code in ERRORS
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="executável POSIX")
+@pytest.mark.parametrize(
+    ("answer", "locked"), [("b true", True), ("b false", False), ("", False)]
+)
+def test_keyring_state_comes_from_the_secret_service(
+    tmp_path: Path, monkeypatch: Any, answer: str, locked: bool
+) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert not asyncio.run(keyring_locked())  # sem busctl
+    command = tmp_path / "busctl"
+    command.write_text(f"#!/bin/sh\necho '{answer}'\n", encoding="utf-8")
+    command.chmod(0o755)
+    assert asyncio.run(keyring_locked()) is locked
 
 
 def test_operation_timeout_is_bounded(tmp_path: Path) -> None:

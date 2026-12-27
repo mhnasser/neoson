@@ -56,10 +56,11 @@ trancada, para o `neoson-robot-touch` (o rosto em tela cheia cobre a janela de s
 e chama `Secret.Service.unlock_sync` com um `Gio.Cancellable` cancelado após 5
 minutos; o `gcr-prompter` mostra a janela na tela (o ambiente do systemd do usuário
 precisa ter `WAYLAND_DISPLAY`/`DISPLAY`) e o teclado da tela aparece no campo. O
-`ExecStopPost` traz o rosto de volta, destrancado ou não; sem escuta nesse intervalo.
-Sem resposta, o Outlook falha até o próximo pedido. Para pedir de novo sem
-reiniciar: `systemctl --user start neoson-chaveiro` (espera os 75 s) ou rode o script
-com `systemd-run --user` e o mesmo `ExecStopPost`.
+`ExecStopPost` traz o rosto de volta, destrancado ou não; sem escuta nesse
+intervalo. Sem resposta, o Outlook falha até o próximo pedido. Nesse estado o
+NeoSon responde que o chaveiro está bloqueado e pede a senha na tela. Para pedir
+de novo sem reiniciar: `systemctl --user start neoson-chaveiro` (espera os 75 s)
+ou rode o script com `systemd-run --user` e o mesmo `ExecStopPost`.
 
 Se ninguém souber a senha do chaveiro existente, não há como abri-lo: com o
 `gnome-keyring-daemon` parado, renomeie `~/.local/share/keyrings/<nome>.keyring`

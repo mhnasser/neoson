@@ -24,6 +24,8 @@ ERRORS = {
     "approval": "A escrita exige uma ação aprovada pelo fluxo autenticado de revisão.",
     "disabled": "Integração desativada. Selecione um fornecedor explicitamente.",
     "credentials": "Credencial indisponível ou expirada. Refaça o login local.",
+    "keyring_locked": "Agenda e e-mail ficam bloqueados depois que a Raspberry "
+    "reinicia. Digite a senha do chaveiro na tela do robô e peça de novo.",
     "credentials_busy": "Credencial em uso por outro processo. Tente novamente depois.",
     "rate_limit": "Fornecedor limitou as consultas. Tente novamente mais tarde.",
     "timeout": "A consulta ao fornecedor excedeu o prazo.",
