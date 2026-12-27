@@ -213,7 +213,8 @@ class OpenAIImageProvider:
                 model=self._model,
                 image=image,
                 prompt=prompt,
-                size="1024x1024",
+                # Mantém a proporção da foto; um tamanho fixo a deixaria quadrada.
+                size="auto",
             )
             item = next((item for item in (response.data or []) if item.b64_json), None)
             if item is None:

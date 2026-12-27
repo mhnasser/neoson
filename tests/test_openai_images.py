@@ -72,6 +72,7 @@ def test_edit_uses_base64_default_for_current_api() -> None:
     assert asyncio.run(provider.edit(b"source", "remove background")) == b"edited"
     assert "response_format" not in images.edit_calls[0]
     assert images.edit_calls[0]["image"].name == "input.png"
+    assert images.edit_calls[0]["size"] == "auto"
 
 
 def test_vision_analyzes_safe_regions_with_structured_output() -> None:

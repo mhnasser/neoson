@@ -403,12 +403,13 @@ def test_call_and_token_budgets_stop_before_more_calls(tmp_path: Path) -> None:
 def test_timeout_and_invalid_usage_are_unknown_not_free(tmp_path: Path) -> None:
     class Slow:
         async def complete(self, request: LLMRequest) -> LLMResponse:
-            await asyncio.sleep(1)
+            await asyncio.sleep(30)
             return reply("correto")
 
     data = corpus()
+    # O prazo também cobre a preparação do banco: curto demais, vence antes da chamada.
     report = execute(
-        tmp_path, data, plan_for(data, timeout_seconds=0.02), lambda c, p: Slow()
+        tmp_path, data, plan_for(data, timeout_seconds=1), lambda c, p: Slow()
     )
     assert report["experiment_cost_usd"] is None
     report = execute(
