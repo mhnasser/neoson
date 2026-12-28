@@ -1,6 +1,6 @@
 # Visão sob demanda pela câmera
 
-O NeoSon pode responder a pedidos como “Olhe pela câmera e diga o que há ao redor”. A ferramenta captura **uma foto atual** pela câmera conectada à Pi, pede uma descrição ao modelo e devolve o texto na conversa. Não grava a foto no disco nem a coloca no histórico; a foto é enviada à OpenAI para análise. Não há vídeo contínuo ou identificação de pessoas.
+O NeoSon pode responder a pedidos como “Olhe pela câmera e diga o que há ao redor”. A ferramenta captura **uma foto atual** pela câmera conectada à Pi, pede ao modelo uma descrição atenta à pergunta feita (“que horas marca o relógio?”) e devolve o texto na conversa. Não grava a foto no disco nem a coloca no histórico; a foto é enviada à OpenAI para análise. Não há vídeo contínuo ou identificação de pessoas.
 
 ## Ativar na Pi
 

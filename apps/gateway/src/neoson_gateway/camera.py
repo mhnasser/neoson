@@ -4,7 +4,7 @@ import asyncio
 import base64
 from collections.abc import Awaitable, Callable
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from neoson_core.engine.tools import CAMERA_LOOK, CAMERA_PHOTO, RiskLevel, ToolContext
 from neoson_core.media.assets import MediaAssetStore
@@ -73,7 +73,17 @@ class CameraArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class CameraLook(Tool[CameraArguments]):
+class LookArguments(CameraArguments):
+    question: str = Field(
+        default="",
+        max_length=300,
+        description="O que o usuário quer saber da cena, numa pergunta completa (ex.: "
+        "'O que está escrito no papel?'). Quem olha a foto só vê esta pergunta. Vazio "
+        "quando ele só pediu para descrever o que há.",
+    )
+
+
+class CameraLook(Tool[LookArguments]):
     name = CAMERA_LOOK
     description = (
         "Captura uma foto atual da câmera do robô e descreve o que está visível. "
@@ -83,27 +93,27 @@ class CameraLook(Tool[CameraArguments]):
         "continuamente nem reconheça pessoas."
     )
     risk = RiskLevel.READ
-    arguments = CameraArguments
+    arguments = LookArguments
 
     def __init__(
         self,
         api_key: str,
         model: str,
         capture: Callable[[], Awaitable[bytes]] = capture_photo,
-        describe: Callable[[bytes], Awaitable[str]] | None = None,
+        describe: Callable[[bytes, str], Awaitable[str]] | None = None,
     ) -> None:
         self.capture = capture
         self.describe = describe or self._describe
         self.client = fresh_client(api_key, 20, 0) if describe is None else None
         self.model = model
 
-    async def run(self, arguments: CameraArguments, context: ToolContext) -> ToolOutput:
+    async def run(self, arguments: LookArguments, context: ToolContext) -> ToolOutput:
         try:
             photo = await self.capture()
         except (OSError, TimeoutError, ValueError):
             return ToolOutput("Não consegui acessar a câmera agora. Não vi o ambiente.")
         try:
-            description = await self.describe(photo)
+            description = await self.describe(photo, arguments.question.strip())
         except Exception:
             return ToolOutput("Não consegui analisar a foto. Não vi o ambiente.")
         return ToolOutput(
@@ -112,8 +122,11 @@ class CameraLook(Tool[CameraArguments]):
             else "Não consegui interpretar a foto."
         )
 
-    async def _describe(self, photo: bytes) -> str:
+    async def _describe(self, photo: bytes, question: str) -> str:
         assert self.client is not None
+        ask = "O que aparece nesta foto?"
+        if question:
+            ask += f" Dê atenção ao que responde a: {question}"
         response = await self.client.responses.create(
             model=self.model,
             store=False,
@@ -126,12 +139,12 @@ class CameraLook(Tool[CameraArguments]):
                 {
                     "role": "user",
                     "content": [
-                        {"type": "input_text", "text": "O que aparece nesta foto?"},
+                        {"type": "input_text", "text": ask},
                         {
                             "type": "input_image",
                             "image_url": "data:image/jpeg;base64,"
                             + base64.b64encode(photo).decode("ascii"),
-                            "detail": "low",
+                            "detail": "high",
                         },
                     ],
                 }

@@ -85,7 +85,7 @@ def test_camera_photo_is_offered_only_in_whatsapp(
 
 
 def test_only_camera_tools_ask_the_robot_for_its_camera() -> None:
-    async def describe(data: bytes) -> str:
+    async def describe(data: bytes, question: str) -> str:
         return "Vejo uma mesa."
 
     seen: list[str] = []
@@ -114,22 +114,23 @@ def test_only_camera_tools_ask_the_robot_for_its_camera() -> None:
 
 def test_camera_look_describes_one_photo_and_handles_failures() -> None:
     photo = b"\xff\xd8photo\xff\xd9"
-    seen: list[bytes] = []
+    seen: list[tuple[bytes, str]] = []
+    question = "Que horas marca o relógio?"
 
     async def capture() -> bytes:
         return photo
 
-    async def describe(data: bytes) -> str:
-        seen.append(data)
+    async def describe(data: bytes, question: str) -> str:
+        seen.append((data, question))
         return "Vejo uma mesa."
 
     registry = ToolRegistry([CameraLook("fake", "vision-model", capture, describe)])
     context = ToolContext(uuid4(), uuid4())
-    call = ToolCall("c1", "camera_look", {})
+    call = ToolCall("c1", "camera_look", {"question": question})
     result = asyncio.run(registry.execute(call, context))
     assert result.status is ToolResultStatus.OK
     assert result.summary == "Vejo uma mesa."
-    assert seen == [photo]
+    assert seen == [(photo, question)]
 
     async def failed_capture() -> bytes:
         raise OSError("private camera path")
@@ -140,9 +141,9 @@ def test_camera_look_describes_one_photo_and_handles_failures() -> None:
     result = asyncio.run(registry.execute(call, context))
     assert "Não vi o ambiente" in result.summary
     assert "private" not in result.summary
-    assert seen == [photo]
+    assert seen == [(photo, question)]
 
-    async def failed_describe(data: bytes) -> str:
+    async def failed_describe(data: bytes, question: str) -> str:
         raise RuntimeError("private provider error")
 
     registry = ToolRegistry(
@@ -168,14 +169,19 @@ def test_vision_request_sends_one_image_without_provider_storage(
 
     monkeypatch.setattr("neoson_gateway.camera.fresh_client", lambda *args: Client())
     look = CameraLook("fake", "vision-model")
-    assert asyncio.run(look._describe(b"\xff\xd8photo\xff\xd9")) == "Uma cadeira."
+    photo = b"\xff\xd8photo\xff\xd9"
+    assert asyncio.run(look._describe(photo, "Que cor é a mesa?")) == "Uma cadeira."
+    asyncio.run(look._describe(photo, ""))
     request = requests[0]
     assert request["model"] == "vision-model"
     assert request["store"] is False
+    texts = [r["input"][0]["content"][0]["text"] for r in requests]  # type: ignore[index]
+    assert texts[0].endswith("a: Que cor é a mesa?")
+    assert texts[1] == "O que aparece nesta foto?"  # sem pergunta, a cena toda
     image = request["input"][0]["content"][1]  # type: ignore[index]
     assert image["type"] == "input_image"
     assert image["image_url"].startswith("data:image/jpeg;base64,")
-    assert image["detail"] == "low"
+    assert image["detail"] == "high"
 
 
 def test_capture_rejects_oversize_and_stops_process(
