@@ -3,6 +3,7 @@ import logging
 import os
 import shutil
 import socketserver
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -14,8 +15,36 @@ from typing import IO, cast
 import pytest
 
 from infra import sandbox_run
+from neoson_core.infrastructure import db
 from neoson_core.infrastructure.logs import QUIET
 from neoson_core.tools.sandbox import REPLY_LIMIT, SocketSandbox
+
+_migrate, _migrations = db.migrate, db.migrations
+_template: list[sqlite3.Connection] = []
+
+
+def migrate_from_template(connection: sqlite3.Connection) -> list[int]:
+    """Banco vazio recebe a cópia de um já migrado: aplicar tudo leva ~70 ms por banco.
+
+    Banco com conteúdo ou migrations trocadas pelo teste seguem pelo `migrate` real.
+    """
+    empty = not connection.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]
+    if not empty or db.migrations is not _migrations:
+        return _migrate(connection)
+    if not _template:
+        # Outras threads só leem o modelo pronto.
+        model = sqlite3.connect(
+            ":memory:", isolation_level=None, check_same_thread=False
+        )
+        _migrate(model)
+        _template.append(model)
+    _template[0].backup(connection)
+    return [m.version for m in _migrations()]
+
+
+for _module in (db, *sys.modules.values()):  # quem importar depois já pega a trocada
+    if getattr(_module, "migrate", None) is _migrate:
+        vars(_module)["migrate"] = migrate_from_template
 
 
 @pytest.fixture(autouse=True)
