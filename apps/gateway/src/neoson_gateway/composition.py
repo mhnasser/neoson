@@ -139,7 +139,7 @@ if TYPE_CHECKING:
     from neoson_core.tools.outlook_mcp import OutlookMCP
 from neoson_core.tools.web_fetch import WebFetch, WebFetcher
 from neoson_core.tools.web_search import WebSearch
-from neoson_gateway.camera import CameraLook, CameraPhoto
+from neoson_gateway.camera import CameraLook, CameraPhoto, PhotoLook
 from neoson_gateway.memory import MemoryBackends
 from neoson_gateway.persona import system_prompt
 from neoson_gateway.queries import QueryConfig
@@ -198,6 +198,7 @@ OPTIONAL_TOOL_NAMES = (
     WeatherForecast.name,
     CameraLook.name,
     CameraPhoto.name,
+    PhotoLook.name,
     ScreenView.name,
     VoiceReply.name,
     StickerCreate.name,
@@ -816,6 +817,14 @@ def build_tools(
             if settings.media_provider == "openai" and settings.openai_api_key
             else None
         )
+        vision_model = settings.camera_look_model or settings.llm_model
+        if sticker_vision is not None and settings.openai_api_key and vision_model:
+            # O dono já autorizou mandar mídia à OpenAI ao escolher esse provedor.
+            tools.append(
+                PhotoLook(
+                    settings.openai_api_key.get_secret_value(), vision_model, media
+                )
+            )
         cutout_model = settings.media_cutout_model
         if cutout_model is not None and not cutout_model.is_file():
             raise ConfigError("NEOSON_MEDIA_CUTOUT_MODEL não aponta para um arquivo.")

@@ -67,7 +67,7 @@ def runtime_parts(settings: ServerSettings) -> dict[str, object]:
         **(
             {
                 "media": {
-                    "version": "media-stickers-v1",
+                    "version": "media-stickers-v2",  # v2: photo_look no WhatsApp
                     "provider": settings.media_provider,
                 }
             }

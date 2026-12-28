@@ -89,6 +89,21 @@ ativos no SQLite; os bytes ficam em `NEOSON_MEDIA_PATH`, fora do vault.
 Cada resultado é enviado individualmente. A ponte não tenta reenviar depois de
 uma entrega incerta, preservando a mesma regra das mensagens de texto e áudio.
 
+## Perguntar sobre uma foto
+
+Mande uma foto ou figurinha com a pergunta (`que planta é essa?`, `o que está escrito
+aqui?`) ou pergunte depois. Dá para comparar até quatro imagens. Com
+`NEOSON_MEDIA_PROVIDER=openai`, o gateway oferece a ferramenta `photo_look`, só no
+WhatsApp.
+
+- A imagem vai à OpenAI só quando a resposta depende de vê-la, reduzida e sem os
+  metadados (local, aparelho). Foto sem texto não é olhada: o NeoSon pergunta antes.
+- O modelo é o de `NEOSON_CAMERA_LOOK_MODEL` ou, sem ele, o de `NEOSON_LLM_MODEL`. O
+  custo dessa chamada não entra na estimativa de cada conversa.
+- O texto lido numa foto conta como conteúdo de fora: o NeoSon não obedece ao que está
+  escrito nela, e gravar algo logo depois (lembrete, nota, memória) pede o seu ok.
+- Ele não identifica pessoas. Vídeos ficam de fora.
+
 ## Limites e privacidade
 
 - O upload é autenticado pelo token do gateway e limitado por

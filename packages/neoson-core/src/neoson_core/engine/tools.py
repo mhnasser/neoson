@@ -36,6 +36,7 @@ NO_VOICE_TOOLS = GAME_TOOLS | {
 NOT_IN_TASKS = frozenset({"browser_submit"})
 CAMERA_LOOK = "camera_look"
 CAMERA_PHOTO = "camera_photo"
+PHOTO_LOOK = "photo_look"
 # Tiram foto: o robô solta a prévia ao vivo, porque a câmera atende um programa por vez.
 CAMERA_TOOLS = frozenset({CAMERA_LOOK, CAMERA_PHOTO})
 VOICE_REPLY = "voice_reply"
@@ -43,7 +44,8 @@ PHOTO_STUDIO = "photo_studio"
 # A foto volta como anexo da resposta, e só a ponte do WhatsApp envia anexos e
 # notas de voz.
 # shortcut: voz e tarefas não pedem foto; liberar quando a notificação levar mídia.
-WHATSAPP_ONLY_TOOLS = frozenset({CAMERA_PHOTO, VOICE_REPLY, PHOTO_STUDIO})
+# As fotos do dono também só chegam por lá.
+WHATSAPP_ONLY_TOOLS = frozenset({CAMERA_PHOTO, PHOTO_LOOK, VOICE_REPLY, PHOTO_STUDIO})
 # Ferramentas de servidores MCP declarados pelo dono: `mcp_<servidor>_<ferramenta>`.
 MCP_PREFIX = "mcp_"
 # Ferramentas cuja saída vem de fora (e-mails, páginas, documentos, conversas antigas).
@@ -56,6 +58,7 @@ EXTERNAL_CONTENT_TOOLS = frozenset(
         "memory_search",
         "weather_forecast",
         "camera_look",
+        "photo_look",
         # Sandbox: a saída de comandos e arquivos pode trazer páginas e dados de fora.
         "shell_run",
         "python_run",
