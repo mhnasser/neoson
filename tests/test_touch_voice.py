@@ -544,7 +544,7 @@ MAIL = {"message_id": "A" * 136, "sender": "Carlos", "subject": "Quinta às 10h?
         ("calendar_delete", EVENT | {"series": True}, None, "Todas as datas somem"),
         (
             "calendar_update",
-            EVENT | {"new_start": at(16), "new_end": at(1, 1), "series": None},
+            EVENT | {"new_start": at(16), "new_end": at(1, 1), "series": False},
             None,
             "alterar este compromisso?|das 14:00 às 15:00|Novo horário: quinta-feira",
         ),
@@ -602,6 +602,10 @@ def test_known_actions_read_like_a_request_and_fit_the_screen(
     [
         EVENT | {"location": "Sala 2"},  # argumento que a tela não conhece
         EVENT | {"start": "amanhã"},
+        EVENT | {"start": "0001-01-01T00:00:00+14:00"},
+        # O servidor converteria: "false" em False e 0 em 01/01/1970.
+        EVENT | {"series": "false"},
+        EVENT | {"series": None},
         {key: value for key, value in EVENT.items() if key != "end"},
     ],
 )
@@ -614,6 +618,25 @@ def test_anything_unexpected_shows_every_value(arguments: dict[str, object]) -> 
     )
     assert buttons and "calendar_delete" in text and long not in text
     assert all(f"{key}: " in text for key in arguments)
+
+
+@pytest.mark.parametrize(
+    "tool, arguments",
+    [
+        ("email_flag", MAIL | {"flagged": "false"}),
+        ("calendar_update", EVENT | {"series": True, "until": 0}),
+        ("calendar_update", EVENT | {"new_title": ""}),
+        ("memory_save", {"content": "Café", "replaces": True}),
+    ],
+)
+def test_coerced_values_are_never_reworded(
+    tool: str, arguments: dict[str, object]
+) -> None:
+    text, _ = describe(
+        pending_action(tool=tool, arguments=arguments, tool_description="Curta.")
+    )
+    assert text == TOO_LONG or all(f"{key}: " in text for key in arguments)
+    assert "Posso" not in text
 
 
 def test_only_the_spoken_request_is_shown() -> None:

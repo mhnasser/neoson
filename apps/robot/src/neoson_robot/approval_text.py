@@ -106,9 +106,9 @@ def _repeats(rule: Args | None) -> str:
     text = "\nRepete " + (one if interval == 1 else f"a cada {interval} {many}")
     if days:
         text += f" ({', '.join(SHORT_DAYS[day] for day in days)})"
-    if rule.get("until"):
+    if rule.get("until") is not None:
         return text + f", até {_date(date.fromisoformat(rule['until']))}"
-    if rule.get("count"):
+    if rule.get("count") is not None:
         return text + f", {rule['count']} vezes"
     return text + ", sem data para acabar"
 
@@ -241,14 +241,29 @@ LAYOUTS: dict[str, tuple[str, str, Callable[[Args, str | None], str]]] = {
 }
 
 
+FLAGS = {"series", "flagged"}
+
+
+def _expected(key: str, value: object) -> bool:
+    """O servidor converte tipos ("false" vira False, 0 vira uma data): valor de outro
+    tipo ou vazio faria a tela dizer uma coisa e a ação fazer outra."""
+    if key in FLAGS:
+        return type(value) is bool
+    return value is None or (type(value) is not bool and bool(value))
+
+
 def _friendly(action: ActionResponse, valid: str) -> str | None:
     required, optional, layout = LAYOUTS.get(action.tool, ("", "", None))
     keys, needed = action.arguments.keys(), set(required.split())
-    if layout is None or not needed <= keys <= needed | set(optional.split()):
+    if (
+        layout is None
+        or not needed <= keys <= needed | set(optional.split())
+        or not all(_expected(k, v) for k, v in action.arguments.items())
+    ):
         return None
     try:
         question, _, detail = layout(action.arguments, action.target).partition("\n")
-    except (KeyError, TypeError, ValueError, AttributeError):
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
         return None  # valor fora do esperado: mostra cada argumento como veio
     # O texto livre fica por último, para não se passar pelo destino nem pelo prazo.
     target = (action.tool_description or "").partition("Destino: ")[2]

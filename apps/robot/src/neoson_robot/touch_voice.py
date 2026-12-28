@@ -164,13 +164,13 @@ class ApprovalPanel:
 
     def _show(self, action: ActionResponse | None) -> None:
         """Pedido que não cabe vira aviso curto: sem botões, só calaria a escuta."""
-        self._action, self._shown_at = action, self.clock()
         if action is not None:
             text, buttons = describe(action)
             if not buttons:
                 if self._note is not None:  # desfecho da ação anterior do pedido
                     text = f"{self._note[0]}\n{text}"
-                self._action, self._note = None, (text, self.clock() + 2 * NOTE_SECONDS)
+                action, self._note = None, (text, self.clock() + 2 * NOTE_SECONDS)
+        self._action, self._shown_at = action, self.clock()
 
     def view(self) -> tuple[str, bool] | None:
         with self._lock:
