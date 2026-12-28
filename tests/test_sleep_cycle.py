@@ -15,6 +15,7 @@ from neoson_core.memory.background_budget import SqliteBackgroundBudget
 from neoson_core.memory.curated import SqliteCuratedMemory
 from neoson_core.memory.session_store import SqliteConversationStore
 from neoson_core.memory.sleep import SqliteSleepSteps
+from neoson_core.tools.memory_facts import SaveArguments
 from neoson_gateway.sleep import GatewaySleepSources
 
 NIGHT = datetime(2026, 12, 24, 3, 10, tzinfo=UTC)
@@ -94,6 +95,24 @@ def test_a_night_runs_each_step_once_and_sends_one_briefing(tmp_path: Path) -> N
     assert "Fatura do banco" in briefing
     assert "Sugestões para a memória" not in briefing  # a memória disse "nada"
     assert notes.sent == [("☀️ Dentista às 9h.", "sono:2026-12-24")]
+
+
+def test_a_lesson_of_neoson_keeps_its_name_from_the_night_to_the_memory(
+    tmp_path: Path,
+) -> None:
+    lesson = "Reflexão do NeoSon: confiro o rastreio antes de afirmar."
+    engine = Engine([lesson, "nenhum", "Bom dia."])
+    sleep, _ = cycle(tmp_path / "neoson.db", engine, [NIGHT])
+
+    for _ in range(6):
+        asyncio.run(sleep.tick())
+
+    # O nome liga as três pontas: a noite sugere, o briefing repassa com o tipo e a
+    # `memory_save` sabe gravar onde a evolução da persona lê.
+    assert "'Reflexão do NeoSon: …'" in engine.prompts[0]
+    assert lesson in engine.prompts[-1] and "com o tipo" in engine.prompts[-1]
+    kind = str(SaveArguments.model_fields["kind"].description)
+    assert "com 'neoson', uma 'Reflexão do NeoSon'" in kind
 
 
 def test_a_failed_step_is_retried_without_redoing_earlier_ones(tmp_path: Path) -> None:

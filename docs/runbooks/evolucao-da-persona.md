@@ -5,6 +5,10 @@ próprio código (ADR-007). As reflexões que ele guarda sobre si mesmo (memóri
 `reflection` e `autobiographical`) viram uma candidata, que passa pelo dataset de preservação e
 pelo sim do dono, que é o merge do PR.
 
+As reflexões vêm do ciclo de sono: quando uma conversa do dia mostrou algo a repetir ou mudar no
+jeito de agir do NeoSon, o briefing traz uma sugestão "Reflexão do NeoSon: …". Ela só é guardada
+quando o dono pede ("guarde a 2") e aprova.
+
 ## 1. Gerar a candidata
 
 Na máquina com o banco (a Pi), fora do checkout versionado:

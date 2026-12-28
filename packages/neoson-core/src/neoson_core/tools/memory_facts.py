@@ -20,14 +20,15 @@ class SaveArguments(BaseModel):
     namespace: Literal["user", "neoson"] = Field(
         default="user",
         description="'user' para fatos e preferências do usuário; 'neoson' para "
-        "procedimentos e lições do próprio assistente.",
+        "procedimentos, lições e reflexões do próprio assistente.",
     )
     kind: FactKind = Field(
         default="fact",
         description="'preference' (gosto ou jeito de ser atendido), 'habit' (rotina), "
         "'need' (algo que ele precisa sempre), 'fact' (dado sobre ele ou o mundo "
-        "dele), 'reflection' (conclusão dele sobre si) ou 'autobiographical' (algo "
-        "da história de vida dele).",
+        "dele), 'reflection' (conclusão dele sobre si; com 'neoson', uma 'Reflexão "
+        "do NeoSon' sobre o próprio jeito de agir) ou 'autobiographical' (algo da "
+        "história de vida dele).",
     )
     confidence: float = Field(
         default=1.0,
