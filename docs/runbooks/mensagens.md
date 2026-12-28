@@ -17,7 +17,8 @@ novo pareamento ou restringir a conta. Use uma conta dedicada.
   basta uma resposta digitada curta logo após a prévia: `sim`, `ok`, `aprovar`… ou
   `não`, `negar`, `cancelar`…; qualquer outra mensagem cancela o atalho. Com várias
   ações, a prévia vem numerada e a resposta diz os números: `sim 1 e 3`, `não 2`; um
-  `sim` sozinho não aprova nenhuma. Só ações apresentadas pela ponte são aceitas; o
+  `sim` sozinho não aprova nenhuma. Um `ok` enviado antes de a prévia chegar não decide
+  nada: a ponte pede a resposta de novo. Só ações apresentadas pela ponte são aceitas; o
   gateway revalida cada uma e garante uso único.
 - Reentregas são deduplicadas em SQLite. Se o processo cair durante chamada ou
   envio, o resultado fica **incerto**, sem repetição automática. Confira o efeito

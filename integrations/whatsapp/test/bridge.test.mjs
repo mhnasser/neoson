@@ -327,6 +327,10 @@ test('several actions in one preview are decided by their number, never by a bar
   await f.bridge.answer('sim 1 mas às 15h');
   assert.equal(f.store.awaiting(owner), undefined);
   assert.deepEqual(decided.length, 3);
+  // With an attachment it is a caption, not an answer.
+  f.store.awaiting(owner, ids);
+  await f.bridge.answer('sim 1', [{ asset_id: '55555555-5555-4555-8555-555555555555', mimetype: 'image/jpeg' }]);
+  assert.deepEqual(decided.length, 3);
 });
 
 test('text inside a numbered preview cannot pass for another numbered action', async t => {
@@ -354,6 +358,27 @@ test('a notice delivered while the owner decides keeps the shortcut cancelled', 
   await f.bridge.answer('Crie dois');
   assert.equal(await f.bridge.answer('sim 1'), '1. Ação executada.');
   assert.equal(f.store.awaiting(owner), undefined);
+});
+
+test('a yes sent before the preview was shown decides nothing', async t => {
+  const decisions = [];
+  const f = fixture(t, { request: async (path, body) => {
+    if (path === '/messages') return { ...response, status: 'needs_approval' };
+    if (path.startsWith('/runs/')) return [action()];
+    if (path.endsWith('/decision')) { decisions.push(body.approve); return { ...action(), state: 'approved' }; }
+    return path.endsWith('/resume') ? { ...action(), state: 'completed' } : action();
+  } });
+  const say = (...items) => f.bridge.accept({ type: 'notify', messages: items.map(([id, text]) => message(id, text)) });
+  await say(['A1', 'Apague a nota'], ['A2', 'ok']);
+  assert.deepEqual(decisions, []);
+  assert.match(f.sent.at(-1)[1].text, /chegou antes da prévia/);
+  await say(['A3', 'sim']);
+  assert.deepEqual(decisions, [true]);
+  // A preview left waiting next to a message still in the queue is dropped on restart.
+  f.store.awaiting(owner, [actionId]); f.store.enqueue(owner, { id: 'A4', chat: phone, text: 'ok' });
+  f.store.close(); const reopened = new Store(f.directory);
+  f.store.db = reopened.db; f.store.lock = reopened.lock;
+  assert.equal(reopened.awaiting(owner), undefined);
 });
 
 test('recurring event preview says how it repeats and when it ends', async t => {
