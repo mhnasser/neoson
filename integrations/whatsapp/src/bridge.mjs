@@ -235,6 +235,7 @@ export class Bridge {
     Object.assign(this, { owner, store, gateway, send, media, presence, notify, debug });
     // Audio lives in memory only, keyed by message id, and is dropped once used.
     this.pending = new Map();
+    this.written = new Map(); // When the owner sent each queued message, in WhatsApp seconds.
     this.voice = new Map();
     this.online = false;
     this.running = undefined;
@@ -255,7 +256,9 @@ export class Bridge {
           item.media = await this.media.save(data, item.media);
         } catch { this.notify('media_download_failed'); continue; }
       }
-      if (this.store.enqueue(this.owner, item) && item.audio) this.pending.set(item.id, item.audio);
+      if (!this.store.enqueue(this.owner, item)) continue;
+      this.written.set(item.id, toNumber(message.messageTimestamp) || 0);
+      if (item.audio) this.pending.set(item.id, item.audio);
     }
     return this.drain();
   }
@@ -337,6 +340,7 @@ export class Bridge {
               outputs.map(output => ({ id: output.id, kind: output.kind })),
             );
           }
+          this.written.delete(item.id);
           this.store.ready(this.owner, item.id, reply, replyId());
           item = this.store.next(this.owner);
         }
@@ -379,10 +383,12 @@ export class Bridge {
         this.store.mark(this.owner, item.id, 'sent');
       } catch (error) {
         await stopPresence();
-        this.pending.delete(item.id); this.voice.delete(item.id);
+        this.pending.delete(item.id); this.voice.delete(item.id); this.written.delete(item.id);
         // No reply yet: the loop sends this notice once. An attempted send is never repeated.
         if (item.reply) {
-          this.previewSent();
+          // The owner may never have seen this preview.
+          if (this.newPreview) this.store.awaiting(this.owner, null);
+          this.newPreview = false;
           this.store.mark(this.owner, item.id, 'uncertain');
         } else {
           // An "ok" to this notice must not approve an earlier pending action.
@@ -423,10 +429,16 @@ export class Bridge {
     };
   }
 
-  // What arrived up to now was written before the owner could read the preview.
   previewSent() {
-    if (this.newPreview) this.unseenUntil = this.store.arrival(this.owner);
+    if (this.newPreview) this.shown = { arrival: this.store.arrival(this.owner), at: Math.floor(Date.now() / 1000) };
     this.newPreview = false;
+  }
+
+  // Written before the owner could read the preview: already here when it went out, or late to arrive.
+  beforePreview(id) {
+    if (id === undefined) return false;
+    return !this.shown || this.store.arrival(this.owner, id) <= this.shown.arrival
+      || (this.written.get(id) ?? 0) <= this.shown.at;
   }
 
   async answer(text, media = [], id = undefined) {
@@ -436,8 +448,7 @@ export class Bridge {
     // A caption is not an answer to the preview: media always reaches the model.
     const verb = media.length ? undefined : verbOf(text, tool);
     const picks = awaiting?.length > 1 && !media.length ? picksOf(text) : undefined;
-    if (awaiting && (verb || picks) && id !== undefined
-        && this.store.arrival(this.owner, id) <= (this.unseenUntil ?? 0)) {
+    if (awaiting && (verb || picks) && this.beforePreview(id)) {
       return 'Esta resposta chegou antes da prévia. Confira a prévia e responda de novo.';
     }
     if (picks || (awaiting?.length > 1 && verb)) {

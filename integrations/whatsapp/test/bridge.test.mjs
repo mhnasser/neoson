@@ -21,6 +21,8 @@ const action = () => ({ id: actionId, run_id: run, session_id: session, tool: 'c
   fingerprint: 'immutable-preview',
   expires_at: new Date(Date.now() + 600_000).toISOString(), state: 'pending' });
 const message = (id = 'M1', text = 'Olá') => ({ key: { id, remoteJid: phone, fromMe: false }, message: { conversation: text } });
+// Written `later` seconds from now: by default, after reading whatever the bridge sent.
+const written = (id, text, later = 5) => ({ ...message(id, text), messageTimestamp: Math.floor(Date.now() / 1000) + later });
 const response = { session_id: session, run_id: run, text: 'Olá!', status: 'completed' };
 
 function fixture(t, gateway = { request: async () => response }) {
@@ -208,7 +210,7 @@ test('an "ok" to the unfinished notice never approves the action the owner was d
     if (path.endsWith('/decision')) { decisions.push(body.approve); throw new Error('down'); }
     return action();
   } });
-  const say = (id, text) => f.bridge.accept({ type: 'notify', messages: [message(id, text)] });
+  const say = (id, text) => f.bridge.accept({ type: 'notify', messages: [written(id, text)] });
   await say('A1', 'Crie o compromisso'); await say('A2', 'não');
   assert.equal(f.sent.at(-1)[1].text, UNFINISHED);
   f.bridge.gateway.request = async path => { assert.equal(path, '/messages'); return response; };
@@ -368,14 +370,23 @@ test('a yes sent before the preview was shown decides nothing', async t => {
     if (path.endsWith('/decision')) { decisions.push(body.approve); return { ...action(), state: 'approved' }; }
     return path.endsWith('/resume') ? { ...action(), state: 'completed' } : action();
   } });
-  const say = (...items) => f.bridge.accept({ type: 'notify', messages: items.map(([id, text]) => message(id, text)) });
+  const say = (...items) => f.bridge.accept({ type: 'notify', messages: items.map(item => written(...item)) });
   await say(['A1', 'Apague a nota'], ['A2', 'ok']);
   assert.deepEqual(decisions, []);
   assert.match(f.sent.at(-1)[1].text, /chegou antes da prévia/);
-  await say(['A3', 'sim']);
+  // Late to arrive, but written before; or without a time at all.
+  await say(['A3', 'ok', -2]); await say(['A4', 'ok', NaN]);
+  assert.deepEqual(decisions, []);
+  await say(['A5', 'sim']);
   assert.deepEqual(decisions, [true]);
-  // A preview left waiting next to a message still in the queue is dropped on restart.
-  f.store.awaiting(owner, [actionId]); f.store.enqueue(owner, { id: 'A4', chat: phone, text: 'ok' });
+  // A preview that failed to leave is not waiting for an answer.
+  const send = f.bridge.send;
+  f.bridge.send = async () => { throw new Error('offline'); };
+  await say(['A6', 'Apague a nota']);
+  assert.equal(f.store.awaiting(owner), undefined);
+  f.bridge.send = send;
+  // Nothing proves what the owner saw before a restart.
+  await say(['A7', 'Apague a nota']); assert.ok(f.store.awaiting(owner));
   f.store.close(); const reopened = new Store(f.directory);
   f.store.db = reopened.db; f.store.lock = reopened.lock;
   assert.equal(reopened.awaiting(owner), undefined);
