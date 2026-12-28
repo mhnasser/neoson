@@ -77,7 +77,8 @@ class SqliteConversationStore:
                 " WHERE session_id = ? AND id >= ? ORDER BY id",
                 (sid, start),
             ).fetchall()
-        last_run = rows[-1]["run_id"] if rows else None
+        # Avisos e desfechos de ações não têm execução: não envelhecem a última leitura.
+        last_run = next((r["run_id"] for r in reversed(rows) if r["run_id"]), None)
         messages = [
             message_from_row(row)
             if row["run_id"] == last_run

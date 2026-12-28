@@ -5,6 +5,7 @@ from typing import Literal, Protocol
 from uuid import UUID
 
 from neoson_core.engine.llm import TextObserver, Usage
+from neoson_core.engine.messages import ToolCall
 
 EngineActivity = Literal["thinking", "using_tool", "using_camera"]
 # O que a tela do robô deve mostrar depois da resposta (só no canal de voz).
@@ -28,6 +29,9 @@ class UserMessage:
     on_text: TextObserver | None = field(default=None, repr=False, compare=False)
     # Tarefa de fundo: a resposta final é conferida com isto antes de concluir.
     expected_result: str | None = None
+    # Ações do último pedido que o dono já respondeu: com elas, a execução só faz o que
+    # falta dele. `text` repete o pedido, já no histórico; o dono não disse nada novo.
+    finishing: tuple[ToolCall, ...] = ()
 
 
 class RunStatus(StrEnum):

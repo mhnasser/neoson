@@ -222,6 +222,32 @@ class SqliteActionStore:
             ).fetchall()
             return tuple(_get(c, UUID(r[0]), owner) for r in ids)
 
+    def last_request(
+        self, run_id: UUID, owner: str
+    ) -> tuple[str, str, tuple[ActionView, ...]] | None:
+        with closing(connect(self.path)) as c, transaction(c):
+            asked = c.execute(
+                "SELECT s.id, s.channel, m.content, asked.rowid AS first"
+                " FROM runs r JOIN sessions s ON s.id = r.session_id"
+                " JOIN messages m ON m.id = (SELECT MAX(id) FROM messages"
+                " WHERE session_id = s.id AND role = 'user')"
+                " JOIN runs asked ON asked.id = m.run_id"
+                " WHERE r.id = ? AND r.rowid ="
+                " (SELECT MAX(rowid) FROM runs WHERE session_id = s.id)",
+                (str(run_id),),
+            ).fetchone()
+            if asked is None:
+                return None
+            # O pedido pode ter parado mais de uma vez: conta desde a primeira.
+            ids = c.execute(
+                "SELECT a.id FROM pending_actions a JOIN runs r ON r.id = a.run_id"
+                " WHERE a.session_id = ? AND a.owner = ? AND r.rowid >= ?"
+                " ORDER BY r.rowid, a.rowid",
+                (asked["id"], owner, asked["first"]),
+            ).fetchall()
+            views = tuple(_get(c, UUID(r[0]), owner) for r in ids)
+        return asked["channel"], asked["content"], views
+
     def target(self, call: ToolCall) -> str | None:
         found = _TARGETS.get(call.name)
         key = call.arguments.get(found[1]) if found else None

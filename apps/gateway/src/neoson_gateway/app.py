@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from http import HTTPStatus
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -20,7 +21,13 @@ from neoson_contracts.api.v1.messages import (
     MessageStatus,
 )
 from neoson_contracts.api.v1.queries import ReadyResponse
-from neoson_core.engine import Engine, RunStatus, SessionNotFound, UserMessage
+from neoson_core.engine import (
+    Engine,
+    RunResult,
+    RunStatus,
+    SessionNotFound,
+    UserMessage,
+)
 from neoson_core.engine.actions import ActionConflict, ActionNotFound, ActionService
 from neoson_core.engine.compute import ComputeQueue
 from neoson_core.engine.episodes import EpisodeClock
@@ -90,6 +97,7 @@ def messages_router(
     api_token: str,
     media_store: MediaAssetStore | None = None,
     speech: VoicePipeline | None = None,
+    actions: ActionService | None = None,
 ) -> APIRouter:
     router = APIRouter(
         prefix="/api/v1",
@@ -97,36 +105,7 @@ def messages_router(
         dependencies=[Depends(require_token(api_token))],
     )
 
-    @router.post(
-        "/messages",
-        response_model=MessageResponse,
-        responses={
-            401: {"model": ErrorResponse},
-            404: {"model": ErrorResponse},
-            422: {"model": ErrorResponse},
-        },
-    )
-    async def receive_message(
-        request: MessageRequest,
-    ) -> MessageResponse | JSONResponse:
-        """Recebe uma mensagem do usuário e devolve a resposta do NeoSon."""
-        try:
-            result = await engine.run(
-                UserMessage(
-                    text=request.text,
-                    session_id=request.session_id,
-                    channel=request.channel or "http",
-                    principal=HTTP_OWNER,
-                    quoted=request.quoted,
-                )
-            )
-        except SessionNotFound:
-            return _error(
-                404,
-                ErrorResponse(
-                    code="session_not_found", message="Sessão não encontrada."
-                ),
-            )
+    async def respond(result: RunResult) -> MessageResponse:
         spoken = (
             await speech.say(result.text)
             if speech is not None
@@ -159,6 +138,58 @@ def messages_router(
                 ]
             ),
         )
+
+    @router.post(
+        "/messages",
+        response_model=MessageResponse,
+        responses={
+            401: {"model": ErrorResponse},
+            404: {"model": ErrorResponse},
+            422: {"model": ErrorResponse},
+        },
+    )
+    async def receive_message(
+        request: MessageRequest,
+    ) -> MessageResponse | JSONResponse:
+        """Recebe uma mensagem do usuário e devolve a resposta do NeoSon."""
+        try:
+            result = await engine.run(
+                UserMessage(
+                    text=request.text,
+                    session_id=request.session_id,
+                    channel=request.channel or "http",
+                    principal=HTTP_OWNER,
+                    quoted=request.quoted,
+                )
+            )
+        except SessionNotFound:
+            return _error(
+                404,
+                ErrorResponse(
+                    code="session_not_found", message="Sessão não encontrada."
+                ),
+            )
+        return await respond(result)
+
+    if actions is not None:
+
+        @router.post(
+            "/actions/{action_id}/finish",
+            response_model=MessageResponse,
+            responses={
+                401: {"model": ErrorResponse},
+                404: {"model": ErrorResponse},
+                409: {"model": ErrorResponse},
+            },
+        )
+        async def finish_request(action_id: UUID) -> MessageResponse:
+            """Faz o que falta do pedido que parou nesta ação, já executada.
+
+            `text` vazio: não faltava nada. 409: não há pedido parado nela.
+            """
+            return await respond(
+                await engine.run(actions.unfinished(action_id, HTTP_OWNER))
+            )
 
     return router
 
@@ -234,7 +265,9 @@ def create_app(
 
     app = FastAPI(title="NeoSon Gateway", version=__version__, lifespan=lifespan)
     app.include_router(health)
-    app.include_router(messages_router(engine, api_token, media_store, voice_notes))
+    app.include_router(
+        messages_router(engine, api_token, media_store, voice_notes, actions)
+    )
     if media_store is not None:
         app.include_router(media_router(media_store, require_token(api_token)))
     if compute is not None and compute_api_token is not None:

@@ -9,7 +9,12 @@ from datetime import UTC, datetime, timedelta, tzinfo
 from time import monotonic
 from uuid import UUID, uuid4
 
-from neoson_core.engine.actions import PendingAction, action_context, skill_binding
+from neoson_core.engine.actions import (
+    PendingAction,
+    action_context,
+    canonical,
+    skill_binding,
+)
 from neoson_core.engine.autonomy import (
     CATEGORY_TOOLS,
     DEFAULT_LEVEL,
@@ -213,6 +218,21 @@ VERIFY_SYSTEM = (
     '{"ok": true|false, "reason": "o que falta ou está errado, numa frase"}. '
     "Aprove se o resultado entrega o essencial do esperado."
 )
+# A aprovação executa só a ação mostrada; o resto do pedido original continua aqui.
+NOTHING_LEFT = "NADA"
+FINISH_REQUEST = (
+    "O dono respondeu às ações pendentes do último pedido dele. O desfecho de cada uma "
+    "está no fim do histórico, e ele já viu esse resultado. Compare o pedido com o que "
+    "foi feito. Se não falta nada, o mais comum, responda apenas "
+    f"{NOTHING_LEFT}, sem confirmar nem comentar. Se alguma parte ficou sem ser feita "
+    "ou respondida, faça só essa parte agora, sem repetir o que já foi feito nem o que "
+    "ele recusou."
+)
+FINISHED = "Pronto."
+ALREADY_ANSWERED = (
+    "O dono já respondeu a esta mesma ação neste pedido. Não a repita: faça só o que "
+    f"ainda falta ou, se não falta nada, responda apenas {NOTHING_LEFT}."
+)
 MAX_VERIFY = 2  # uma nova tentativa com o motivo; na segunda reprovação, falha
 VERIFY_FAILED = "O resultado da tarefa não passou na verificação."
 # Fatos ligados à mensagem, além dos que já vão no início do prompt.
@@ -326,6 +346,7 @@ class AgentLoop:
 
             run.on_text = stream
         run.channel = message.channel
+        run.answered = {_same(call) for call in message.finishing}
         # Tarefa de fundo roda sem ninguém olhando e herda o histórico de execuções que
         # leram conteúdo externo: nunca grava memória, perfil ou tarefas.
         run.external_seen = message.channel == "task"
@@ -341,6 +362,11 @@ class AgentLoop:
         user = Message(
             role=Role.USER, content=message.text, external=message.channel == "task"
         )
+        if message.finishing:
+            user = Message(role=Role.SYSTEM, content=FINISH_REQUEST)
+        else:
+            run.transcript.append(user)
+        asked = tuple(run.transcript)
         try:
             text, model = await self._execute(run, message, history, user, episodes)
         except _Suspend as suspend:
@@ -351,8 +377,11 @@ class AgentLoop:
                 RunStatus.NEEDS_APPROVAL,
             )
             # Sem o pedido de ferramenta pendente: o histórico não fica com chamada
-            # órfã.
-            transcript = [user, Message(role=Role.ASSISTANT, content=result.text)]
+            # órfã. O que já rodou fica, para a continuação não repetir.
+            transcript = [
+                *run.transcript[:-1],
+                Message(role=Role.ASSISTANT, content=result.text),
+            ]
             if self._approval_context and message.principal and self._tools:
                 for call in suspend.calls:
                     run.pending_actions.append(
@@ -381,7 +410,10 @@ class AgentLoop:
             run.error_code = stop.reason
             result = run.result(stop.user_text, RunStatus.FAILED)
             # As chamadas de ferramenta não entram no histórico, mas ficam no trace.
-            transcript = [user, Message(role=Role.ASSISTANT, content=result.text)]
+            transcript = [
+                *asked,
+                Message(role=Role.ASSISTANT, content=result.text),
+            ]
         except asyncio.CancelledError:
             # Cancelamento externo: grava o uso já medido (incompleto se havia chamada
             # em curso) antes de repassar o cancelamento ao chamador.
@@ -390,12 +422,19 @@ class AgentLoop:
             run.error_code = "cancelled"
             result = run.result(RUN_CANCELLED, RunStatus.FAILED)
             await self._record(
-                run, result, [user, Message(role=Role.ASSISTANT, content=result.text)]
+                run, result, [*asked, Message(role=Role.ASSISTANT, content=result.text)]
             )
             raise
         else:
             run.advance(RunState.COMPLETED)
             run.model = model
+            if message.finishing and text.strip(" .*").upper() == NOTHING_LEFT:
+                # Sem ferramenta não houve nada: nem resposta nem registro na conversa.
+                text, done = "", run.transcript[:-1]
+                run.transcript = []
+                if any(s.kind == "tool_call" and s.status == "ok" for s in run.spans):
+                    text = FINISHED
+                    run.transcript = [*done, Message(role=Role.ASSISTANT, content=text)]
             # shortcut: o aviso só sai em execução concluída; numa que pede aprovação
             # ou falha depois da escrita, o registro fica só no trace.
             if run.notices:
@@ -507,7 +546,6 @@ class AgentLoop:
             ),
             user,
         ]
-        run.transcript.append(user)
         run.advance(RunState.RUNNING)
 
         checks = 0
@@ -682,6 +720,9 @@ class AgentLoop:
                 continue
             if call.name in INTERNAL_WRITE_TOOLS and run.external_seen:
                 decisions.append((call, None, MEMORY_LOCKED))
+                continue
+            if run.answered and _same(call) in run.answered:
+                decisions.append((call, None, ALREADY_ANSWERED))
                 continue
             skill = run.skills.active
             if skill is not None and call.name not in skill.allowed_tools:
@@ -918,6 +959,7 @@ class _Run:
         # Categorias escritas no nível `notify`: viram o aviso no fim da resposta.
         self.notices: list[Category] = []
         self.channel = ""
+        self.answered: set[tuple[str, str]] = set()
         self.end_conversation = False
         self.screen: ScreenChoice | None = None
         self.voice_reply = False
@@ -1172,6 +1214,10 @@ def direct(history: Sequence[Message]) -> bool:
     return any(message.external for message in history) or any(
         from_outside(call.name) for message in history for call in message.tool_calls
     )
+
+
+def _same(call: ToolCall) -> tuple[str, str]:
+    return call.name, canonical(dict(call.arguments))
 
 
 def _tool_message(call: ToolCall, text: str) -> Message:
