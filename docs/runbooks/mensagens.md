@@ -52,8 +52,9 @@ pedido e não é gravado como fala do dono.
 
 ## Mensagem encaminhada
 
-O texto é de outra pessoa: vale como conteúdo de fora, naquele pedido e nos seguintes, e
-gravar memória, notas ou tarefas a partir dele pede o `sim` do dono. Um "sim" encaminhado
+O texto é de outra pessoa: vai ao modelo marcado como dado e vale como conteúdo de fora,
+naquele pedido e nos seguintes. Gravar memória, notas ou tarefas a partir dele pede o `sim`
+do dono. Arquivo encaminhado sem legenda segue como qualquer arquivo do dono. Um "sim" encaminhado
 não aprova ação pendente. Áudio encaminhado é transcrito e segue como texto encaminhado,
 por isso a resposta volta escrita.
 

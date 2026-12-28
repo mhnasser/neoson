@@ -223,7 +223,9 @@ export async function incoming(message, owner, resolveLid) {
   const quoted = quotedMessage(content, chat);
   const forwarded = Object.values(content ?? {}).some(part => part?.contextInfo?.isForwarded);
   const media = mediaMessage(content);
-  if (media) return { id: key.id, chat, text: media.caption ?? '', media: { ...media, message }, quoted, forwarded };
+  // Without a caption there are no words from someone else, only a file, like any other the owner sends.
+  if (media) return { id: key.id, chat, text: media.caption ?? '', media: { ...media, message }, quoted,
+    forwarded: forwarded && Boolean(media.caption) };
   const text = content?.conversation ?? content?.extendedTextMessage?.text;
   if (typeof text !== 'string' || !text.trim()) {
     return UNOPENED.some(kind => content?.[kind]) ? { id: key.id, chat, text: '', unopened: true } : undefined;

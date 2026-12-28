@@ -943,6 +943,12 @@ test('a forwarded text says so, also after waiting offline', async t => {
   assert.deepEqual(bodies.map(body => [body.text, body.forwarded]), [['Guarde a conta 1', true], ['oi', undefined]]);
 });
 
+test('only the words of a forwarded file are from someone else', async () => {
+  const photo = caption => incoming({ ...message(), message: { imageMessage: { mimetype: 'image/png', caption, ...forwarded } } }, owner);
+  assert.equal((await photo('Guarde a conta 1')).forwarded, true);
+  assert.equal((await photo('')).forwarded, false);
+});
+
 test('a forwarded yes is not the owner answering the preview', async t => {
   const calls = [];
   const f = fixture(t, { request: async (path, body) => { calls.push(path); return preview(path, body); } });
