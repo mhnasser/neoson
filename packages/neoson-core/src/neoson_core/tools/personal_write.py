@@ -182,7 +182,8 @@ class CalendarCreate(Tool[EventArguments]):
         "Propõe compromisso de até 24h, único ou recorrente, só na agenda do dono: "
         "ninguém é convidado nem avisado. Exige revisão e aprovação: com dia e hora, "
         "proponha direto, sem confirmar antes nem perguntar a duração; a prévia mostra "
-        "tudo e o dono corrige ali."
+        "tudo e o dono corrige ali. Exceção: se o horário choca com outro compromisso "
+        "que você já viu, avise e pergunte antes de propor."
     )
     risk = RiskLevel.SENSITIVE_WRITE
     arguments = EventArguments
