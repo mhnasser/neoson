@@ -200,6 +200,28 @@ test('approval shows concrete arguments and requires exact command for a present
   assert.match(await f.bridge.answer('/aprovar 44444444-4444-4444-8444-444444444444'), /não apresentada/);
 });
 
+test('an "ok" to the unfinished notice never approves the action the owner was deciding', async t => {
+  const decisions = [];
+  const f = fixture(t, { request: async (path, body) => {
+    if (path === '/messages') return { ...response, status: 'needs_approval' };
+    if (path.endsWith('/actions')) return [action()];
+    if (path.endsWith('/decision')) { decisions.push(body.approve); throw new Error('down'); }
+    return action();
+  } });
+  const say = (id, text) => f.bridge.accept({ type: 'notify', messages: [message(id, text)] });
+  await say('A1', 'Crie o compromisso'); await say('A2', 'não');
+  assert.equal(f.sent.at(-1)[1].text, UNFINISHED);
+  f.bridge.gateway.request = async path => { assert.equal(path, '/messages'); return response; };
+  await say('A3', 'ok');
+  assert.deepEqual(decisions, [false]);
+  // The same holds when the bridge stopped while the answer was being processed.
+  f.store.awaiting(owner, [actionId]);
+  f.store.enqueue(owner, { id: 'A4', chat: phone, text: 'não' }); f.store.mark(owner, 'A4', 'working');
+  f.store.close(); const reopened = new Store(f.directory);
+  f.store.db = reopened.db; f.store.lock = reopened.lock;
+  assert.equal(reopened.awaiting(owner), undefined);
+});
+
 test('an approval the gateway no longer accepts says so instead of failing in silence', async t => {
   let state = 'pending';
   const f = fixture(t, { request: async (path, body) => {

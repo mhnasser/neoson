@@ -370,7 +370,11 @@ export class Bridge {
         this.pending.delete(item.id); this.voice.delete(item.id);
         // No reply yet: the loop sends this notice once. An attempted send is never repeated.
         if (item.reply) this.store.mark(this.owner, item.id, 'uncertain');
-        else this.store.ready(this.owner, item.id, UNFINISHED, replyId());
+        else {
+          // An "ok" to this notice must not approve an earlier pending action.
+          this.store.awaiting(this.owner, null);
+          this.store.ready(this.owner, item.id, UNFINISHED, replyId());
+        }
         this.debug({
           error: error instanceof Error ? error.name : 'unknown_error',
           stage,

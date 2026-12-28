@@ -29,6 +29,9 @@ export class Store {
           owner TEXT PRIMARY KEY, chat TEXT NOT NULL, outputs TEXT NOT NULL
         );
       `);
+      // First, so an "ok" to the notice below never approves an earlier pending action.
+      this.db.exec(`DELETE FROM awaiting WHERE owner IN
+        (SELECT owner FROM inbox WHERE state='working' AND reply IS NULL)`);
       this.db.prepare(`UPDATE inbox SET state='ready', reply=?, reply_id='3EB0' || hex(randomblob(16))
         WHERE state='working' AND reply IS NULL`).run(UNFINISHED);
       this.db.exec("UPDATE inbox SET state='uncertain' WHERE state='working'");
