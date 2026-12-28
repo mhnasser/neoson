@@ -16,8 +16,9 @@ novo pareamento ou restringir a conta. Use uma conta dedicada.
 - Ações sensíveis mostram ferramenta, argumentos e validade. Com uma única ação,
   basta uma resposta digitada curta logo após a prévia: `sim`, `ok`, `aprovar`… ou
   `não`, `negar`, `cancelar`…; qualquer outra mensagem cancela o atalho. Com várias
-  ações, use `/aprovar ID` e `/negar ID`. Só ações apresentadas pela ponte são
-  aceitas; o gateway revalida a ação e garante uso único.
+  ações, a prévia vem numerada e a resposta diz os números: `sim 1 e 3`, `não 2`; um
+  `sim` sozinho não aprova nenhuma. Só ações apresentadas pela ponte são aceitas; o
+  gateway revalida cada uma e garante uso único.
 - Reentregas são deduplicadas em SQLite. Se o processo cair durante chamada ou
   envio, o resultado fica **incerto**, sem repetição automática. Confira o efeito
   na interface autenticada antes de fazer outro pedido.
@@ -46,7 +47,7 @@ modelo com contexto.
 - Nada é enviado duas vezes: a mesma notificação devolvida de novo (ack perdido, reinício)
   reaproveita o registro da ponte. Um envio interrompido fica incerto e não se repete.
 - Uma notificação cancela o atalho de `sim`/`não` de uma prévia anterior: um "ok" ao
-  lembrete nunca aprova uma ação. Responda à prévia com `/aprovar ID` ou peça de novo.
+  lembrete nunca aprova uma ação. Peça de novo o que ficou sem resposta.
 - Lembretes marcados pelo dono saem no horário pedido. As demais notificações esperam o
   fim do horário de silêncio (`NEOSON_NOTIFY_QUIET_START`/`NEOSON_NOTIFY_QUIET_END`, padrão
   22:00–07:00) e, passado o limite diário (`NEOSON_NOTIFY_DAILY_LIMIT`, padrão 10), vão

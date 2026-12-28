@@ -296,12 +296,37 @@ test('short approval phrases decide the preview; changes still reach the model',
   assert.match(await f.bridge.answer('sim, pode seguir'), /executada/);
 });
 
-test('several actions in one preview still require an explicit ID', async t => {
-  const second = { ...action(), id: '44444444-4444-4444-8444-444444444444' };
-  const f = fixture(t, { request: async path => path === '/messages'
-    ? { ...response, status: 'needs_approval' } : [action(), second] });
-  assert.match(await f.bridge.answer('Crie dois'), new RegExp(`/aprovar ${second.id}`));
-  assert.match(await f.bridge.answer('sim'), /mais de uma/);
+test('several actions in one preview are decided by their number, never by a bare yes', async t => {
+  const ids = ['4', '5', '6'].map(n => `${n.repeat(8)}-${n.repeat(4)}-4${n.repeat(3)}-8${n.repeat(3)}-${n.repeat(12)}`);
+  const several = ids.map(id => ({ ...action(), id }));
+  const decided = [];
+  const f = fixture(t, { request: async (path, body) => {
+    if (path === '/messages') return { ...response, status: 'needs_approval' };
+    if (path.startsWith('/runs/')) return several;
+    const found = several.find(item => path.includes(item.id));
+    if (path.endsWith('/decision')) {
+      decided.push([ids.indexOf(found.id) + 1, body.approve]);
+      return { ...found, state: body.approve ? 'approved' : 'denied' };
+    }
+    return path.endsWith('/resume') ? { ...found, state: 'completed' } : found;
+  } });
+  const shown = await f.bridge.answer('Crie três');
+  assert.match(shown, /^\*1\.\* [^]*\n\n\*2\.\* [^]*\n\n\*3\.\* [^]*Responda pelo número: \*sim 1\*, \*sim 1 e 2\* ou \*não 1\*/);
+  assert.doesNotMatch(shown, /aprovar/);
+  for (const text of ['sim', 'ok, pode seguir', 'não', '1 e 3', 'sim 4', 'sim 0', 'sim 1 e 9']) {
+    assert.match(await f.bridge.answer(text), /Responda pelo número[^]*Esperam resposta: 1, 2, 3\./, text);
+  }
+  assert.deepEqual(decided, []);
+  assert.equal(await f.bridge.answer('Sim, 1 e 3.'), '1. Ação executada.\n3. Ação executada.\nEsperam resposta: 2.');
+  assert.match(await f.bridge.answer('sim 3'), /Esperam resposta: 2\./);
+  assert.equal(await f.bridge.answer('não 2'), '2. Ação recusada.');
+  assert.deepEqual(decided, [[1, true], [3, true], [2, false]]);
+  assert.equal(f.store.awaiting(owner), undefined);
+  // Anything else still reaches the model and drops the shortcut.
+  await f.bridge.answer('Crie três'); f.bridge.gateway.request = async () => response;
+  await f.bridge.answer('sim 1 mas às 15h');
+  assert.equal(f.store.awaiting(owner), undefined);
+  assert.deepEqual(decided.length, 3);
 });
 
 test('recurring event preview says how it repeats and when it ends', async t => {
@@ -625,6 +650,9 @@ test('a spoken confirmation never approves; typed sim still does', async t => {
   await f.bridge.accept({ type: 'notify', messages: [voiceMessage()] });
   assert.equal(f.sent[0][1].text, 'Para responder à ação, digite *sim* ou *não*.');
   assert.ok(f.calls.every(([path]) => !path.endsWith('/decision') && !path.startsWith('/voice/notes')));
+  heard = 'Sim, 1.';
+  await f.bridge.accept({ type: 'notify', messages: [voiceMessage('A2')] });
+  assert.match(f.sent[1][1].text, /digite/);
   assert.deepEqual(f.store.awaiting(owner), [actionId]);
   assert.match(await f.bridge.answer('sim'), /executada/);
   assert.ok(f.calls.some(([path]) => path.endsWith('/decision')));
