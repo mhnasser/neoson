@@ -362,7 +362,7 @@ temporárias seguidas e testa de novo após um intervalo. Veja
 ### Backup e restauração
 
 ```bash
-uv run --package neoson-worker neoson-backup create          # banco + vault + manifest.json
+uv run --package neoson-worker neoson-backup create          # banco, vault, documentos, mídia e manifesto
 uv run --package neoson-worker neoson-backup verify <pasta>  # integridade e hashes
 uv run --package neoson-worker neoson-backup restore <pasta> # pare gateway e worker antes
 ```

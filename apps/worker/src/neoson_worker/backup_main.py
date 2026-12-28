@@ -1,4 +1,4 @@
-"""Comando `neoson-backup`: cria, verifica e restaura banco, vault e documentos."""
+"""Comando `neoson-backup`: cópia do banco, do vault, dos documentos e da mídia."""
 
 import argparse
 import sys
@@ -15,7 +15,7 @@ from neoson_worker.backup_pull import pull, pull_stream
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="neoson-backup",
-        description="Backup e restauração do SQLite e do vault do NeoSon.",
+        description="Backup e restauração dos dados do NeoSon.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     create = commands.add_parser("create", help="cria um backup novo")
@@ -65,12 +65,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                 settings.vault_path,
                 args.dest or settings.backup_path,
                 settings.documents_path,
+                settings.media_path,
             )
             print(f"Backup criado em {info.path}")
             _describe(info)
             _prune(info.path, args.keep)
         elif args.command == "export":
-            _export(settings.db_path, settings.vault_path, settings.documents_path)
+            _export(
+                settings.db_path,
+                settings.vault_path,
+                settings.documents_path,
+                settings.media_path,
+            )
         elif args.command == "pull":
             destination = args.dest or settings.backup_path
             info = (
@@ -94,6 +100,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 settings.vault_path,
                 force=args.force,
                 documents_path=settings.documents_path,
+                media_path=settings.media_path,
             )
             for path in kept:
                 print(f"Guardado de lado: {path}")
@@ -107,13 +114,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 KEEP_HELP = "depois do sucesso, mantém este e os N-1 outros mais novos"
 
 
-def _export(db: Path, vault: Path, documents: Path) -> None:
+def _export(db: Path, vault: Path, documents: Path, media: Path) -> None:
     """Backup consistente numa pasta temporária, enviado e apagado: nada fica no disco.
 
     O stdout é o próprio tar; mensagens vão para o stderr.
     """
     with tempfile.TemporaryDirectory(prefix=".exportacao-", dir=db.parent) as folder:
-        info = backup.create(db, vault, Path(folder), documents)
+        info = backup.create(db, vault, Path(folder), documents, media)
         with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as archive:
             archive.add(info.path, arcname=info.path.name)
         print(f"Backup enviado: {info.path.name}", file=sys.stderr)
@@ -138,6 +145,7 @@ def _describe(info: backup.BackupInfo) -> None:
         f" | esquema v{info.schema_version} | {counts}"
         f" | vault: {info.vault_files} arquivo(s)"
         f" | documentos: {info.document_files} original(is)"
+        f" | fotos e mídias: {info.media_files} arquivo(s)"
     )
 
 

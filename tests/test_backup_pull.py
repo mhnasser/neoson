@@ -243,6 +243,9 @@ def test_stream_pull_keeps_one_verified_copy_and_nothing_on_the_pi(
     seed(pi / "neoson.db", pi / "vault")
     monkeypatch.setenv("NEOSON_DB_PATH", str(pi / "neoson.db"))
     monkeypatch.setenv("NEOSON_VAULT_PATH", str(pi / "vault"))
+    monkeypatch.setenv("NEOSON_MEDIA_PATH", str(tmp_path / "media"))
+    (tmp_path / "media").mkdir()
+    (tmp_path / "media" / "a.jpg").write_bytes(b"foto")
     script = tmp_path / "stream_ssh.py"
     script.write_text(STREAM_SSH, encoding="utf-8")
     monkeypatch.setattr(
@@ -258,7 +261,7 @@ def test_stream_pull_keeps_one_verified_copy_and_nothing_on_the_pi(
     assert backup_main.main(arguments) == 0
     (kept,) = list(copy.iterdir())
     assert backup.NAME.fullmatch(kept.name)
-    backup.verify(kept)
+    assert backup.verify(kept).media_files == 1
     leftovers = [p.name for p in pi.iterdir() if p.name not in {"neoson.db", "vault"}]
     assert not [n for n in leftovers if n.startswith((".exportacao", "neoson-backup"))]
 

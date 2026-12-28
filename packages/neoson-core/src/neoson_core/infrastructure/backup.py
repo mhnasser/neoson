@@ -2,8 +2,9 @@
 
 Cada backup é uma pasta com `neoson.db` (cópia consistente pela API de backup),
 `vault/`, opcionalmente `documents/` (originais dos documentos ingeridos) e
-`manifest.json` (hashes, versão do esquema e contagens). Segredos (`neoson.env`)
-não entram no backup. Manifestos sem `documents` continuam válidos.
+`media/` (fotos, figurinhas e outras mídias), e `manifest.json` (hashes, versão do
+esquema e contagens). Segredos (`neoson.env`) não entram no backup. Manifestos sem
+`documents` ou `media` continuam válidos.
 """
 
 import hashlib
@@ -23,6 +24,7 @@ MANIFEST = "manifest.json"
 DB_FILE = "neoson.db"
 VAULT_DIR = "vault"
 DOCUMENTS_DIR = "documents"
+MEDIA_DIR = "media"
 NAME = re.compile(r"neoson-backup-\d{8}-\d{6}")
 MIRROR_MARKER = ".neoson-espelho"
 COUNTED_TABLES = (
@@ -49,6 +51,7 @@ class BackupInfo:
     counts: Mapping[str, int]
     vault_files: int
     document_files: int = 0
+    media_files: int = 0
 
 
 def create(
@@ -56,6 +59,7 @@ def create(
     vault_path: Path,
     destination: Path,
     documents_path: Path | None = None,
+    media_path: Path | None = None,
 ) -> BackupInfo:
     """Cria `destination/neoson-backup-AAAAMMDD-HHMMSS` e devolve o resumo."""
     if not db_path.exists():
@@ -88,6 +92,18 @@ def create(
         manifest["documents"] = _vault_hashes(
             target / DOCUMENTS_DIR, include_temporary=True
         )
+    if media_path is not None:
+        # Depois do banco: a mídia nunca é apagada, então todo registro tem arquivo.
+        # shortcut: cópia inteira a cada backup, trocar por incremental se passar de GB.
+        if media_path.exists():
+            shutil.copytree(
+                media_path,
+                target / MEDIA_DIR,
+                ignore=shutil.ignore_patterns("*.*.tmp"),  # Escrita em andamento.
+            )
+        else:
+            (target / MEDIA_DIR).mkdir()
+        manifest["media"] = _vault_hashes(target / MEDIA_DIR, include_temporary=True)
     (target / MANIFEST).write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8"
     )
@@ -113,6 +129,12 @@ def verify(path: Path) -> BackupInfo:
         and _vault_hashes(path / DOCUMENTS_DIR, include_temporary=True) != documents
     ):
         raise BackupError("Originais dos documentos diferentes do manifesto.")
+    media = manifest.get("media")
+    if (
+        media is not None
+        and _vault_hashes(path / MEDIA_DIR, include_temporary=True) != media
+    ):
+        raise BackupError("Arquivos de fotos e mídias diferentes do manifesto.")
     return BackupInfo(
         path=path,
         created_at=datetime.fromisoformat(manifest["created_at"]),
@@ -120,6 +142,7 @@ def verify(path: Path) -> BackupInfo:
         counts=manifest["counts"],
         vault_files=len(manifest["vault"]),
         document_files=len(documents or {}),
+        media_files=len(media or {}),
     )
 
 
@@ -129,20 +152,23 @@ def restore(
     vault_path: Path,
     force: bool = False,
     documents_path: Path | None = None,
+    media_path: Path | None = None,
 ) -> list[Path]:
     """Restaura um backup verificado; devolve o que foi guardado de lado.
 
-    Sem `force`, recusa se já houver banco, vault ou documentos no destino. Com
+    Sem `force`, recusa se já houver banco, vault, documentos ou mídia no destino. Com
     `force`, os atuais são renomeados (`*.antes-da-restauracao-…`), nunca apagados.
-    Os documentos só são restaurados quando o backup os tem e `documents_path` é
-    informado. Pare o gateway e o worker antes.
+    Documentos e mídia só são restaurados quando o backup os tem e o caminho de cada
+    um é informado. Pare o gateway e o worker antes.
     """
     info = verify(path)
     manifest = json.loads((path / MANIFEST).read_text(encoding="utf-8"))
-    with_documents = documents_path is not None and "documents" in manifest
-    targets = [db_path, vault_path] + (
-        [documents_path] if with_documents and documents_path is not None else []
-    )
+    folders = {VAULT_DIR: vault_path}
+    if documents_path is not None and "documents" in manifest:
+        folders[DOCUMENTS_DIR] = documents_path
+    if media_path is not None and "media" in manifest:
+        folders[MEDIA_DIR] = media_path
+    targets = [db_path, *folders.values()]
     existing = [p for p in targets if p.exists()]
     if existing and not force:
         raise BackupError(
@@ -168,9 +194,8 @@ def restore(
 
     db_path.parent.mkdir(parents=True, exist_ok=True)
     sqlite_backup(path / DB_FILE, db_path)
-    shutil.copytree(path / VAULT_DIR, vault_path)
-    if with_documents and documents_path is not None:
-        shutil.copytree(path / DOCUMENTS_DIR, documents_path)
+    for name, folder in folders.items():
+        shutil.copytree(path / name, folder)
     if not integrity_ok(db_path) or _schema_version(db_path) != info.schema_version:
         raise BackupError("O banco restaurado não confere com o backup.")
     return kept

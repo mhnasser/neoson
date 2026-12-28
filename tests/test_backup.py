@@ -10,6 +10,7 @@ import pytest
 from neoson_core.engine import Message, Role, RunRecord, RunStatus
 from neoson_core.infrastructure import backup
 from neoson_core.infrastructure.db import connect
+from neoson_core.media.assets import MediaAssetStore
 from neoson_core.memory.session_store import SqliteConversationStore
 from neoson_worker.backup_main import main
 
@@ -124,6 +125,43 @@ def test_restore_refuses_existing_data_and_force_keeps_it_aside(
     assert asyncio.run(SqliteConversationStore(aside).session_exists(after_backup))
 
 
+def test_media_comes_back_readable_and_a_changed_file_is_detected(
+    data: tuple[Path, Path, UUID], tmp_path: Path
+) -> None:
+    db, vault, _ = data
+    media = tmp_path / "dados" / "media"
+    photo = MediaAssetStore(db, media).save(
+        b"foto", mime_type="image/jpeg", file_name="foto.jpg"
+    )
+    # Escrita em andamento no gateway: some ou muda de nome durante a cópia.
+    (photo.path.parent / "0a1b.jpg.tmp").write_bytes(b"parcial")
+    info = backup.create(db, vault, tmp_path / "backups", media_path=media)
+    assert info.media_files == 1
+    copied = info.path / "media" / photo.path.relative_to(media)
+    copied.write_bytes(b"outra")
+    with pytest.raises(backup.BackupError, match="fotos"):
+        backup.verify(info.path)
+    copied.write_bytes(b"foto")
+
+    new = tmp_path / "nova"
+    backup.restore(info.path, new / "neoson.db", new / "vault", media_path=new / "m")
+    assert MediaAssetStore(new / "neoson.db", new / "m").read(photo.id) == b"foto"
+
+
+def test_a_backup_without_media_leaves_the_current_photos_alone(
+    data: tuple[Path, Path, UUID], tmp_path: Path
+) -> None:
+    db, vault, _ = data
+    media = tmp_path / "dados" / "media"
+    media.mkdir()
+    (media / "a.jpg").write_bytes(b"foto")
+    info = backup.create(db, vault, tmp_path / "backups")
+    assert info.media_files == 0
+    kept = backup.restore(info.path, db, vault, force=True, media_path=media)
+    assert not any(path.name.startswith("media") for path in kept)
+    assert (media / "a.jpg").read_bytes() == b"foto"
+
+
 def test_backup_without_a_database_fails(tmp_path: Path) -> None:
     with pytest.raises(backup.BackupError):
         backup.create(tmp_path / "nao-existe.db", tmp_path / "vault", tmp_path / "b")
@@ -143,6 +181,9 @@ def test_command_line_create_verify_and_restore(
     monkeypatch.setenv("NEOSON_DB_PATH", str(db))
     monkeypatch.setenv("NEOSON_VAULT_PATH", str(vault))
     monkeypatch.setenv("NEOSON_BACKUP_PATH", str(tmp_path / "backups"))
+    monkeypatch.setenv("NEOSON_MEDIA_PATH", str(tmp_path / "dados" / "media"))
+    (tmp_path / "dados" / "media").mkdir()
+    (tmp_path / "dados" / "media" / "a.jpg").write_bytes(b"foto")
 
     assert main(["create"]) == 0
     (created,) = (tmp_path / "backups").iterdir()
@@ -150,9 +191,12 @@ def test_command_line_create_verify_and_restore(
     assert main(["restore", str(created)]) == 1  # já há dados no destino
     monkeypatch.setenv("NEOSON_DB_PATH", str(tmp_path / "teste" / "neoson.db"))
     monkeypatch.setenv("NEOSON_VAULT_PATH", str(tmp_path / "teste" / "vault"))
+    monkeypatch.setenv("NEOSON_MEDIA_PATH", str(tmp_path / "teste" / "media"))
     assert main(["restore", str(created)]) == 0
+    assert (tmp_path / "teste" / "media" / "a.jpg").read_bytes() == b"foto"
 
     output = capsys.readouterr()
+    assert "fotos e mídias: 1 arquivo(s)" in output.out
     assert "Backup íntegro." in output.out
     assert "--force" in output.err
     assert history(tmp_path / "teste" / "neoson.db", session) == ["oi", "olá"]

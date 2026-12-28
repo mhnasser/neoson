@@ -1,7 +1,8 @@
 # Runbook — Backup e restauração
 
 Procedimento para copiar e recuperar os dados do NeoSon: o banco SQLite (`NEOSON_DB_PATH`), o
-vault do Obsidian (`NEOSON_VAULT_PATH`) e os originais dos documentos (`NEOSON_DOCUMENTS_PATH`). Referências: especificação §18 e §21, ADR-002.
+vault do Obsidian (`NEOSON_VAULT_PATH`), os originais dos documentos (`NEOSON_DOCUMENTS_PATH`) e as
+fotos, figurinhas e outras mídias (`NEOSON_MEDIA_PATH`). Referências: especificação §18 e §21, ADR-002.
 
 ## O que entra no backup
 
@@ -10,10 +11,14 @@ vault do Obsidian (`NEOSON_VAULT_PATH`) e os originais dos documentos (`NEOSON_D
 | Banco SQLite | API de backup do SQLite | Cópia consistente mesmo com gateway e worker rodando |
 | Vault | cópia da pasta inteira | Arquivos `.tmp` de escrita em andamento ficam de fora |
 | Originais dos documentos | cópia de `NEOSON_DOCUMENTS_PATH` | Restaurados junto quando o backup os tem; backups antigos, sem essa pasta, continuam válidos |
+| Fotos, figurinhas e outras mídias | cópia de `NEOSON_MEDIA_PATH` | Mesma regra dos documentos: restauradas quando o backup as tem; backups antigos continuam válidos |
 | `manifest.json` | gerado no backup | Data, versão do esquema, contagens por tabela e SHA-256 de cada arquivo |
 
 **Não entra:** o `neoson.env`, porque tem segredos (chave da OpenAI, token da API, token do bot).
 Guarde uma cópia dele à parte, num cofre de senhas, e nunca no Git nem no vault.
+
+Cada backup leva a pasta de mídia inteira. O espaço ocupado é o tamanho dela vezes o número de
+backups mantidos, na Pi e no PC.
 
 ## Criar um backup
 
@@ -71,8 +76,8 @@ desligado, a cópia espera a próxima execução. O `neoson.env` continua fora d
 uv run --package neoson-worker neoson-backup verify data/backups/neoson-backup-AAAAMMDD-HHMMSS
 ```
 
-Confere se o banco passa no `PRAGMA integrity_check` e se o banco e cada arquivo do vault têm o
-hash registrado no manifesto. Saída 0 quando está íntegro; 1 com o motivo, caso contrário.
+Confere se o banco passa no `PRAGMA integrity_check` e se o banco e cada arquivo do vault, dos
+documentos e da mídia têm o hash registrado no manifesto. Saída 0 quando está íntegro; 1 com o motivo, caso contrário.
 
 ## Restaurar
 
@@ -84,8 +89,8 @@ hash registrado no manifesto. Saída 0 quando está íntegro; 1 com o motivo, ca
    uv run --package neoson-worker neoson-backup restore <pasta>
    ```
 
-   Se já existirem banco ou vault no destino, o comando recusa. Para restaurar mesmo assim, use
-   `--force`: o banco atual (com `-wal` e `-shm`) e o vault atual são **renomeados** para
+   Se já existirem banco, vault, documentos ou mídia no destino, o comando recusa. Para restaurar
+   mesmo assim, use `--force`: o banco (com `-wal` e `-shm`) e as pastas atuais são **renomeados** para
    `*.antes-da-restauracao-AAAAMMDD-HHMMSS`, nunca apagados. Apague essas cópias só depois de
    confirmar que está tudo certo.
 4. Recoloque o `neoson.env` guardado à parte, se a máquina for nova.
@@ -96,11 +101,14 @@ hash registrado no manifesto. Saída 0 quando está íntegro; 1 com o motivo, ca
 
 ## Testar a restauração sem mexer nos dados reais
 
-Restaure num diretório temporário, apontando o banco e o vault para lá só nesse comando:
+Restaure num diretório temporário, apontando os quatro caminhos para lá só nesse comando (o que
+não for apontado é restaurado no lugar configurado):
 
 ```bash
 NEOSON_DB_PATH=/tmp/neoson-teste/neoson.db \
 NEOSON_VAULT_PATH=/tmp/neoson-teste/vault \
+NEOSON_DOCUMENTS_PATH=/tmp/neoson-teste/documents \
+NEOSON_MEDIA_PATH=/tmp/neoson-teste/media \
 uv run --package neoson-worker neoson-backup restore <pasta>
 ```
 
