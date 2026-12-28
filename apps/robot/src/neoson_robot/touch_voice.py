@@ -13,6 +13,7 @@ import json
 import os
 import signal
 import sys
+import textwrap
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -25,7 +26,7 @@ import httpx2
 
 from neoson_contracts.api.v1.actions import ActionResponse
 from neoson_contracts.events.v1.robot import RobotState
-from neoson_robot.approval_text import describe
+from neoson_robot.approval_text import describe, visible
 from neoson_robot.chest_display import default_status_file, write_status
 from neoson_robot.client import ApprovalClient, GatewayError
 from neoson_robot.config import api_token, gateway_url
@@ -117,6 +118,14 @@ RESULTS = {
 NOT_DONE = "Não executado: o pedido venceu ou não vale mais."
 
 
+def outcome_note(result: ActionResponse) -> str:
+    # Uma recusa ("esse horário já passou") também termina como concluída: só o texto
+    # da ferramenta conta o que houve.
+    if result.state == "completed" and result.result:
+        return visible(textwrap.shorten(result.result, 300, placeholder="…"))
+    return RESULTS.get(result.state, NOT_DONE)
+
+
 class Approvals(Protocol):
     def for_run(self, run_id: UUID) -> list[ActionResponse]: ...
     def decide(self, action_id: UUID, approve: bool) -> ActionResponse: ...
@@ -170,7 +179,9 @@ class ApprovalPanel:
                 if self._note is not None:  # desfecho da ação anterior do pedido
                     text = f"{self._note[0]}\n{text}"
                 action, self._note = None, (text, self.clock() + 2 * NOTE_SECONDS)
-        self._action, self._shown_at = action, self.clock()
+        # O desfecho anterior aparece antes; só depois o próximo pedido aceita toque.
+        self._shown_at = self._note[1] if action and self._note else self.clock()
+        self._action = action
 
     def view(self) -> tuple[str, bool] | None:
         with self._lock:
@@ -182,11 +193,9 @@ class ApprovalPanel:
                 or self.clock() - self._shown_at > PANEL_SECONDS
             ):
                 action = self._action = None
-            if action is not None:
-                return describe(action)
             if self._note is not None and self.clock() < self._note[1]:
                 return self._note[0], False
-            return None
+            return None if action is None else describe(action)
 
     def active(self) -> bool:
         return self.view() is not None
@@ -214,7 +223,7 @@ class ApprovalPanel:
             result = self.client.decide(action.id, approve)
             if approve:
                 result = self.client.resume(action.id)
-            note = RESULTS.get(result.state, NOT_DONE)
+            note = outcome_note(result)
         except GatewayError as error:
             note = f"Não consegui concluir: {error}"
         try:

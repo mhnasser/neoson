@@ -22,6 +22,7 @@ from neoson_robot.client import GatewayError
 from neoson_robot.fake_devices import FakeCapture, FakePlayback, silent_wav
 from neoson_robot.touch_voice import (
     FETCH_FAILED,
+    NOTE_SECONDS,
     PANEL_SECONDS,
     ApprovalPanel,
     ContinuousRobot,
@@ -483,10 +484,42 @@ def test_deny_never_resumes_and_the_next_request_is_shown() -> None:
     screen.choose(False)
     jobs.pop()()
     assert "resume" not in client.calls and ("decide", False) in client.calls
+    # O desfecho não fica escondido atrás da próxima ação.
+    assert screen.view() == ("Negado. Nada foi feito.", False)
+    screen.choose(True)
+    clock[0] += NOTE_SECONDS
     shown = screen.view()
     assert shown is not None and shown[1] and "email_draft" in shown[0]
     screen.choose(True)  # a próxima também espera o primeiro segundo
     assert not jobs
+    clock[0] += 1
+    screen.choose(True)
+    assert len(jobs) == 1
+
+
+@pytest.mark.parametrize(
+    "result, expected",
+    [
+        ("Esse horário já passou.", "Esse horário já passou."),
+        ("ordem\u202etrocada", "ordem\\u202etrocada"),
+        ("palavra " * 100, "…"),
+        (None, "Pronto, feito."),
+    ],
+)
+def test_the_tool_tells_what_happened(result: str | None, expected: str) -> None:
+    class Telling(FakeApprovals):
+        def resume(self, action_id: UUID) -> ActionResponse:
+            done = pending_action(id=action_id, state="completed")
+            return done.model_copy(update={"result": result})
+
+    screen, clock, jobs = panel(Telling(pending_action()))
+    screen.refresh(RUN)
+    clock[0] = 2
+    screen.choose(True)
+    jobs.pop()()
+    shown = screen.view()
+    assert shown is not None and shown[0].endswith(expected) and not shown[1]
+    assert len(shown[0]) <= 300
 
 
 def test_long_expired_or_unreachable_requests_get_no_buttons() -> None:

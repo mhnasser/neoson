@@ -256,7 +256,9 @@ def test_robot_screen_shows_the_request_and_approval_runs_once(
     # Aprovar: decide e retoma pela API autenticada, um único efeito.
     clock[0] = 2
     screen.choose(True)
-    assert screen.view() == ("Pronto, feito.", False)
+    # O que a ferramenta respondeu, não um "feito" genérico.
+    shown = screen.view()
+    assert shown == ("Simulação: Compromisso criado sem convidados.", False)
     assert journey.effects() == 1
     screen.choose(True)
     assert journey.effects() == 1

@@ -211,9 +211,9 @@ tela não conhece aparece com o nome e todos os valores. Embaixo ficam **Negar**
 ficam para o canal autenticado.
 
 - **Aprovar** decide e executa a chamada salva uma única vez; **Negar** não executa nada.
-  A tela mostra o resultado por alguns segundos ("Pronto, feito.", "Negado. Nada foi
-  feito." ou o motivo da recusa) e, se o mesmo pedido tiver outra ação pendente, mostra a
-  próxima.
+  A tela mostra por 5 s o que a ferramenta respondeu, inclusive uma recusa ("Esse horário
+  já passou"), ou "Pronto, feito." quando ela não diz nada. Se o mesmo pedido tiver outra
+  ação pendente, ela aparece em seguida.
 - Toques no primeiro segundo do painel não decidem nada, para evitar aprovação acidental.
   Durante o envio, novos toques são ignorados.
 - Enquanto o painel aparece, nenhum toque vira gesto: não grava nova fala, não abre a
