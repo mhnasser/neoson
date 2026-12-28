@@ -85,6 +85,9 @@ def _receive(command: Sequence[str], destination: Path) -> BackupInfo:
             assert process.stdout is not None
             with tarfile.open(fileobj=process.stdout, mode="r|") as archive:
                 archive.extractall(incoming, filter="data")
+            # O tar para antes do preenchimento final; fechar aqui mataria o ssh.
+            while process.stdout.read(1 << 16):
+                pass
         if process.returncode:
             raise BackupError("Cópia interrompida; a próxima execução tenta de novo.")
         found = [path for path in incoming.iterdir() if NAME.fullmatch(path.name)]
