@@ -40,6 +40,13 @@ const picksOf = text => {
 };
 const BY_NUMBER = 'Responda pelo número: *sim 1*, *sim 1 e 2* ou *não 1*.';
 const waiting = ids => `Esperam resposta: ${ids.flatMap((id, index) => id ? [index + 1] : []).join(', ')}.`;
+// Kinds the owner sends on purpose; reactions, edits and other signals stay silent.
+const UNOPENED = ['documentMessage', 'locationMessage', 'liveLocationMessage', 'contactMessage',
+  'contactsArrayMessage', 'ptvMessage', 'pollCreationMessage', 'pollCreationMessageV2', 'pollCreationMessageV3'];
+const CANNOT_OPEN = 'Ainda não abro esse tipo de mensagem. Posso ler texto, áudio, foto, vídeo curto, figurinha, '
+  + 'PDF e arquivo de texto.';
+const REFUSED = 'Não consegui usar esse arquivo: ele passa de 20 MB ou está corrompido.';
+const NOT_DOWNLOADED = 'Não consegui baixar esse arquivo. Pode mandar de novo?';
 const HEARD_NOT = 'Não consegui ouvir esse áudio. Pode mandar de novo?';
 const HEARING = new Set(['invalid_transcription', 'transcription_timeout', 'speech_unavailable',
   'voice_upload_timeout', 'voice_busy']);
@@ -142,7 +149,9 @@ export async function incoming(message, owner, resolveLid) {
   const media = mediaMessage(content);
   if (media) return { id: key.id, chat, text: media.caption ?? '', media: { ...media, message }, quoted };
   const text = content?.conversation ?? content?.extendedTextMessage?.text;
-  if (typeof text !== 'string' || !text.trim()) return;
+  if (typeof text !== 'string' || !text.trim()) {
+    return UNOPENED.some(kind => content?.[kind]) ? { id: key.id, chat, text: '', unopened: true } : undefined;
+  }
   return { id: key.id, chat, text: text.trim(), quoted };
 }
 
@@ -262,11 +271,12 @@ export class Bridge {
       if (event.type === 'append' && Date.now() / 1000 - toNumber(message.messageTimestamp) > RECENT_APPEND_SECONDS) continue;
       const item = await incoming(message, this.owner, resolveLid);
       if (!item) continue;
+      if (item.unopened) { this.tell(item, CANNOT_OPEN); continue; }
       if (item.media?.message) {
         try {
           const data = await this.media.download(item.media.message);
           item.media = await this.media.save(data, item.media);
-        } catch { this.notify('media_download_failed'); continue; }
+        } catch { this.notify('media_download_failed'); this.tell(item, NOT_DOWNLOADED); continue; }
       }
       if (item.quoted) await this.openQuoted(item);
       if (!this.store.enqueue(this.owner, item)) continue;
@@ -274,6 +284,11 @@ export class Bridge {
       if (item.audio) this.pending.set(item.id, item.audio);
     }
     return this.drain();
+  }
+
+  // Answered by the bridge itself; an "ok" to it must not approve an earlier pending action.
+  tell({ id, chat }, text) {
+    if (this.store.deliver(this.owner, { id, chat, text }, replyId())) this.store.awaiting(this.owner, null);
   }
 
   // A quoted file becomes the attachment of a reply that has none; the question survives without it.
@@ -330,7 +345,7 @@ export class Bridge {
       let stage = 'processing';
       let stopPresence = async () => {};
       try {
-        let outputs = [];
+        let outputs = [], refused = false;
         if (item.state === 'queued') {
           this.store.mark(this.owner, item.id, 'working');
           stopPresence = this.schedulePresence(
@@ -344,14 +359,17 @@ export class Bridge {
             outputs = saved.outputs;
           } else if (item.media) {
             stage = 'upload_input';
-            const uploaded = await this.gateway.upload(
-              await this.media.read(item.media.path), item.media,
-            );
-            item.media.asset_id = uploaded.id;
+            const data = await this.media.read(item.media.path);
+            const uploaded = await this.beforeModel(() => this.gateway.upload(data, item.media));
+            if (uploaded) item.media.asset_id = uploaded.id;
+            else refused = true;
           }
           let reply;
           if (saved) {
             reply = 'Aqui está a figurinha.';
+          } else if (refused) {
+            this.store.awaiting(this.owner, null);
+            reply = REFUSED;
           } else {
             stage = 'gateway_reply';
             reply = item.text === '' && !item.media
@@ -565,7 +583,7 @@ export class Bridge {
     }
   }
 
-  // Failures known to happen before any model run get the plain "could not hear" reply.
+  // Failures known to happen before any model run get a plain reply about the audio or the file.
   async beforeModel(call) {
     try { return await call(); } catch (error) {
       if ([413, 415, 422].includes(error.status) || (error.status === 503 && HEARING.has(error.code))) {

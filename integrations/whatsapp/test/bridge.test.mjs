@@ -58,8 +58,8 @@ test('only the configured private owner can submit text, including authenticated
     ['document', 'application/pdf', 'plano.pdf', 'guarda']);
   assert.equal((await incoming({ ...message(), message: { documentMessage: {
     mimetype: 'text/plain; charset=utf-8' } } }, owner)).media.mimetype, 'text/plain');
-  assert.equal(await incoming({ ...message(), message: { documentMessage: {
-    mimetype: 'application/zip', fileName: 'x.zip' } } }, owner), undefined);
+  assert.equal((await incoming({ ...message(), message: { documentMessage: {
+    mimetype: 'application/zip', fileName: 'x.zip' } } }, owner)).unopened, true);
   assert.equal((await incoming({ ...message(), message: {
     ephemeralMessage: { message: { conversation: 'Texto temporário' } },
   } }, owner)).text, 'Texto temporário');
@@ -662,6 +662,37 @@ test('a quoted photo comes along; one that is gone does not lose the question', 
   assert.equal(bodies[0].quoted, 'praia');
   assert.equal(bodies[1].text, 'e essa?');
   assert.match(bodies[1].quoted, /não está mais disponível/);
+});
+
+test('a message it cannot open is answered instead of ignored', async t => {
+  const f = fixture(t, { request: async () => assert.fail('nothing to ask the model') });
+  f.bridge.media = { download: async () => { throw new Error('410'); } };
+  f.store.awaiting(owner, [actionId]);
+  const raw = (id, content) => ({ ...message(id), message: content });
+  await f.bridge.accept({ type: 'notify', messages: [
+    raw('N1', { documentMessage: { mimetype: 'application/zip', fileName: 'x.zip', caption: 'abre' } }),
+    raw('N2', { locationMessage: { degreesLatitude: 1, degreesLongitude: 1 } }),
+    raw('N3', { contactMessage: { displayName: 'Ana' } }),
+    raw('N4', { imageMessage: { mimetype: 'image/png' } })] });
+  assert.deepEqual(f.sent.map(([, body]) => /ainda não abro/i.test(body.text)), [true, true, true, false]);
+  assert.match(f.sent[3][1].text, /Não consegui baixar/);
+  // An "ok" to one of these notices must not approve the earlier action.
+  assert.equal(f.store.awaiting(owner), undefined);
+  // Delivered again after a reconnect: one notice only. Signals that are not messages stay silent.
+  await f.bridge.accept({ type: 'notify', messages: [raw('N2', { locationMessage: {} }),
+    raw('N5', { reactionMessage: { text: '👍' } }), raw('N6', { protocolMessage: { type: 0 } })] });
+  assert.equal(f.sent.length, 4);
+});
+
+test('a file the gateway refuses says why, since no model ran', async t => {
+  const f = fixture(t, { request: async () => assert.fail('nothing to ask the model'),
+    upload: async () => { throw Object.assign(new Error('media_upload_failed'), { status: 413 }); } });
+  f.bridge.media = { download: async () => Buffer.from('x'), read: async () => Buffer.from('x'),
+    save: async (data, metadata) => ({ ...metadata, path: 'big.mp4' }) };
+  f.store.awaiting(owner, [actionId]);
+  await f.bridge.accept({ type: 'notify', messages: [{ ...message('B1'), message: { videoMessage: { mimetype: 'video/mp4' } } }] });
+  assert.match(f.sent[0][1].text, /20 MB/);
+  assert.equal(f.store.awaiting(owner), undefined);
 });
 
 test('a quote waits offline with its message', async t => {

@@ -91,8 +91,11 @@ Respostas longas, prévias de aprovação e falhas seguem em texto.
 - Limites: 3 minutos e 5 MiB. Acima disso: `Mande áudios de até 3 minutos.`
 - Áudio perdido após reinício, ilegível ou silencioso:
   `Não consegui ouvir esse áudio. Pode mandar de novo?`
-- Mensagens sem texto que não sejam áudio (figurinhas, reações, localizações…)
-  continuam ignoradas.
+- Localização, contato, enquete, vídeo redondo e arquivos de outros tipos (Word, planilha,
+  zip…) recebem um aviso de que o NeoSon ainda não abre esse tipo de mensagem. Um arquivo
+  que não pôde ser baixado recebe um pedido para mandar de novo; acima de 20 MB ou
+  corrompido, a resposta diz isso. Reações, edições e
+  mensagens apagadas seguem ignoradas.
 - Exige a voz habilitada no gateway (`NEOSON_VOICE_PROVIDER` diferente de
   `disabled`); sem ela as rotas de voz não existem e o áudio fica sem resposta.
 - Aprovação só digitada: falar "sim" diante de uma prévia não aprova.
