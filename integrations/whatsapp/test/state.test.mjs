@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, statSync, symlinkSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, mkdirSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { config, privateDirectory } from '../src/config.mjs';
 import { authState, paired } from '../src/auth.mjs';
+import { mediaFiles } from '../src/files.mjs';
 
 test('QR-linked device counts as paired by me.id, not by the pairing-code flag', () => {
   assert.equal(paired({ registered: true }), false);
@@ -56,6 +57,17 @@ test('state directory is private and directory symlinks are refused', { skip: pr
   assert.equal(statSync(join(state, 'bridge.sqlite-wal')).mode & 0o777, 0o600);
   symlinkSync(join(directory, 'missing'), join(state, 'auth.sqlite'));
   assert.throws(() => privateDirectory(state));
+});
+
+test('a received file leaves the disk once it is read for the gateway', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'neoson-whatsapp-files-'));
+  t.after(() => rmSync(directory, { recursive: true }));
+  const files = mediaFiles(directory);
+  const saved = await files.save(Buffer.from('foto'), { kind: 'image', fileName: '../fé.png' });
+  assert.equal(saved.kind, 'image');
+  assert.deepEqual(readdirSync(join(directory, 'media')).map(name => join(directory, 'media', name)), [saved.path]);
+  assert.equal(String(await files.read(saved.path)), 'foto');
+  assert.deepEqual(readdirSync(join(directory, 'media')), []);
 });
 
 test('startup validation never prints configuration or credentials and cannot pair without a TTY', () => {
