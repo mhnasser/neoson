@@ -28,6 +28,13 @@ const written = (id, text, later = 5) => ({ ...message(id, text), messageTimesta
 const response = { session_id: session, run_id: run, text: 'Olá!', status: 'completed' };
 
 function fixture(t, gateway = { request: async () => response }) {
+  // Without `finish`, an approved request has nothing left to do.
+  const request = gateway.request.bind(gateway), { finish } = gateway;
+  gateway.request = async (path, body) => {
+    if (!path.endsWith('/finish')) return request(path, body);
+    if (finish) return finish(path);
+    throw Object.assign(new Error('gateway_request_failed'), { status: 409 });
+  };
   const directory = mkdtempSync(join(tmpdir(), 'neoson-whatsapp-'));
   const store = new Store(directory);
   const sent = [], presence = [], logs = [];
@@ -335,6 +342,68 @@ test('several actions in one preview are decided by their number, never by a bar
   f.store.awaiting(owner, ids);
   await f.bridge.answer('sim 1', [{ asset_id: '55555555-5555-4555-8555-555555555555', mimetype: 'image/jpeg' }]);
   assert.deepEqual(decided.length, 3);
+});
+
+test('after the last approval the rest of the request is answered in the same message', async t => {
+  const ids = [actionId, actionId.replaceAll('3', '4')], finished = [], resumed = [];
+  let rest = { ...response, text: 'Dia 15 é **segunda**.' }, count = 1;
+  const f = fixture(t, { request: async (path, body) => {
+    if (path === '/messages') return { ...response, status: 'needs_approval' };
+    if (path.startsWith('/runs/')) return ids.slice(0, count).map(id => ({ ...action(), id }));
+    const id = ids.find(item => path.includes(item));
+    if (path.endsWith('/decision')) return { ...action(), id, state: body.approve ? 'approved' : 'denied' };
+    if (path.endsWith('/resume')) { resumed.push(id); return { ...action(), id, state: 'completed', result: 'Nota guardada.' }; }
+    return { ...action(), id };
+  }, finish: async path => {
+    finished.push(path);
+    if (rest instanceof Error) throw rest;
+    return rest;
+  } });
+  const say = async text => { await f.bridge.answer('Peça'); return f.bridge.answer(text); };
+  const both = 'Nota guardada.\n\nDia 15 é *segunda*.';
+  assert.equal(await say('sim'), both);
+  assert.equal(await say('/aprovar ' + actionId), both);
+  assert.deepEqual(finished, Array(2).fill(`/actions/${actionId}/finish`));
+  // A refusal ends the request; an action never shown here belongs to another conversation.
+  assert.equal(await say('não'), 'Ação recusada.');
+  assert.match(await say('/aprovar ' + ids[1]), /não apresentada/);
+  assert.equal(finished.length, 2);
+  // With several actions, only the last answer goes on, even when it refuses.
+  count = 2;
+  assert.equal(await say('sim 1'), '1. Nota guardada.\nEsperam resposta: 2.');
+  assert.equal(finished.length, 2);
+  assert.equal(await f.bridge.answer('não 2'), '2. Ação recusada.\n\nDia 15 é *segunda*.');
+  assert.equal(finished.length, 3);
+  // Nothing left: only the result of the action.
+  count = 1; rest = { ...response, text: '' };
+  assert.equal(await say('sim'), 'Nota guardada.');
+  // A failure never hides that the action ran.
+  rest = Object.assign(new Error('gateway_request_failed'), { status: 500 });
+  assert.match(await say('sim'), /^Nota guardada\.\n\nNão consegui ver se faltou algo[^]*Confira/);
+  assert.equal(resumed.length, 5);
+});
+
+test('the rest of a request brings its own preview and its own files', async t => {
+  const next = actionId.replaceAll('3', '4'), nextRun = run.replaceAll('2', '5'), decided = [];
+  const image = { id: 'a'.repeat(32), kind: 'image', mime_type: 'image/png', file_name: 'x.png', size_bytes: 1 };
+  const preview = id => ({ ...action(), id, run_id: id === next ? nextRun : run });
+  const f = fixture(t, { request: async (path, body) => {
+    if (path === '/messages') return { ...response, status: 'needs_approval' };
+    if (path.startsWith('/runs/')) return [preview(path.includes(nextRun) ? next : actionId)];
+    const id = path.includes(next) ? next : actionId;
+    if (path.endsWith('/decision')) { decided.push(id); return { ...preview(id), state: 'approved' }; }
+    return path.endsWith('/resume') ? { ...preview(id), state: 'completed' } : preview(id);
+  }, finish: async path => path.includes(next) ? { ...response, text: 'Pronto.', media: [image] }
+    : { ...response, run_id: nextRun, status: 'needs_approval' },
+  downloadMedia: async () => ({ data: Buffer.from('png'), kind: 'image', mimeType: 'image/png' }) });
+  const say = (id, text) => f.bridge.accept({ type: 'notify', messages: [written(id, text)] });
+  await say('F1', 'Peça'); await say('F2', 'sim');
+  assert.match(f.sent[1][1].text, /^Ação executada\.\n\n[^]*Consulta de teste[^]*Responda \*sim\* ou \*não\*/);
+  assert.deepEqual(f.store.awaiting(owner), [next]);
+  await say('F3', 'sim');
+  assert.deepEqual(decided, [actionId, next]);
+  assert.equal(f.sent[2][1].text, 'Ação executada.\n\nPronto.');
+  assert.deepEqual(f.sent[3][1].image, Buffer.from('png'));
 });
 
 test('text inside a numbered preview cannot pass for another numbered action', async t => {

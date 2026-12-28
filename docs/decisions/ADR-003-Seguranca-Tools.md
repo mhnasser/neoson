@@ -99,6 +99,22 @@ ao modelo nem reconstituição de argumentos. Ferramentas não pendentes daquele
 são executadas na retomada. O resultado desta operação é o estado da ação; a execução
 original continua no histórico como suspensa.
 
+Atualização 2026-12-28: um pedido com várias partes parava na primeira aprovação e o resto
+se perdia sem aviso. `POST /actions/{id}/finish` abre, depois da retomada, uma execução nova
+que faz só o que falta do mesmo pedido. A retomada em si não mudou. A execução nova:
+
+- só existe quando todas as ações daquela parada foram respondidas, ao menos uma foi
+  concluída e a conversa não seguiu depois dela;
+- não ganha permissão nenhuma: passa pelas mesmas regras de política, histórico marcado e
+  autonomia, e cada escrita que pediria o sim do dono pede de novo;
+- não repete, com os mesmos argumentos, uma ação já respondida naquele pedido. A trava é do
+  motor, não do texto da instrução; com argumentos diferentes, a ação passa pelas regras de
+  sempre;
+- não grava fala do dono. Se não falta nada, também não grava resposta.
+
+As ferramentas que já rodaram antes da parada passaram a ficar no histórico da execução
+suspensa, para a continuação não refazê-las.
+
 Uma transação confirma `executing` antes do efeito. Concorrentes não podem adquirir a
 mesma concessão. Retry de ação `completed` só devolve o estado salvo. Erro/timeout vira
 `unknown`; queda após a reserva ou falha ao confirmar pode deixar `executing`. Esses

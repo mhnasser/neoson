@@ -23,4 +23,9 @@ sequenceDiagram
     GW->>Tools: executa a ação aprovada uma vez
     Tools->>DB: resultado e evento na outbox
     GW-->>Ponte: resultado
-    Ponte-->>Dono: confirmação
+    Ponte->>GW: POST actions/ID/finish
+    GW->>AL: faz o que falta do pedido
+    AL->>LLM: histórico com o desfecho da ação
+    LLM-->>AL: o resto, outra ação ou nada
+    GW-->>Ponte: resposta, nova prévia ou vazio
+    Ponte-->>Dono: resultado e o resto do pedido

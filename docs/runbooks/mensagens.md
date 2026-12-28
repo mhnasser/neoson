@@ -21,7 +21,10 @@ novo pareamento ou restringir a conta. Use uma conta dedicada.
   nada: a ponte pede a resposta de novo. Um `ok` que cita outra mensagem também não
   aprova: vai ao modelo como uma mensagem comum. Se a prévia não saiu ou a ponte reiniciou, o
   atalho cai e o pedido precisa ser refeito. Só ações apresentadas pela ponte são aceitas; o
-  gateway revalida cada uma e garante uso único.
+  gateway revalida cada uma e garante uso único. Respondida a última, o NeoSon faz na mesma
+  mensagem o que faltou do pedido ("anota X e me diz Y"); se faltar outra ação, manda a
+  prévia dela. Uma recusa encerra o pedido, a não ser que outra ação da prévia tenha sido
+  aprovada.
 - Reentregas são deduplicadas em SQLite. Se o processo cair durante chamada ou
   envio, o resultado fica **incerto**, sem repetição automática. Confira o efeito
   na interface autenticada antes de fazer outro pedido.

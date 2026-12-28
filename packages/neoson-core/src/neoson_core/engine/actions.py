@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
 
+from neoson_core.engine.conversation import UserMessage
 from neoson_core.engine.messages import ToolCall, ToolResultStatus
 from neoson_core.engine.skills import Skill, SkillRegistry
 from neoson_core.engine.tools import (
@@ -92,6 +93,12 @@ class ActionStore(Protocol):
     def get(self, action_id: UUID, owner: str) -> ActionView: ...
     def for_run(self, run_id: UUID, owner: str) -> tuple[ActionView, ...]: ...
     def open_for(self, owner: str, limit: int = 20) -> tuple[ActionView, ...]: ...
+    def last_request(
+        self, run_id: UUID, owner: str
+    ) -> tuple[str, str, tuple[ActionView, ...]] | None:
+        """Canal, texto e ações do último pedido; `None` se a conversa já seguiu."""
+        ...
+
     def target(self, call: ToolCall) -> str | None:
         """Texto atual do que a ação muda ou guarda pelo número; `None` se não há."""
         ...
@@ -149,6 +156,26 @@ class ActionService:
             context,
             timeout_seconds,
             skills,
+        )
+
+    def unfinished(self, action_id: UUID, owner: str) -> UserMessage:
+        """O pedido que parou nesta aprovação, para o motor fazer o que falta dele."""
+        # shortcut: duas chamadas ao mesmo tempo rodariam a continuação duas vezes; a
+        # ponte chama em fila. Reservar a ação aqui se um cliente chamar em paralelo.
+        action = self.store.get(action_id, owner).action
+        request = self.store.last_request(action.run_id, owner)
+        if request is None:
+            raise ActionConflict("A conversa já seguiu depois desta ação.")
+        channel, text, views = request
+        states = {v.state for v in views if v.action.run_id == action.run_id}
+        if "completed" not in states or not states <= {"completed", "denied"}:
+            raise ActionConflict("Nenhum pedido parado nesta ação.")
+        return UserMessage(
+            text,
+            action.session_id,
+            channel,
+            principal=owner,
+            finishing=tuple(v.action.call for v in views),
         )
 
     async def resume(self, action_id: UUID, owner: str) -> ActionView:

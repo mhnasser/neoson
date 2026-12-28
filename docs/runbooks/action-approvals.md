@@ -43,6 +43,12 @@ de comandos. Não compartilhe esse token: a instalação possui um só propriet�
    não são aceitos. Cada ação pendente exige sua própria decisão.
 4. Após a decisão, envie `POST /api/v1/actions/{id}/resume` sem corpo para executar a
    chamada salva. A resposta informa o estado da ação; não é uma nova resposta do LLM.
+5. Opcional: respondida a última ação da execução, envie `POST /api/v1/actions/{id}/finish`
+   sem corpo para o NeoSon fazer o que falta do pedido original ("anota X e me diz Y"). A
+   resposta tem o formato de `POST /messages`. `text` vazio quer dizer que não faltava nada;
+   `needs_approval` traz outra ação para decidir, com `run_id` novo. HTTP 409: ainda há ação
+   sem resposta, nenhuma foi concluída, a conversa já seguiu ou a continuação já rodou. A
+   ponte do WhatsApp usa esta rota; o painel e a tela do Robot ainda não.
 
 Repetir a mesma decisão é idempotente; uma decisão oposta é conflito. A validade é de
 15 minutos desde a suspensão e não é renovada ao aprovar. HTTP 404 cobre ação ausente
@@ -79,7 +85,8 @@ Revalidação de contexto inclui configuração operacional/modelo/preços/polí
 das ferramentas. Risco e permissões/versão/checksum da skill são conferidos novamente.
 Mudanças de implementação com o mesmo schema exigem atualizar a versão do contexto de
 ferramentas. A espera pela decisão não consome o teto de execução; o tempo remanescente
-salvo limita somente a chamada retomada. Não há novas etapas/modelos ou orçamento extra.
+salvo limita somente a chamada retomada, sem novas etapas ou chamadas ao modelo. A
+continuação (`finish`) é outra execução, com o orçamento normal de uma mensagem.
 
 ## Verificação isolada
 

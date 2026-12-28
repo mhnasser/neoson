@@ -47,6 +47,7 @@ const CANNOT_OPEN = 'Ainda não abro esse tipo de mensagem. Posso ler texto, áu
   + 'PDF e arquivo de texto.';
 const REFUSED = 'Não consegui usar esse arquivo: ele passa de 20 MB ou está corrompido.';
 const NOT_DOWNLOADED = 'Não consegui baixar esse arquivo. Pode mandar de novo?';
+const NOT_CONTINUED = 'Não consegui ver se faltou algo do pedido. Confira antes de pedir de novo.';
 const HEARD_NOT = 'Não consegui ouvir esse áudio. Pode mandar de novo?';
 const HEARING = new Set(['invalid_transcription', 'transcription_timeout', 'speech_unavailable',
   'voice_upload_timeout', 'voice_busy']);
@@ -578,6 +579,7 @@ export class Bridge {
         return `${BY_NUMBER} ${waiting(awaiting)}`;
       }
       const replies = [];
+      const [any] = awaiting.filter(Boolean);
       let left;
       for (const number of picks.numbers) {
         replies.push(`${number}. ${await this.decide(picks.verb, awaiting[number - 1])}`);
@@ -587,18 +589,20 @@ export class Bridge {
         left = live && awaiting.some(Boolean) ? awaiting : undefined;
         if (live) this.store.awaiting(this.owner, left ?? null);
       }
-      return replies.concat(left ? waiting(left) : []).join('\n');
+      return left ? replies.concat(waiting(left)).join('\n') : this.finish(any, replies.join('\n'));
     }
     if (awaiting && verb) {
       const reply = await this.decide(verb, awaiting[0]);
       this.store.awaiting(this.owner, null);
-      return reply;
+      return verb === 'aprovar' ? this.finish(awaiting[0], reply) : reply;
     }
     this.store.awaiting(this.owner, null);
     if (/^\/(aprovar|negar)(?:\s|$)/i.test(text)) {
       const command = new RegExp(`^/(aprovar|negar) (${uuid})$`, 'i').exec(text);
       if (!command) return 'Use /aprovar ID ou /negar ID da ação apresentada.';
-      return this.decide(command[1].toLowerCase(), command[2].toLowerCase());
+      const [verb, action] = [command[1].toLowerCase(), command[2].toLowerCase()];
+      const reply = await this.decide(verb, action);
+      return verb === 'aprovar' ? this.finish(action, reply) : reply;
     }
     const session = this.store.session(this.owner);
     const note = media.length
@@ -700,6 +704,19 @@ export class Bridge {
     this.store.awaiting(this.owner, actions.map(action => action.id));
     this.newPreview = true;
     return reply;
+  }
+
+  // An approval runs only that action: the model still has to do the rest of the request.
+  async finish(id, reply) {
+    // Never go on with a request made in another conversation.
+    if (!this.store.action(this.owner, id)) return reply;
+    try {
+      const response = await this.gateway.request(`/actions/${id}/finish`, {});
+      return response.text === '' ? reply : `${reply}\n\n${await this.settle(response)}`;
+    } catch (error) {
+      // Not approved, still waiting for another answer, or the conversation has moved on.
+      return [404, 409].includes(error.status) ? reply : `${reply}\n\n${NOT_CONTINUED}`;
+    }
   }
 
   async decide(verb, id) {
