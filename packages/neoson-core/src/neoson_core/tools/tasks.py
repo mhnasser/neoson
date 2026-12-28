@@ -40,6 +40,10 @@ NEEDS_DATE = (
     "Sem horário, só um passo de objetivo (com goal_id) que o dono mesmo faz. "
     "Pergunte quando deve ser."
 )
+REPEATS = (
+    "Essa tarefa se repete e continua valendo; não precisa concluir. Para encerrar de "
+    "vez, só se o dono pedir, use task_cancel."
+)
 STILL_UNDATED = "Esse passo não tem data. Pergunte quando deve ser e mande a regra."
 GOAL_HELP = "Número do objetivo a que a tarefa serve, se houver (ver goal_list)."
 DEPENDS_HELP = (
@@ -100,7 +104,7 @@ class UpdateArguments(BaseModel):
     status: Literal["active", "paused", "done"] | None = Field(
         default=None,
         description="'paused' para pausar; 'active' para retomar; 'done' quando o "
-        "dono disser que já fez (encerra também a que se repete).",
+        "dono disser que já fez (não vale para a que se repete).",
     )
 
 
@@ -289,6 +293,8 @@ async def update_task(
     if rule.kind == "someday" and (arguments.rule or updated.status == "active"):
         raise ValueError(STILL_UNDATED)
     if updated.status == "done":
+        if rule.kind not in ("once", "someday"):
+            raise ValueError(REPEATS)
         updated = replace(updated, next_run_at=None)
     if updated.status == "active" and (arguments.rule or resumed):
         moment = next_run(rule, now, zone)

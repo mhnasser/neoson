@@ -224,3 +224,16 @@ def test_a_reminder_can_be_finished_before_it_rings(
     assert "Não há tarefa aberta" in call(
         registry, "task_update", task_id=1, status="active"
     )
+
+
+def test_doing_it_once_does_not_end_a_repeating_reminder(
+    setup: tuple[ToolRegistry, SqliteTaskStore, Clock, Path],
+) -> None:
+    registry, store, _, _ = setup
+    call(registry, "task_create", title="Tomar o remédio", rule="daily 07:00")
+
+    assert "se repete" in call(registry, "task_update", task_id=1, status="done")
+
+    task = asyncio.run(store.get(1))
+    assert task is not None and task.status == "active"
+    assert task.next_run_at is not None
