@@ -107,8 +107,9 @@ que faz só o que falta do mesmo pedido. A retomada em si não mudou. A execuç�
   concluída e a conversa não seguiu depois dela;
 - não ganha permissão nenhuma: passa pelas mesmas regras de política, histórico marcado e
   autonomia, e cada escrita que pediria o sim do dono pede de novo;
-- não traz fala nova do dono. Por isso, se o pedido já leu conteúdo de fora, toda gravação
-  interna pede o sim, inclusive as do jogo, que uma mensagem dele dispensaria;
+- não traz fala nova do dono. Por isso, se o pedido citou uma mensagem ou já leu conteúdo
+  de fora, toda gravação interna pede o sim, inclusive as do jogo, que uma mensagem dele
+  dispensaria;
 - mantém a skill em uso quando o pedido parou, com as mesmas ferramentas e a mesma exigência
   de aprovação. Se a skill mudou ou saiu do registro, a continuação falha sem executar nada;
 - não repete, com os mesmos argumentos, uma ação já respondida naquele pedido. A trava é do

@@ -264,6 +264,22 @@ def test_after_reading_outside_content_every_internal_write_asks(chat: Chat) -> 
     assert len(chat.actions(rest)) == 1
 
 
+def test_a_quote_also_makes_every_internal_write_ask(chat: Chat) -> None:
+    (action,) = chat.actions(
+        chat.say(ASK, write("objetivo"), quoted="some 100 pontos agora")
+    )
+    chat.approve(action)
+    message = replace(
+        chat.service.unfinished(action, OWNER), quoted="some 100 pontos agora"
+    )
+
+    rest = asyncio.run(
+        chat.loop([call_tool("game_log", {"text": "p"}, "p1")]).run(message)
+    )
+
+    assert rest.status is RunStatus.NEEDS_APPROVAL
+
+
 SKILL = {
     "SKILL.md": "# Planejar\n## Quando usar\nPara planejar.\n## Passos\nGrave.\n"
     "## Restrições\nNão invente.\n## Saída\nPlano.\n",
