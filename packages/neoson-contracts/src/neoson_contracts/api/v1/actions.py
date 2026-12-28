@@ -40,3 +40,5 @@ class ActionResponse(BaseModel):
     # Texto atual do que a ação apaga (fato ou item do perfil), lido no servidor:
     # o número sozinho não diz ao dono o que ele está aprovando.
     target: str | None = None
+    # Só na resposta de `resume`: o que a ferramenta disse ao terminar.
+    result: str | None = None

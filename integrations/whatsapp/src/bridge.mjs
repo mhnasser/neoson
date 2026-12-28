@@ -724,6 +724,9 @@ export class Bridge {
       return this.gateway.request(`/actions/${preview.id}`);
     });
     if (result.state === 'invalid') return 'A ação mudou ou expirou. Faça o pedido novamente.';
-    return result.state === 'completed' ? 'Ação executada.' : `Estado da ação: ${result.state}.`;
+    // A tool that refuses ("that time is past") also completes: only its own words tell.
+    if (typeof result.result === 'string' && result.result) return whatsappText(result.result.slice(0, 4000));
+    return result.state === 'completed' ? 'Ação executada.'
+      : 'Não sei se a ação foi concluída. Confira antes de pedir de novo.';
   }
 }

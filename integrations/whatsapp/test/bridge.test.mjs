@@ -539,6 +539,22 @@ test('a value of an unexpected type falls back to the preview that shows everyth
   assert.match(await f.bridge.answer('Faça'), /\*Correr\*\nProgresso: 40%\n/);
 });
 
+test('after a yes the owner reads what the tool really did', async t => {
+  let outcome = { state: 'completed', result: '**Esse horário já passou.** Escolha outro.' };
+  const f = fixture(t, { request: async (path, body) => {
+    if (path === '/messages') return { ...response, status: 'needs_approval' };
+    if (path.startsWith('/runs/')) return [action()];
+    if (path.endsWith('/decision')) return { ...action(), state: 'approved' };
+    return path.endsWith('/resume') ? { ...action(), ...outcome } : action();
+  } });
+  const yes = async () => { await f.bridge.answer('Crie'); return f.bridge.answer('sim'); };
+  assert.equal(await yes(), '*Esse horário já passou.* Escolha outro.');
+  outcome = { state: 'completed', result: null };
+  assert.equal(await yes(), 'Ação executada.');
+  outcome = { state: 'unknown', result: null };
+  assert.match(await yes(), /Não sei se .* Confira/);
+});
+
 test('an event in another year shows the year', async t => {
   const f = fixture(t, { request: async path => path === '/messages' ? { ...response, status: 'needs_approval' }
     : [{ ...action(), arguments: { title: 'Consulta', start: '2027-12-09T13:00:00-03:00', end: '2027-12-09T14:00:00-03:00' } }] });

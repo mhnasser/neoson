@@ -461,8 +461,9 @@ function actionCard(action) {
     for (const button of card.querySelectorAll("button")) button.disabled = true;
     try {
       await api(`/actions/${action.id}/decision`, { method: "POST", body: JSON.stringify({ approve }) });
-      if (approve) await api(`/actions/${action.id}/resume`, { method: "POST", body: "{}" });
-      setStatus(approve ? "Ação aprovada e executada." : "Ação negada.");
+      const done = approve && await api(`/actions/${action.id}/resume`, { method: "POST", body: "{}" });
+      setStatus(!approve ? "Ação negada." : done.result
+        || (done.state === "completed" ? "Ação aprovada e executada." : "Não sei se a ação foi concluída. Confira."));
       await loadActions();
     } catch (error) {
       if (error instanceof Unauthorized) return logout("Token recusado.");

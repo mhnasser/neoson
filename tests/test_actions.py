@@ -50,6 +50,7 @@ from neoson_core.providers.fake import ScriptedProvider, call_tool
 from neoson_core.routing.rules import RulesRouter
 from neoson_core.tools.registry import Tool, ToolOutput, ToolRegistry
 from neoson_core.tools.tasks import CancelArguments, UpdateArguments
+from neoson_gateway.actions import response
 from neoson_gateway.app import create_app
 from neoson_worker.main import export_vault
 
@@ -721,3 +722,26 @@ def test_a_task_number_sent_as_text_is_refused_before_the_preview(
     # Convertido, valeria para a tarefa 4 sem que a prévia dissesse o título dela.
     with pytest.raises(ValidationError):
         arguments.model_validate({"task_id": "4"})
+
+
+def test_the_owner_receives_what_the_approved_tool_said(setup: Setup) -> None:
+    service = setup.service()
+    service.store.decide(setup.action.id, "http-owner", True)
+
+    view = asyncio.run(service.resume(setup.action.id, "http-owner"))
+
+    # Uma recusa da ferramenta também termina como concluída: só o texto conta.
+    assert (view.state, view.result) == ("completed", "Efeito fake concluído.")
+    assert response(view).result == "Efeito fake concluído."
+
+
+def test_text_from_outside_is_not_shown_as_the_result(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "neoson_core.engine.actions.from_outside", lambda name: name == "fake_write"
+    )
+    service = setup.service()
+    service.store.decide(setup.action.id, "http-owner", True)
+
+    assert asyncio.run(service.resume(setup.action.id, "http-owner")).result is None

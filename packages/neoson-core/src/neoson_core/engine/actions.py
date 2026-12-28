@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 import json
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
@@ -18,6 +18,7 @@ from neoson_core.engine.tools import (
     ToolContext,
     ToolRejected,
     Verdict,
+    from_outside,
 )
 
 
@@ -74,6 +75,9 @@ class ActionView:
     action: PendingAction = field(repr=False)
     state: str
     decision: str | None = None
+    # O que a ferramenta disse ao terminar, só na resposta de `resume`: uma recusa
+    # ("esse horário já passou") também conta como concluída.
+    result: str | None = field(default=None, repr=False)
 
 
 class ActionNotFound(LookupError):
@@ -201,4 +205,7 @@ class ActionService:
             state, summary = "unknown", None
         # Falha ao confirmar deixa executing, sem liberar outra tentativa.
         self.store.finish(action, state, summary)
-        return self.store.get(action_id, owner)
+        view = self.store.get(action_id, owner)
+        if state != "completed" or from_outside(action.call.name):
+            return view
+        return replace(view, result=summary)

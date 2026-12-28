@@ -66,7 +66,7 @@ posteriores do modelo, mesmo com argumentos iguais.
 | `approved` | Aprovada, ainda sem efeito, dentro do prazo |
 | `denied` / `expired` / `invalid` | Bloqueada; sem nova tentativa |
 | `executing` | Reserva confirmada antes da chamada; pode indicar interrupção |
-| `completed` | Ferramenta confirmou sucesso; repetir resume não a executa |
+| `completed` | A ferramenta terminou; repetir resume não a executa. O campo `result`, só nesta resposta, traz o que ela disse, inclusive uma recusa como "Esse horário já passou". Mostre esse texto em vez de afirmar sucesso |
 | `unknown` | Falha/timeout com efeito possivelmente ocorrido; sem retry automático |
 
 Se houver `unknown` ou `executing` após uma interrupção, primeiro confira o efeito no

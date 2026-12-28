@@ -38,6 +38,7 @@ def response(
         state=cast(ActionState, view.state),
         tool_description=description,
         target=target,
+        result=view.result,
     )
 
 
