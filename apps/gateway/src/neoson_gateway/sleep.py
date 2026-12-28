@@ -8,21 +8,22 @@ from pathlib import Path
 from uuid import uuid4
 
 from neoson_core.engine.curated import KIND_LABELS, CuratedMemory
+from neoson_core.engine.episodes import transcript
 from neoson_core.engine.goals import goal_line
 from neoson_core.engine.integrations import CalendarReader, EmailReader
 from neoson_core.engine.tasks import UNDATED
 from neoson_core.engine.tools import ToolContext
 from neoson_core.infrastructure.db import connect
 from neoson_core.infrastructure.outbox import iso
-from neoson_core.memory.episodes import SqliteEpisodeStore
 from neoson_core.memory.goals import SqliteGoalStore
 from neoson_core.memory.queries import task_board
+from neoson_core.memory.session_store import message_from_row
 from neoson_core.tools.weather import WEEKDAYS, WeatherArguments, WeatherForecast
 
 logger = logging.getLogger(__name__)
 
 MAX_FACTS = 60
-MAX_EPISODES = 20
+MAX_TALK = 24_000  # caracteres; o dia mais cheio até hoje teve 7 mil
 MAX_MAIL = 15
 MAX_EVENTS = 20
 DAY = timedelta(hours=24)
@@ -40,13 +41,12 @@ class GatewaySleepSources:
         weather: WeatherForecast | None = None,
     ) -> None:
         self._db, self._zone, self._memory = db, zone, memory
-        self._episodes = SqliteEpisodeStore(db)
         self._goals = SqliteGoalStore(db)
         self._calendar, self._email, self._weather = calendar, email, weather
 
     async def memory(self, now: datetime) -> str:
         facts = await self._memory.active(MAX_FACTS)
-        episodes = await self._episodes.since(now - DAY, MAX_EPISODES)
+        talk = await asyncio.to_thread(self._talk, now)
         return "\n".join(
             [
                 "Fatos guardados:",
@@ -54,14 +54,25 @@ class GatewaySleepSources:
                 *([] if facts else ["(nenhum)"]),
                 "",
                 "Conversas das últimas 24 h:",
-                *(
-                    f"- até {e.ended_at.astimezone(self._zone):%d/%m %H:%M}: "
-                    + e.summary
-                    for e in episodes
-                ),
-                *([] if episodes else ["(nenhuma)"]),
+                talk or "(nenhuma)",
             ]
         )
+
+    def _talk(self, now: datetime) -> str:
+        """O que foi dito, e não os episódios: eles só existem para o que já saiu da
+        janela do histórico, em geral dias depois."""
+        with closing(connect(self._db)) as c:
+            rows = c.execute(
+                "SELECT m.role, m.content, m.tool_calls, m.tool_call_id, m.external,"
+                " m.derived FROM messages m JOIN sessions s ON s.id = m.session_id"
+                " WHERE s.channel IN ('voice', 'whatsapp')"
+                " AND m.role IN ('user', 'assistant')"
+                # Sem `run_id` é aviso: o briefing de ontem voltaria como conversa.
+                " AND m.run_id IS NOT NULL AND m.created_at >= ? ORDER BY m.id",
+                (iso(now - DAY),),
+            ).fetchall()
+        text = transcript([message_from_row(row) for row in rows])
+        return text if len(text) <= MAX_TALK else text[-MAX_TALK:].partition("\n")[2]
 
     async def tasks(self, now: datetime) -> str:
         board = await asyncio.to_thread(task_board, self._db)

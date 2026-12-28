@@ -9,6 +9,9 @@ from uuid import uuid4
 import pytest
 
 from neoson_core.engine.conversation import RunResult, RunStatus, UserMessage
+from neoson_core.engine.llm import Usage
+from neoson_core.engine.messages import Message, Role
+from neoson_core.engine.persistence import RunRecord
 from neoson_core.engine.sleep import SleepCycle
 from neoson_core.infrastructure.db import connect
 from neoson_core.memory.background_budget import SqliteBackgroundBudget
@@ -16,7 +19,7 @@ from neoson_core.memory.curated import SqliteCuratedMemory
 from neoson_core.memory.session_store import SqliteConversationStore
 from neoson_core.memory.sleep import SqliteSleepSteps
 from neoson_core.tools.memory_facts import SaveArguments
-from neoson_gateway.sleep import GatewaySleepSources
+from neoson_gateway.sleep import MAX_TALK, GatewaySleepSources
 
 NIGHT = datetime(2026, 12, 24, 3, 10, tzinfo=UTC)
 
@@ -111,6 +114,8 @@ def test_a_lesson_of_neoson_keeps_its_name_from_the_night_to_the_memory(
     # `memory_save` sabe gravar onde a evolução da persona lê.
     assert "'Reflexão do NeoSon: …'" in engine.prompts[0]
     assert lesson in engine.prompts[-1] and "com o tipo" in engine.prompts[-1]
+    # Sem número numa sugestão única, "guarde a 1" não teria a que se referir.
+    assert "mesmo que seja uma só" in engine.prompts[-1]
     kind = str(SaveArguments.model_fields["kind"].description)
     assert "com 'neoson', uma 'Reflexão do NeoSon'" in kind
 
@@ -180,19 +185,12 @@ def test_the_monthly_budget_counts_the_cycle(tmp_path: Path) -> None:
     assert not asyncio.run(budget.fits(NIGHT))
 
 
-def test_sources_bring_facts_episodes_tasks_and_failures(tmp_path: Path) -> None:
+def test_sources_bring_facts_tasks_and_failures(tmp_path: Path) -> None:
     path = tmp_path / "neoson.db"
     memory = SqliteCuratedMemory(path)
     asyncio.run(memory.save("user", "Gosta de café", None, None, "preference"))
     session = asyncio.run(SqliteConversationStore(path).create_session("whatsapp"))
     with closing(connect(path)) as c:
-        c.execute(
-            "INSERT INTO episodes (session_id, first_message_id, last_message_id,"
-            " ended_at, status, summary, importance, external, created_at,"
-            " reserved_cost_usd) VALUES (?, 1, 2, ?, 'done', 'Falaram da viagem.',"
-            " 3, 0, ?, 0)",
-            (str(session), NIGHT.isoformat(), NIGHT.isoformat()),
-        )
         c.execute(
             "INSERT INTO runs (id, session_id, status, started_at, ended_at,"
             " error_code) VALUES (?, ?, 'failed', ?, ?, 'timeout')",
@@ -207,10 +205,86 @@ def test_sources_bring_facts_episodes_tasks_and_failures(tmp_path: Path) -> None
     text = asyncio.run(sources.memory(NIGHT + timedelta(hours=1)))
     today = asyncio.run(sources.today(NIGHT))
 
-    assert "(preferência) Gosta de café" in text and "Falaram da viagem." in text
+    assert "(preferência) Gosta de café" in text and text.endswith("(nenhuma)")
     assert asyncio.run(sources.tasks(NIGHT)) == "nada"
     assert asyncio.run(sources.inbox()) is None
     assert "Quinta, 24/12" in today and "timeout ×1" in today
+
+
+def test_the_night_reads_what_was_said_in_the_last_day(tmp_path: Path) -> None:
+    path = tmp_path / "neoson.db"
+    store = SqliteConversationStore(path)
+
+    def say(channel: str, hours: float, *messages: Message) -> None:
+        at = NIGHT - timedelta(hours=hours)
+        session = asyncio.run(store.create_session(channel))
+        run = RunRecord(
+            run_id=uuid4(),
+            session_id=session,
+            status=RunStatus.COMPLETED,
+            route_version="t",
+            model=None,
+            usage=Usage(0, 0, 0),
+            started_at=at,
+            ended_at=at,
+            messages=messages,
+        )
+        asyncio.run(store.record_run(run))
+
+    def owner(text: str) -> Message:
+        return Message(role=Role.USER, content=text)
+
+    say("voice", 30, owner("Conversa de anteontem"))
+    say(
+        "voice",
+        5,
+        owner("Corro toda terça"),
+        Message(role=Role.TOOL, content="Página da web", tool_call_id="1"),
+        Message(role=Role.ASSISTANT, content="Boa corrida!"),
+    )
+    say("whatsapp", 2, owner("Mudei para Campinas"))
+    say("http", 2, owner("Teste do painel"))
+    say("task", 2, owner("Pedido de fundo"))
+    with closing(connect(path)) as c:  # aviso entregue: não é conversa, não tem run
+        c.execute(
+            "INSERT INTO messages (session_id, role, content, created_at, external)"
+            " SELECT id, 'assistant', 'Briefing de ontem', ?, 1 FROM sessions"
+            " WHERE channel = 'whatsapp'",
+            ((NIGHT - timedelta(hours=1)).isoformat(),),
+        )
+    sources = GatewaySleepSources(path, UTC, SqliteCuratedMemory(path))
+
+    text = asyncio.run(sources.memory(NIGHT))
+
+    # Cabe na janela do histórico, então ainda não há episódio dela.
+    assert text.endswith(
+        "Conversas das últimas 24 h:\n"
+        "Dono: Corro toda terça\nNeoSon: Boa corrida!\nDono: Mudei para Campinas"
+    )
+
+
+def test_a_very_long_day_keeps_its_end(tmp_path: Path) -> None:
+    path = tmp_path / "neoson.db"
+    session = str(asyncio.run(SqliteConversationStore(path).create_session("voice")))
+    run, at = str(uuid4()), (NIGHT - timedelta(hours=2)).isoformat()
+    with closing(connect(path)) as c:
+        c.execute(
+            "INSERT INTO runs (id, session_id, status, started_at, ended_at)"
+            " VALUES (?, ?, 'completed', ?, ?)",
+            (run, session, at, at),
+        )
+        c.executemany(
+            "INSERT INTO messages (session_id, run_id, role, content, created_at)"
+            " VALUES (?, ?, 'user', ?, ?)",
+            [(session, run, f"{n:03} " + "x" * 500, at) for n in range(100)],
+        )
+    sources = GatewaySleepSources(path, UTC, SqliteCuratedMemory(path))
+
+    text = asyncio.run(sources.memory(NIGHT))
+
+    talk = text.split("Conversas das últimas 24 h:\n")[1]
+    assert len(talk) <= MAX_TALK and talk.startswith("Dono: 0")
+    assert "Dono: 099 " in talk and "Dono: 000 " not in talk
 
 
 def test_background_prompts_are_outside_content_and_stay_out_of_search(

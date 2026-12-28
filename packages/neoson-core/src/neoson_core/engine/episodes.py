@@ -101,24 +101,24 @@ class EpisodeClock:
         for chunk in (await self._store.pending(self._window, now))[:MAX_PER_TICK]:
             if not await self._budget.fits(now):
                 break
-            transcript = _transcript(chunk.messages)
+            text = transcript(chunk.messages)
             # Um token tem bem mais de 2 caracteres: a reserva cobre o pior caso.
-            reserved = (len(INSTRUCTIONS) + len(transcript)) // 2 + MAX_OUTPUT_TOKENS
+            reserved = (len(INSTRUCTIONS) + len(text)) // 2 + MAX_OUTPUT_TOKENS
             episode_id = await self._store.start(
                 chunk, tainted(chunk.messages), reserved, now
             )
             if episode_id is None:
                 break
             attempts += 1
-            await self._summarize(episode_id, transcript)
+            await self._summarize(episode_id, text)
         return attempts
 
-    async def _summarize(self, episode_id: int, transcript: str) -> None:
+    async def _summarize(self, episode_id: int, text: str) -> None:
         request = LLMRequest(
             model_profile=self._profile,
             messages=(
                 Message(role=Role.SYSTEM, content=INSTRUCTIONS),
-                Message(role=Role.USER, content=transcript),
+                Message(role=Role.USER, content=text),
             ),
             max_output_tokens=MAX_OUTPUT_TOKENS,
         )
@@ -156,7 +156,7 @@ def parse(content: str) -> tuple[str, int]:
     return " ".join(summary.split())[:MAX_SUMMARY], importance
 
 
-def _transcript(messages: Sequence[Message]) -> str:
+def transcript(messages: Sequence[Message]) -> str:
     lines = []
     for message in messages:
         if message.role is Role.SYSTEM:

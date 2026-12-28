@@ -243,8 +243,9 @@ De madrugada (a partir das 3h; com a Pi desligada à noite, até o meio-dia), o 
 em passos, um por minuto, e grava cada tentativa; depois de um reinício, retoma do passo que
 faltava, com até 3 tentativas por passo:
 1. resume o que faltava dos episódios;
-2. revê a memória: contradições, fatos novos, mudanças no perfil e, quando uma conversa mostrou,
-   uma lição do NeoSon sobre o próprio jeito de agir, só como sugestão;
+2. revê a memória com as conversas das últimas 24 h, por voz e WhatsApp: contradições, fatos novos,
+   mudanças no perfil e, quando o dono corrigiu ou elogiou, uma lição do NeoSon sobre o próprio
+   jeito de agir, só como sugestão;
 3. lista tarefas atrasadas, pausadas ou com erro;
 4. faz a triagem dos e-mails recentes;
 5. às segundas, faz a autoavaliação da semana: métricas dos traces (falhas por código e por

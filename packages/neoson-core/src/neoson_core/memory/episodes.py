@@ -42,10 +42,6 @@ class SqliteEpisodeStore:
     async def recent(self, session_id: UUID, limit: int) -> tuple[Episode, ...]:
         return await asyncio.to_thread(self._recent, session_id, limit)
 
-    async def since(self, moment: datetime, limit: int) -> tuple[Episode, ...]:
-        """Episódios prontos de todas as sessões desde `moment`, do mais antigo."""
-        return await asyncio.to_thread(self._since, moment, limit)
-
     async def pending(self, window: int, now: datetime) -> list[Chunk]:
         return await asyncio.to_thread(self._pending, window, now)
 
@@ -75,15 +71,6 @@ class SqliteEpisodeStore:
                 "SELECT id, summary, importance, ended_at, external FROM episodes"
                 " WHERE session_id = ? AND status = 'done' ORDER BY id DESC LIMIT ?",
                 (str(session_id), limit),
-            ).fetchall()
-        return tuple(_episode(row) for row in reversed(rows))
-
-    def _since(self, moment: datetime, limit: int) -> tuple[Episode, ...]:
-        with closing(connect(self._path)) as c:
-            rows = c.execute(
-                "SELECT id, summary, importance, ended_at, external FROM episodes"
-                " WHERE status = 'done' AND ended_at >= ? ORDER BY id DESC LIMIT ?",
-                (iso(moment), limit),
             ).fetchall()
         return tuple(_episode(row) for row in reversed(rows))
 
