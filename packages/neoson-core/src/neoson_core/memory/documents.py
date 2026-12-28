@@ -261,6 +261,14 @@ class DocumentStore:
                 )
         return IngestResult(document_id, title, len(chunks), True, self._vault / note)
 
+    def state(self, document_id: str) -> str | None:
+        """Leitura do documento: pending, completed ou failed; None se não existe."""
+        with self._connection() as c:
+            row = c.execute(
+                "SELECT extraction_state FROM documents WHERE id = ?", (document_id,)
+            ).fetchone()
+        return None if row is None else str(row["extraction_state"])
+
     def list(self) -> list[DocumentInfo]:
         with self._connection() as c:
             rows = c.execute(

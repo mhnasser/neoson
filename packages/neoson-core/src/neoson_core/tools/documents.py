@@ -39,6 +39,7 @@ class DocumentIngest(Protocol):
     """O `DocumentStore`; recusas saem como `ValueError` com motivo fixo."""
 
     def ingest(self, path: Path, *, extract: bool) -> Ingested: ...
+    def state(self, document_id: str) -> str | None: ...
 
 
 class DocumentSaveArguments(BaseModel):
@@ -60,9 +61,15 @@ class DocumentSave(Tool[DocumentSaveArguments]):
     arguments = DocumentSaveArguments
 
     def __init__(
-        self, media: MediaAssetStore, documents: DocumentIngest, *, extract: bool
+        self,
+        media: MediaAssetStore,
+        documents: DocumentIngest,
+        *,
+        extract: bool,
+        wait: int = 20,
     ) -> None:
         self._media, self._documents, self._extract = media, documents, extract
+        self._wait = wait
 
     async def run(
         self, arguments: DocumentSaveArguments, context: ToolContext
@@ -82,10 +89,16 @@ class DocumentSave(Tool[DocumentSaveArguments]):
             )
         except ValueError as error:
             return ToolOutput(summary=f"Não guardei o documento: {error}")
+        state = await self._read(result, context.job_seconds(self._wait))
         # O título vem do conteúdo, que é de terceiros: não volta ao modelo.
-        if not result.created:
+        if state == "failed":
+            summary = (
+                "Guardei o arquivo, mas não consegui ler o texto dele: não vai "
+                "aparecer na busca."
+            )
+        elif not result.created and state == "completed":
             summary = "Esse documento já estava guardado."
-        elif result.extraction_state == "pending":
+        elif state == "pending":
             summary = (
                 "Documento recebido. A leitura roda em segundo plano e ele aparece "
                 "na busca em alguns minutos."
@@ -94,8 +107,18 @@ class DocumentSave(Tool[DocumentSaveArguments]):
             summary = "Documento guardado e já disponível na busca."
         return ToolOutput(
             summary=summary,
-            data={"document_id": result.id, "state": result.extraction_state},
+            data={"document_id": result.id, "state": state},
         )
+
+    async def _read(self, result: Ingested, seconds: int) -> str:
+        """Espera a leitura curta terminar, para responder na mesma mensagem."""
+        state = result.extraction_state
+        for _ in range(seconds * 2):
+            if state != "pending":
+                break
+            await asyncio.sleep(0.5)
+            state = self._documents.state(result.id) or state
+        return state
 
     def _ingest(self, asset_id: str, file_name: str, suffix: str) -> Ingested:
         data = self._media.read(asset_id)

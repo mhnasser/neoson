@@ -38,7 +38,8 @@ e a `memory_search` encontra os trechos.
 
 - O arquivo segue o mesmo caminho do `ingest`: assinatura, limites, hash, fila e OCR
   local. PDF e foto ficam `pending` até o serviço `documents` processar; texto entra na
-  busca na hora.
+  busca na hora. O NeoSon espera até 20 s por essa leitura: num documento curto, ele já
+  responde à pergunta da legenda e, se não conseguir ler o texto, avisa.
 - Só aceita anexos que vieram do WhatsApp (`source = whatsapp`), nunca uma figurinha
   ou foto gerada. Outros tipos (zip, Word, planilhas) são recusados pela ponte.
 - O título e o nome do arquivo não voltam ao modelo: são conteúdo de terceiros.
