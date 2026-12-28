@@ -48,7 +48,7 @@ de comandos. Não compartilhe esse token: a instalação possui um só propriet�
    resposta tem o formato de `POST /messages`. `text` vazio quer dizer que não faltava nada;
    `needs_approval` traz outra ação para decidir, com `run_id` novo. HTTP 409: ainda há ação
    sem resposta, nenhuma foi concluída, a conversa já seguiu ou a continuação já rodou. A
-   ponte do WhatsApp usa esta rota; o painel e a tela do Robot ainda não. Se o pedido citava
+   ponte do WhatsApp e a tela do Robot usam esta rota; o painel ainda não. Se o pedido citava
    uma mensagem, repita-a em `{"quoted": "..."}`: o gateway não guarda a citação.
 
 Repetir a mesma decisão é idempotente; uma decisão oposta é conflito. A validade é de

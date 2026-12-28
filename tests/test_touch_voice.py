@@ -14,6 +14,7 @@ import httpx2
 import pytest
 
 from neoson_contracts.api.v1.actions import ActionResponse
+from neoson_contracts.api.v1.messages import MessageResponse
 from neoson_contracts.api.v1.voice import VoiceResponse
 from neoson_contracts.events.v1.robot import RobotState, VoiceCompleted, VoiceEvent
 from neoson_robot import face
@@ -21,9 +22,13 @@ from neoson_robot.approval_text import TOO_LONG, describe
 from neoson_robot.client import GatewayError
 from neoson_robot.fake_devices import FakeCapture, FakePlayback, silent_wav
 from neoson_robot.touch_voice import (
+    CHECKING,
     FETCH_FAILED,
+    NOT_CONTINUED,
     NOTE_SECONDS,
     PANEL_SECONDS,
+    REST_SECONDS,
+    TAP_GUARD_SECONDS,
     ApprovalPanel,
     ContinuousRobot,
     StatusDisplay,
@@ -440,6 +445,10 @@ class FakeApprovals:
         self.calls.append("resume")
         return pending_action(id=action_id, state="completed")
 
+    def finish(self, action_id: UUID) -> MessageResponse:
+        self.calls.append("finish")
+        return MessageResponse(run_id=uuid4(), text="", status="completed")
+
 
 def panel(
     client: FakeApprovals,
@@ -467,7 +476,7 @@ def test_panel_shows_the_request_and_an_approval_runs_once() -> None:
     assert len(jobs) == 1
     assert screen.view() == ("Enviando sua decisão…", False)
     jobs.pop()()
-    assert client.calls == ["for_run", ("decide", True), "resume", "for_run"]
+    assert client.calls == ["for_run", ("decide", True), "resume", "for_run", "finish"]
     assert screen.view() == ("Pronto, feito.", False)
     screen.choose(True)
     assert not jobs
@@ -520,6 +529,81 @@ def test_the_tool_tells_what_happened(result: str | None, expected: str) -> None
     shown = screen.view()
     assert shown is not None and shown[0].endswith(expected) and not shown[1]
     assert len(shown[0]) <= 300
+
+
+def approve(client: FakeApprovals) -> tuple[ApprovalPanel, list[float]]:
+    screen, clock, jobs = panel(client)
+    screen.refresh(RUN)
+    clock[0] = 2
+    screen.choose(True)
+    jobs.pop()()
+    return screen, clock
+
+
+def test_the_rest_of_the_request_is_answered_after_the_approval() -> None:
+    seen: list[tuple[str, bool] | None] = []
+
+    class More(FakeApprovals):
+        def finish(self, action_id: UUID) -> MessageResponse:
+            seen.append(screen.view())  # enquanto o modelo trabalha
+            return MessageResponse(
+                run_id=uuid4(), text="Dia 3 cai\nnum domingo.", status="completed"
+            )
+
+    screen, clock, jobs = panel(More(pending_action()))
+    screen.refresh(RUN)
+    clock[0] = 2
+    screen.choose(True)
+    jobs.pop()()
+
+    assert seen == [(f"Pronto, feito.\n{CHECKING}", False)]
+    assert screen.view() == ("Pronto, feito.\nDia 3 cai num domingo.", False)
+    clock[0] += REST_SECONDS + 1
+    assert not screen.active()
+
+
+def test_the_rest_of_the_request_can_need_another_yes() -> None:
+    other = uuid4()
+
+    class Another(FakeApprovals):
+        def finish(self, action_id: UUID) -> MessageResponse:
+            if ("decide", False) in self.calls:  # negada: nada a continuar
+                raise GatewayError("fechado", status_code=409)
+            self.actions.append(pending_action(run_id=other))
+            return MessageResponse(run_id=other, text="x", status="needs_approval")
+
+    client = Another(pending_action())
+    screen, clock = approve(client)
+
+    assert screen.view() == ("Pronto, feito.", False)
+    clock[0] += NOTE_SECONDS + 0.1
+    shown = screen.view()
+    assert shown is not None and shown[1]
+    clock[0] += TAP_GUARD_SECONDS
+    screen.start = lambda work: work()
+    screen.choose(False)
+    assert ("decide", False) in client.calls and not client.actions
+
+
+@pytest.mark.parametrize(
+    ("status", "note"), [(409, "Pronto, feito."), (404, "Pronto, feito."), (None, None)]
+)
+def test_the_outcome_stays_when_there_is_nothing_to_go_on_with(
+    status: int | None, note: str | None
+) -> None:
+    class Closed(FakeApprovals):
+        def finish(self, action_id: UUID) -> MessageResponse:
+            raise GatewayError("fechado", status_code=status)
+
+    screen, _ = approve(Closed(pending_action()))
+
+    assert screen.view() == (note or f"Pronto, feito.\n{NOT_CONTINUED}", False)
+
+
+def test_the_request_goes_on_only_after_its_last_action() -> None:
+    client = FakeApprovals(pending_action(), pending_action())
+    approve(client)
+    assert "finish" not in client.calls
 
 
 def test_long_expired_or_unreachable_requests_get_no_buttons() -> None:
@@ -713,6 +797,7 @@ def test_gateway_error_on_decision_becomes_a_note() -> None:
     jobs.pop()()
     shown = screen.view()
     assert shown is not None and "Ação incompatível" in shown[0] and not shown[1]
+    assert "finish" not in screen.client.calls  # type: ignore[attr-defined]
 
 
 def test_voice_is_blocked_while_the_panel_is_on_screen() -> None:

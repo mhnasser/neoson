@@ -25,6 +25,7 @@ from uuid import UUID
 import httpx2
 
 from neoson_contracts.api.v1.actions import ActionResponse
+from neoson_contracts.api.v1.messages import MessageResponse
 from neoson_contracts.events.v1.robot import RobotState
 from neoson_robot.approval_text import describe, visible
 from neoson_robot.chest_display import default_status_file, write_status
@@ -107,6 +108,10 @@ NOTE_SECONDS = 5.0
 # Com o painel na tela o robô não escuta: sem resposta, ele sai e o pedido fica para o
 # painel web até vencer.
 PANEL_SECONDS = 120.0
+REST_SECONDS = 15.0  # a resposta do resto do pedido é mais longa de ler
+SENDING = "Enviando sua decisão…"
+CHECKING = "Vendo se falta algo do seu pedido…"
+NOT_CONTINUED = "Não consegui ver se faltava algo do pedido."
 FETCH_FAILED = "Não consegui buscar o pedido de aprovação."
 UNSURE = "Não sei se concluiu. Confira no destino antes de pedir de novo."
 RESULTS = {
@@ -122,14 +127,19 @@ def outcome_note(result: ActionResponse) -> str:
     # Uma recusa ("esse horário já passou") também termina como concluída: só o texto
     # da ferramenta conta o que houve.
     if result.state == "completed" and result.result:
-        return visible(textwrap.shorten(result.result, 300, placeholder="…"))
+        return _short(result.result)
     return RESULTS.get(result.state, NOT_DONE)
+
+
+def _short(text: str) -> str:
+    return visible(textwrap.shorten(text, 300, placeholder="…"))
 
 
 class Approvals(Protocol):
     def for_run(self, run_id: UUID) -> list[ActionResponse]: ...
     def decide(self, action_id: UUID, approve: bool) -> ActionResponse: ...
     def resume(self, action_id: UUID) -> ActionResponse: ...
+    def finish(self, action_id: UUID) -> MessageResponse: ...
 
 
 class ApprovalPanel:
@@ -149,6 +159,7 @@ class ApprovalPanel:
         self._action: ActionResponse | None = None
         self._shown_at = 0.0
         self._busy = False
+        self._sending = SENDING
         self._note: tuple[str, float] | None = None
 
     def _pending(self, run_id: UUID | None) -> ActionResponse | None:
@@ -186,7 +197,7 @@ class ApprovalPanel:
     def view(self) -> tuple[str, bool] | None:
         with self._lock:
             if self._busy:
-                return "Enviando sua decisão…", False
+                return self._sending, False
             action = self._action
             if action is not None and (
                 action.expires_at <= datetime.now(UTC)
@@ -210,7 +221,7 @@ class ApprovalPanel:
                 or not describe(action)[1]
             ):
                 return
-            self._busy = True
+            self._busy, self._sending = True, SENDING
         try:
             self.start(lambda: self._send(action, run_id, approve))
         except Exception:
@@ -219,21 +230,43 @@ class ApprovalPanel:
             raise
 
     def _send(self, action: ActionResponse, run_id: UUID | None, approve: bool) -> None:
+        seconds, answered = NOTE_SECONDS, True
         try:
             result = self.client.decide(action.id, approve)
             if approve:
                 result = self.client.resume(action.id)
             note = outcome_note(result)
         except GatewayError as error:
-            note = f"Não consegui concluir: {error}"
+            note, answered = f"Não consegui concluir: {error}", False
         try:
             following = self._pending(run_id)  # outra ação do mesmo pedido
         except GatewayError:
-            following = None
+            following, answered = None, False
+        if answered and following is None:
+            # A aprovação roda só a ação: o modelo ainda faz o resto do pedido.
+            with self._lock:
+                self._sending = f"{note}\n{CHECKING}"
+            rest, run_id, following = self._finish(action.id, run_id)
+            if rest:
+                note, seconds = f"{note}\n{rest}", REST_SECONDS
         with self._lock:
-            self._busy = False
-            self._note = (note, self.clock() + NOTE_SECONDS)
+            self._busy, self._run_id = False, run_id
+            self._note = (note, self.clock() + seconds)
             self._show(following)
+
+    def _finish(
+        self, action_id: UUID, run_id: UUID | None
+    ) -> tuple[str, UUID | None, ActionResponse | None]:
+        """Texto do resto do pedido e, se ele pede outro sim, a execução e a ação."""
+        try:
+            response = self.client.finish(action_id)
+            if response.status != "needs_approval":
+                return _short(response.text), run_id, None
+            return "", response.run_id, self._pending(response.run_id)
+        except GatewayError as error:
+            # 404 e 409: nada aprovado, ou a conversa já seguiu.
+            quiet = error.status_code in (404, 409)
+            return "" if quiet else NOT_CONTINUED, run_id, None
 
 
 def gateway_ready(http: httpx2.Client) -> bool:
