@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from neoson_core.engine.tools import ToolContext
 from neoson_core.media.assets import MediaAssetStore
-from neoson_core.media.generation import TextRegion
+from neoson_core.media.generation import ImageProviderError, TextRegion
 from neoson_core.media.stickers import (
     StickerError,
     render_animated_sticker,
@@ -665,6 +665,45 @@ def test_animated_sticker_lowers_quality_only_until_it_fits(tmp_path: Path) -> N
         render_animated_sticker(b"gif", ffmpeg=ffmpeg, max_bytes=10)
 
 
+def test_animated_sticker_puts_the_text_over_every_frame(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    image_type = pytest.importorskip("PIL.Image")
+    script, copy = tmp_path / "ffmpeg.py", tmp_path / "texto.png"
+    script.write_text(
+        "import shutil, sys\n"
+        "args = sys.argv[1:]\n"
+        "inputs = [args[i + 1] for i, a in enumerate(args) if a == '-i']\n"
+        "assert '[1:v]overlay' in args[args.index('-filter_complex') + 1]\n"
+        f"shutil.copy(inputs[1], {str(copy)!r})\n"
+        "open(args[-1], 'wb').write(b'webp')\n",
+        encoding="utf-8",
+    )
+    ffmpeg = [sys.executable, str(script)]
+    assert render_animated_sticker(b"gif", caption="tchau", ffmpeg=ffmpeg) == b"webp"
+    with image_type.open(copy) as layer:
+        assert layer.size == (512, 512)
+        left, top, right, bottom = layer.getchannel("A").getbbox()
+    assert top > 300 and right - left > 100  # Só o texto, embaixo.
+
+    # A ferramenta repassa o texto pedido em vez de perdê-lo.
+    seen: dict[str, Any] = {}
+
+    def render(source: bytes, **options: Any) -> bytes:
+        seen.update(options)
+        return b"webp"
+
+    monkeypatch.setattr("neoson_core.tools.media.render_animated_sticker", render)
+    store = MediaAssetStore(tmp_path / "db.sqlite", tmp_path / "media")
+    clip = store.save(b"mp4", mime_type="video/mp4", file_name="received.gif")
+    arguments = StickerCreateArguments(
+        asset_id=clip.id, animated=True, caption="tchau", caption_top="oi"
+    )
+    context = ToolContext(uuid4(), uuid4())
+    assert asyncio.run(StickerCreate(store).run(arguments, context)).data
+    assert (seen["caption"], seen["caption_top"]) == ("tchau", "oi")
+
+
 def test_animated_sticker_reports_a_broken_input(tmp_path: Path) -> None:
     script = tmp_path / "ffmpeg.py"
     script.write_text("raise SystemExit(1)", encoding="utf-8")
@@ -685,7 +724,7 @@ def test_animated_sticker_from_a_real_gif_fits_and_keeps_transparency(
     frames[0].save(
         source, format="GIF", save_all=True, append_images=frames[1:], duration=100
     )
-    data = render_animated_sticker(source.getvalue())
+    data = render_animated_sticker(source.getvalue(), caption="oi")
     image = image_type.open(io.BytesIO(data))
     assert image.format == "WEBP" and image.size == (512, 512) and image.n_frames > 1
     assert len(data) <= 500 * 1024
@@ -698,6 +737,40 @@ class FakeImageProvider:
 
     async def edit(self, source: bytes, prompt: str) -> bytes:
         return source
+
+
+@pytest.mark.parametrize("from_photo", [False, True])
+def test_sticker_batch_draws_each_variation_in_its_own_image(
+    tmp_path: Path, from_photo: bool
+) -> None:
+    class Provider(FakeImageProvider):
+        prompts: list[str] = []
+
+        async def generate(self, prompt: str, count: int) -> list[bytes]:
+            assert count == 1 and not from_photo
+            return [await self.edit(png_bytes(), prompt)]
+
+        async def edit(self, source: bytes, prompt: str) -> bytes:
+            Provider.prompts.append(prompt)
+            if "dormindo" in prompt:
+                raise ImageProviderError("O provedor não gerou as imagens.")
+            return source
+
+    store = MediaAssetStore(tmp_path / "db.sqlite", tmp_path / "media")
+    photo = store.save(png_bytes(), mime_type="image/png").id if from_photo else None
+    context = ToolContext(uuid4(), uuid4())
+    arguments = StickerBatchArguments(
+        prompt="macaco alegre",
+        variations=["pulando", "dormindo", "comendo banana"],
+        source_asset_id=photo,
+    )
+    result = asyncio.run(StickerBatch(store, Provider()).run(arguments, context))
+
+    assert ["pulando" in p for p in Provider.prompts] == [True, False, False]
+    assert all("macaco alegre" in p for p in Provider.prompts)
+    # A que falhou não derruba as que já ficaram prontas.
+    assert "2 de 3" in result.summary
+    assert len(store.outputs_for_run(str(context.run_id))) == 2
 
 
 def test_sticker_batch_creates_exactly_requested_count(tmp_path: Path) -> None:

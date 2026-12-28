@@ -379,6 +379,8 @@ def _layered_sticker(
 def render_animated_sticker(
     source: bytes,
     *,
+    caption: str | None = None,
+    caption_top: str | None = None,
     input_suffix: str = ".gif",
     max_seconds: float = 6.0,
     fps: int = 12,
@@ -386,9 +388,13 @@ def render_animated_sticker(
     max_bytes: int = 500 * 1024,
     ffmpeg: Sequence[str] = ("ffmpeg",),
 ) -> bytes:
-    """Convert a GIF or video with FFmpeg and limit duration and frames."""
+    """Convert a GIF or video with FFmpeg and limit duration and frames.
+
+    O texto fica parado, em estilo meme, sobre todos os quadros.
+    """
     import tempfile
 
+    top, bottom = _clean(caption_top), _clean(caption)
     with tempfile.TemporaryDirectory(prefix="neoson-sticker-") as folder:
         root = Path(folder)
         incoming = root / (
@@ -396,6 +402,12 @@ def render_animated_sticker(
         )
         output = root / "sticker.webp"
         incoming.write_bytes(source)
+        text = root / "text.png"
+        if top or bottom:
+            from PIL import Image
+
+            blank = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+            _meme_card(blank, top, bottom, size).save(text)
         # Com perdas: sem perdas, qualquer GIF com movimento passa do limite.
         slow = min(fps, 8)
         for quality, rate in ((75, fps), (50, fps), (25, fps), (25, slow), (5, slow)):
@@ -408,11 +420,13 @@ def render_animated_sticker(
                 str(max_seconds),
                 "-i",
                 str(incoming),
-                "-vf",
+                *(("-i", str(text)) if top or bottom else ()),
+                "-filter_complex",
                 f"fps={rate},"
                 f"scale={size}:{size}:force_original_aspect_ratio=decrease,"
                 f"format=yuva420p,"
-                f"pad={size}:{size}:(ow-iw)/2:(oh-ih)/2:color=black@0",
+                f"pad={size}:{size}:(ow-iw)/2:(oh-ih)/2:color=black@0"
+                + ("[clip];[clip][1:v]overlay" if top or bottom else ""),
                 "-an",
                 "-c:v",
                 "libwebp",

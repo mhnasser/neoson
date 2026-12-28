@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Callable
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -18,6 +19,7 @@ from neoson_core.media.stickers import (
     StickerError,
     Theme,
     render_animated_sticker,
+    render_photo,
     render_sticker,
 )
 from neoson_core.tools.registry import Tool, ToolOutput
@@ -61,8 +63,21 @@ class StickerOverlay(BaseModel):
 class StickerBatchArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    prompt: str = Field(min_length=2, max_length=500)
+    prompt: str = Field(
+        min_length=2,
+        max_length=500,
+        description=(
+            "O que é igual em todas, sem quantidade: tema, estilo e a aparência "
+            "exata do personagem (cores, pelo ou cabelo, roupa), pois cada imagem é "
+            "desenhada sem ver as outras."
+        ),
+    )
     count: int = Field(default=10, ge=1, le=20)
+    variations: list[Annotated[str, Field(min_length=2, max_length=200)]] = Field(
+        default_factory=list,
+        max_length=20,
+        description="A pose, ação ou cena de cada figurinha, uma por figurinha pedida.",
+    )
     source_asset_id: str | None = Field(
         default=None, min_length=32, max_length=64, pattern=r"^[a-f0-9]+$"
     )
@@ -73,7 +88,8 @@ class StickerCreate(Tool[StickerCreateArguments]):
     name = "sticker_create"
     description = (
         "Transforma uma imagem ou GIF recebido em figurinha do WhatsApp. Use o "
-        "asset_id indicado no anexo; animated deve ser true para GIF/vídeo. "
+        "asset_id indicado no anexo; animated deve ser true para GIF/vídeo (nele, o "
+        "texto sai sempre em estilo meme). "
         "caption é o texto de baixo e caption_top o de cima. layout: meme "
         "(padrão: texto branco com contorno sobre a foto), band (faixa horizontal "
         "da largura da foto), side (painel vertical ao lado da foto) ou auto "
@@ -167,6 +183,8 @@ class StickerCreate(Tool[StickerCreateArguments]):
                 result = await asyncio.to_thread(
                     render_animated_sticker,
                     source,
+                    caption=caption,
+                    caption_top=top,
                     input_suffix=_suffix(asset.file_name),
                 )
                 kind = "animated_sticker"
@@ -235,8 +253,9 @@ class StickerBatch(Tool[StickerBatchArguments]):
     name = "sticker_batch"
     description = (
         "Cria um lote de figurinhas a partir de uma descrição, como '10 macacos' "
-        "ou '10 heróis em poses diferentes'. Use source_asset_id para criar "
-        "variações de uma imagem recebida. O lote é enviado como mensagens individuais."
+        "ou '10 heróis em poses diferentes'. Invente em variations uma cena diferente "
+        "para cada figurinha pedida. Use source_asset_id para criar variações de uma "
+        "imagem recebida. O lote é enviado como mensagens individuais."
     )
     risk = RiskLevel.READ
     arguments = StickerBatchArguments
@@ -254,50 +273,64 @@ class StickerBatch(Tool[StickerBatchArguments]):
             return ToolOutput(
                 summary="A geração de imagens está desativada na configuração."
             )
+        provider = self._provider
         prompt = (
-            "Crie uma figurinha quadrada, fundo transparente, composição clara. "
-            + arguments.prompt
+            "Crie uma única figurinha para o WhatsApp, com fundo transparente e "
+            f"composição clara. Tema: {arguments.prompt}."
         )
-        prompt = prompt.replace("quadrada", "adequada ao WhatsApp")
         if arguments.caption:
             prompt += f" Use este texto quando fizer sentido: {arguments.caption}."
-        try:
-            if arguments.source_asset_id:
-                asset = self._store.get(arguments.source_asset_id)
-                if asset is None:
-                    return ToolOutput(summary="Não encontrei a imagem de referência.")
-                source = self._store.read(asset.id)
-                generated = [
-                    await self._provider.edit(source, prompt)
-                    for _ in range(arguments.count)
-                ]
-                parent_id = asset.id
-            else:
-                generated = await self._provider.generate(prompt, arguments.count)
-                parent_id = None
-            if len(generated) != arguments.count:
-                return ToolOutput(
-                    summary="O provedor não devolveu todas as figurinhas solicitadas.",
-                    unmetered=True,
+        source: bytes | None = None
+        if arguments.source_asset_id:
+            try:
+                # Em pé e sem os metadados da foto, que vai ao provedor.
+                source = render_photo(self._store.read(arguments.source_asset_id))
+            except (MediaRejected, StickerError):
+                return ToolOutput(summary="Não encontrei a imagem de referência.")
+        slots = asyncio.Semaphore(5)
+
+        async def draw(scene: str) -> bytes:
+            # Uma imagem por cena: num pedido só, o provedor junta as poses.
+            ask = f"{prompt} Cena: {scene}." if scene else prompt
+            async with slots:
+                image = (
+                    (await provider.generate(ask, 1))[0]
+                    if source is None
+                    else await provider.edit(source, ask)
                 )
-            outputs = [
-                self._store.save(
-                    render_sticker(image, caption=arguments.caption),
-                    mime_type="image/webp",
-                    file_name=f"sticker-{index:02d}.webp",
-                    kind="sticker",
-                    source="generated",
-                    parent_id=parent_id,
-                    run_id=str(context.run_id),
-                )
-                for index, image in enumerate(generated, 1)
-            ]
-        except (MediaRejected, StickerError, ImageProviderError) as error:
-            return ToolOutput(summary=str(error), unmetered=True)
+            return render_sticker(image, caption=arguments.caption)
+
+        scenes = arguments.variations or [""] * arguments.count
+        drawn = await asyncio.gather(*map(draw, scenes), return_exceptions=True)
+        errors = [item for item in drawn if isinstance(item, BaseException)]
+        for error in errors:
+            if not isinstance(error, StickerError | ImageProviderError):
+                raise error
+        if len(errors) == len(scenes):
+            return ToolOutput(summary=str(errors[0]), unmetered=True)
+        ready = [item for item in drawn if isinstance(item, bytes)]
+        outputs = [
+            self._store.save(
+                sticker,
+                mime_type="image/webp",
+                file_name=f"sticker-{index:02d}.webp",
+                kind="sticker",
+                source="generated",
+                parent_id=arguments.source_asset_id,
+                run_id=str(context.run_id),
+            )
+            for index, sticker in enumerate(ready, 1)
+        ]
+        summary = (
+            f"Criei {len(outputs)} figurinhas e deixei cada uma pronta para envio."
+        )
+        if errors:
+            summary = (
+                f"Criei {len(outputs)} de {len(scenes)} figurinhas, prontas para "
+                "envio; o provedor falhou nas outras."
+            )
         return ToolOutput(
-            summary=(
-                f"Criei {len(outputs)} figurinhas e deixei cada uma pronta para envio."
-            ),
+            summary=summary,
             data={"asset_ids": [asset.id for asset in outputs]},
             unmetered=True,
         )
