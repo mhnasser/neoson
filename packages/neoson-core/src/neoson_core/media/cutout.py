@@ -3,6 +3,7 @@
 import io
 import os
 import threading
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,18 @@ def subject_box(image: Any) -> tuple[int, int, int, int] | None:
     return box
 
 
+def has_transparency(source: bytes) -> bool:
+    """Fundo já recortado; alfa quase cheio do provedor não conta."""
+    from PIL import Image
+
+    try:
+        with Image.open(io.BytesIO(source)) as image:
+            alpha = image.convert("RGBA").getchannel("A")
+    except Exception as error:
+        raise StickerError("Essa imagem não pode ser usada.") from error
+    return any(alpha.histogram()[:128])
+
+
 class BiRefNetCutout:
     """Carrega o modelo no primeiro uso e faz um recorte por vez (memória da Pi)."""
 
@@ -26,9 +39,14 @@ class BiRefNetCutout:
         self._model_path = model_path
         self._session: Any = None
         self._lock = threading.Lock()
+        # Ajustar texto ou tamanho repete a foto; na Pi, cada recorte leva ~20 s.
+        self._recent = lru_cache(maxsize=4)(self._cut)
 
     def __call__(self, source: bytes, *, crop: bool = True) -> bytes:
         """PNG do sujeito com fundo transparente; `crop` corta rente ao sujeito."""
+        return self._recent(source, crop)
+
+    def _cut(self, source: bytes, crop: bool) -> bytes:
         try:
             import numpy as np
             from PIL import Image, ImageChops
