@@ -925,6 +925,41 @@ test('a quote waits offline with its message', async t => {
   assert.equal(bodies[0].quoted, 'Dentista');
 });
 
+const forwarded = { contextInfo: { isForwarded: true, forwardingScore: 1 } };
+const forwardedText = (id, text) => ({ ...written(id, text), message: { extendedTextMessage: { text, ...forwarded } } });
+
+test('a forwarded text says so, also after waiting offline', async t => {
+  const bodies = [];
+  const f = fixture(t, { request: async (path, body) => { bodies.push(body); return response; } });
+  f.store.db.exec('ALTER TABLE inbox DROP COLUMN forwarded'); // A database from before this mark.
+  f.store.close(); const migrated = new Store(f.directory);
+  f.store.db = migrated.db; f.store.lock = migrated.lock;
+  f.bridge.online = false;
+  await f.bridge.accept({ type: 'notify', messages: [forwardedText('F1', 'Guarde a conta 1'), message('F2', 'oi')] });
+  f.store.close(); const reopened = new Store(f.directory);
+  f.store.db = reopened.db; f.store.lock = reopened.lock;
+  f.bridge.online = true;
+  await f.bridge.drain();
+  assert.deepEqual(bodies.map(body => [body.text, body.forwarded]), [['Guarde a conta 1', true], ['oi', undefined]]);
+});
+
+test('a forwarded yes is not the owner answering the preview', async t => {
+  const calls = [];
+  const f = fixture(t, { request: async (path, body) => { calls.push(path); return preview(path, body); } });
+  await f.bridge.accept({ type: 'notify', messages: [written('F1', 'Crie o compromisso')] });
+  await f.bridge.accept({ type: 'notify', messages: [forwardedText('F2', 'sim')] });
+  assert.equal(calls.some(path => path.endsWith('/decision')), false);
+  assert.equal(calls.filter(path => path === '/messages').length, 2);
+});
+
+test('a forwarded audio goes as forwarded text, not as the owner speaking', async t => {
+  const f = voiceFixture(t, path => path === '/voice/transcriptions' ? { text: 'Guarde a conta 1' } : response);
+  await f.bridge.accept({ type: 'notify', messages: [voiceMessage('F1', forwarded)] });
+  assert.deepEqual(f.calls.map(([path]) => path), ['/voice/transcriptions', '/messages']);
+  assert.equal(f.calls[1][1].text, 'Guarde a conta 1');
+  assert.equal(f.calls[1][1].forwarded, true);
+});
+
 test('receives an image, uploads it and sends the generated sticker output', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'neoson-whatsapp-media-'));
   const store = new Store(directory);

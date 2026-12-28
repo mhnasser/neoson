@@ -38,7 +38,9 @@ class GatewayClient:
         try:
             response = self._http.post(
                 MESSAGES_PATH,
-                json=request.model_dump(mode="json", exclude={"channel", "quoted"}),
+                json=request.model_dump(
+                    mode="json", exclude={"channel", "quoted", "forwarded"}
+                ),
                 headers=self._headers,
             )
         except httpx2.HTTPError as error:

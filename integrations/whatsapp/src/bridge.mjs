@@ -221,13 +221,14 @@ export async function incoming(message, owner, resolveLid) {
   const content = normalizeMessageContent(message.message);
   if (content?.audioMessage) return { id: key.id, chat, text: '', audio: message };
   const quoted = quotedMessage(content, chat);
+  const forwarded = Object.values(content ?? {}).some(part => part?.contextInfo?.isForwarded);
   const media = mediaMessage(content);
-  if (media) return { id: key.id, chat, text: media.caption ?? '', media: { ...media, message }, quoted };
+  if (media) return { id: key.id, chat, text: media.caption ?? '', media: { ...media, message }, quoted, forwarded };
   const text = content?.conversation ?? content?.extendedTextMessage?.text;
   if (typeof text !== 'string' || !text.trim()) {
     return UNOPENED.some(kind => content?.[kind]) ? { id: key.id, chat, text: '', unopened: true } : undefined;
   }
-  return { id: key.id, chat, text: text.trim(), quoted };
+  return { id: key.id, chat, text: text.trim(), quoted, forwarded };
 }
 
 // The message the owner replied to: id, text and its file, if it has one.
@@ -448,7 +449,8 @@ export class Bridge {
             stage = 'gateway_reply';
             reply = item.text === '' && !item.media
               ? await this.answerVoice(item.id)
-              : await this.answer(item.text || 'Recebi um arquivo de mídia.', item.media ? [item.media] : [], item.id, item.quoted);
+              : await this.answer(item.text || 'Recebi um arquivo de mídia.', item.media ? [item.media] : [], item.id,
+                item.quoted, item.forwarded);
           }
           if (!saved) {
             outputs = this.lastMedia.splice(0);
@@ -563,12 +565,12 @@ export class Bridge {
       || (this.written.get(id) ?? 0) <= this.shown.at;
   }
 
-  async answer(text, media = [], id = undefined, quoted = undefined) {
+  async answer(text, media = [], id = undefined, quoted = undefined, forwarded = undefined) {
     if (text.length > 8000) return 'Envie até 8.000 caracteres por mensagem.';
     const awaiting = this.store.awaiting(this.owner);
     const tool = awaiting?.length === 1 ? this.store.action(this.owner, awaiting[0])?.tool : undefined;
-    // Neither a caption nor a reply to another message answers the preview: both reach the model.
-    const aside = media.length || (quoted && quoted.id !== this.shown?.id);
+    // Neither a caption, a forwarded text nor a reply to another message answers the preview: all reach the model.
+    const aside = media.length || forwarded || (quoted && quoted.id !== this.shown?.id);
     const verb = aside ? undefined : verbOf(text, tool);
     const picks = awaiting?.length > 1 && !aside ? picksOf(text) : undefined;
     // Quoting the preview proves that the owner saw it.
@@ -612,7 +614,7 @@ export class Bridge {
     this.quoted = quoted?.text;
     const response = await this.gateway.request('/messages', {
       protocol_version: 1, channel: 'whatsapp', text: note, ...(session ? { session_id: session } : {}),
-      ...(quoted?.text ? { quoted: quoted.text } : {}),
+      ...(quoted?.text ? { quoted: quoted.text } : {}), ...(forwarded ? { forwarded: true } : {}),
     });
     const reply = await this.settle(response);
     // The model may choose to answer a typed message by voice.
@@ -631,10 +633,13 @@ export class Bridge {
     let wav;
     try { wav = await this.media.toWav(await this.media.download(message)); } catch { return HEARD_NOT; }
     const awaiting = this.store.awaiting(this.owner);
-    if (awaiting) {
+    const forwarded = audio.contextInfo?.isForwarded;
+    if (awaiting || forwarded) {
       const spoken = await this.beforeModel(() => this.gateway.request('/voice/transcriptions', wav));
       if (!spoken) return HEARD_NOT;
       if (typeof spoken.text !== 'string') throw new Error('invalid_gateway_response');
+      // Someone else is speaking: it goes as a forwarded text, never as the owner's voice.
+      if (forwarded) return spoken.text.trim() ? this.answer(spoken.text, [], id, undefined, true) : HEARD_NOT;
       // Approval is typed only: a spoken yes/no never decides, and the preview stays pending.
       if (verbOf(spoken.text) || picksOf(spoken.text)?.verb) {
         return awaiting.length > 1 ? `Para responder às ações, digite. ${BY_NUMBER}`

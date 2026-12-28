@@ -74,7 +74,8 @@ estruturados ficam no resultado.
   conteúdo de fora, e toda anotação ditada pedia o sim. `note_save` grava direto quando o texto
   é um trecho contínuo da mensagem atual do dono (sem contar caixa, acentos e pontuação) e
   título e assuntos trazem no máximo 4 palavras que ele não disse. Citação e mensagem com anexo
-  não contam como fala dele. Risco aceito: essas poucas palavras do título e dos assuntos ainda
+  não contam como fala dele. Mensagem encaminhada, em texto ou áudio, também não: a ponte a
+  identifica (`forwarded`) e ela entra no histórico como conteúdo de fora. Risco aceito: essas poucas palavras do título e dos assuntos ainda
   podem vir de fora. As outras gravações, a trava na mesma execução e o nível "Perguntar" não
   mudam. O resumo de um trecho antigo também passa a gastar um salto da marca: antes, um resumo
   marcado renovava a marca nas respostas, e ela não sumia mais.

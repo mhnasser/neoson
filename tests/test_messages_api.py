@@ -96,6 +96,15 @@ def test_the_quoted_message_is_forwarded_apart_from_the_text(
     assert client.post(URL, json={"text": "a", "quoted": "b" * 4001}).status_code == 422
 
 
+def test_the_engine_knows_which_message_was_forwarded(
+    client: TestClient, engine: FakeEngine
+) -> None:
+    client.post(URL, json={"text": "Guarde isto", "forwarded": True})
+    client.post(URL, json={"text": "oi"})
+
+    assert [message.forwarded for message in engine.received] == [True, False]
+
+
 def test_accepts_text_at_the_maximum_length(client: TestClient) -> None:
     assert client.post(URL, json={"text": "a" * 8000}).status_code == 200
 

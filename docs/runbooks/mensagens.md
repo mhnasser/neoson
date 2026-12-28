@@ -50,6 +50,15 @@ pedido e não é gravado como fala do dono.
 - Ficam de fora: citação em nota de voz; o arquivo citado quando a resposta já traz o seu
   próprio; o conteúdo de um áudio citado que o próprio dono mandou.
 
+## Mensagem encaminhada
+
+O texto é de outra pessoa: vale como conteúdo de fora, naquele pedido e nos seguintes, e
+gravar memória, notas ou tarefas a partir dele pede o `sim` do dono. Um "sim" encaminhado
+não aprova ação pendente. Áudio encaminhado é transcrito e segue como texto encaminhado,
+por isso a resposta volta escrita.
+
+## Indicação de atividade
+
 Enquanto uma mensagem está sendo processada, a ponte mostra `digitando...`
 (`composing`) para texto ou `gravando áudio...` (`recording`) para áudio depois
 de 750 ms. Respostas mais rápidas não mostram a indicação. Antes de enviar a

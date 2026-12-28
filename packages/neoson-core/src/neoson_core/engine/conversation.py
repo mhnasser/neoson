@@ -33,6 +33,8 @@ class UserMessage:
     spoken: bool = False
     # Mensagem citada: vale como dado neste pedido e não fica como fala do dono.
     quoted: str | None = None
+    # Encaminhada: o texto é de outra pessoa e conta como conteúdo de fora.
+    forwarded: bool = False
     on_activity: ActivityObserver | None = field(
         default=None, repr=False, compare=False
     )

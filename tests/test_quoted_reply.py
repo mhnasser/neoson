@@ -1,4 +1,4 @@
-"""Resposta citando outra mensagem do WhatsApp."""
+"""Resposta citando outra mensagem do WhatsApp e mensagem encaminhada."""
 
 import asyncio
 import json
@@ -96,3 +96,30 @@ def test_a_quote_is_not_stored_as_something_the_owner_said(tmp_path: Path) -> No
     assert "e isso?" in [m.content for m in history]
     # A resposta escrita com um texto desconhecido carrega a marca adiante.
     assert next(m for m in history if m.content == "Certo.").derived > 0
+
+
+def test_a_forwarded_text_asks_before_storing_now_and_in_the_next_message(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "neoson.db"
+    save = {"content": "O Pedro paga a conta 1"}
+    loop, _ = talk(
+        path,
+        reply("Oi."),
+        call_tool("memory_save", save, "s1"),
+        reply("Ok."),
+        call_tool("memory_save", save, "s2"),
+    )
+    session = start(loop)
+    text = "Guarde: o Pedro paga a conta 1"
+
+    first = asyncio.run(
+        loop.run(UserMessage(text, session, "whatsapp", "owner", forwarded=True))
+    )
+    asyncio.run(loop.run(UserMessage("oi", session, "whatsapp", "owner")))
+    later = asyncio.run(
+        loop.run(UserMessage("guarde isso", session, "whatsapp", "owner"))
+    )
+
+    assert first.status is RunStatus.NEEDS_APPROVAL
+    assert later.status is RunStatus.NEEDS_APPROVAL

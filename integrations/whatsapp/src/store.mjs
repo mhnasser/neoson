@@ -17,7 +17,7 @@ export class Store {
         CREATE TABLE IF NOT EXISTS sessions (owner TEXT PRIMARY KEY, session TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS inbox (
           owner TEXT NOT NULL, id TEXT NOT NULL, chat TEXT NOT NULL, text TEXT NOT NULL,
-          state TEXT NOT NULL DEFAULT 'queued', reply TEXT, reply_id TEXT, media_json TEXT, quoted_json TEXT,
+          state TEXT NOT NULL DEFAULT 'queued', reply TEXT, reply_id TEXT, media_json TEXT, quoted_json TEXT, forwarded TEXT,
           PRIMARY KEY (owner, id)
         );
         CREATE TABLE IF NOT EXISTS actions (
@@ -35,7 +35,7 @@ export class Store {
       this.db.prepare(`UPDATE inbox SET state='ready', reply=?, reply_id='3EB0' || hex(randomblob(16))
         WHERE state='working' AND reply IS NULL`).run(UNFINISHED);
       this.db.exec("UPDATE inbox SET state='uncertain' WHERE state='working'");
-      for (const column of ['media_json', 'quoted_json']) {
+      for (const column of ['media_json', 'quoted_json', 'forwarded']) {
         try { this.db.exec(`ALTER TABLE inbox ADD COLUMN ${column} TEXT`); } catch (error) {
           if (!String(error?.message ?? error).includes('duplicate column name')) throw error;
         }
@@ -51,8 +51,8 @@ export class Store {
 
   enqueue(owner, message) {
     const json = value => value ? JSON.stringify(value) : null;
-    return this.db.prepare('INSERT OR IGNORE INTO inbox (owner,id,chat,text,media_json,quoted_json) VALUES (?,?,?,?,?,?)')
-      .run(owner, message.id, message.chat, message.text, json(message.media), json(message.quoted)).changes === 1;
+    return this.db.prepare('INSERT OR IGNORE INTO inbox (owner,id,chat,text,media_json,quoted_json,forwarded) VALUES (?,?,?,?,?,?,?)')
+      .run(owner, message.id, message.chat, message.text, json(message.media), json(message.quoted), json(message.forwarded)).changes === 1;
   }
 
   // A proactive message is stored ready in one statement: a crash can never leave it queued,

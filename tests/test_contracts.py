@@ -16,6 +16,7 @@ def test_request_serializes_with_protocol_version() -> None:
         "text": "oi",
         "channel": None,
         "quoted": None,
+        "forwarded": False,
     }
 
 

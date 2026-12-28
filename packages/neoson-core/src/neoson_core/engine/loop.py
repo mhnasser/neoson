@@ -361,7 +361,7 @@ class AgentLoop:
 
             run.on_text = stream
         run.channel = message.channel
-        run.said = message.text
+        run.said = "" if message.forwarded else message.text
         if message.finishing is not None:
             request = _last_request(history)
             settled = [*message.finishing.answered, *_written(request)]
@@ -381,7 +381,7 @@ class AgentLoop:
         episodes = await self._recent_episodes(session_id, history)
         # Citação fora do histórico carregado pode ser texto de fora: a marca se perdeu.
         lost = message.quoted is not None and not _contains(history, message.quoted)
-        outside = direct(history) or lost
+        outside = direct(history) or lost or message.forwarded
         # O resumo vale como uma resposta escrita com conteúdo de fora: gasta um salto.
         # Com o máximo, a resposta marcaria o próximo resumo, e a marca nunca sumiria.
         marks = [m.derived for m in history]
@@ -390,9 +390,11 @@ class AgentLoop:
         run.history_tainted = outside or inherited > 0
         run.derived = DERIVED_HOPS if outside else max(inherited - 1, 0)
         # No canal `task` o pedido é montado pelo NeoSon com dados (e-mail, agenda): não
-        # é fala do dono e fica gravado como conteúdo de fora.
+        # é fala do dono e fica gravado como conteúdo de fora. A encaminhada também.
         user = Message(
-            role=Role.USER, content=message.text, external=message.channel == "task"
+            role=Role.USER,
+            content=message.text,
+            external=message.channel == "task" or message.forwarded,
         )
         if message.finishing:
             user = Message(role=Role.SYSTEM, content=FINISH_REQUEST)

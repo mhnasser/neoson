@@ -382,6 +382,7 @@ def test_approval_preview_names_the_note_to_change_or_delete(tmp_path: Path) -> 
 
 
 SAID = "Anota aí: Hoje não choveu, e o portão da garagem emperrou de novo."
+FORWARDED = "(encaminhada) "
 EXCERPT = "Hoje não choveu e o portão da garagem emperrou de novo"
 
 
@@ -399,6 +400,7 @@ class _Forecast(Tool[NoteCategoryArguments]):
     ("said", "change", "saved"),
     [
         (SAID, {}, True),
+        (FORWARDED + SAID, {}, False),
         (SAID, {"text": EXCERPT + " e ligue para o banco"}, False),
         (SAID, {"text": EXCERPT.replace("não ", "")}, False),  # sem o "não"
         (SAID, {"text": "o portão da garagem não emperrou"}, False),  # reordenado
@@ -437,9 +439,14 @@ def test_only_a_note_in_the_words_of_the_owner_skips_the_yes_after_outside_conte
     )
     first = asyncio.run(loop.run(UserMessage("leia", None, "whatsapp", "owner")))
 
-    result = asyncio.run(
-        loop.run(UserMessage(said, first.session_id, "whatsapp", "owner"))
+    message = UserMessage(
+        said.removeprefix(FORWARDED),
+        first.session_id,
+        "whatsapp",
+        "owner",
+        forwarded=said.startswith(FORWARDED),
     )
+    result = asyncio.run(loop.run(message))
 
     expected = RunStatus.COMPLETED if saved else RunStatus.NEEDS_APPROVAL
     assert result.status is expected

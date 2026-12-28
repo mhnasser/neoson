@@ -162,6 +162,7 @@ def messages_router(
                     channel=request.channel or "http",
                     principal=HTTP_OWNER,
                     quoted=request.quoted,
+                    forwarded=request.forwarded,
                 )
             )
         except SessionNotFound:

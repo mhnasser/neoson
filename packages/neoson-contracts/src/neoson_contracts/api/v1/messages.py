@@ -25,6 +25,8 @@ class MessageRequest(BaseModel):
     channel: MessageChannel | None = None
     # Texto da mensagem que esta responde (citação do WhatsApp); opcional (ADR-005).
     quoted: str | None = Field(default=None, max_length=4000)
+    # Encaminhada no WhatsApp: as palavras são de outra pessoa.
+    forwarded: bool = False
 
 
 class FinishRequest(BaseModel):
