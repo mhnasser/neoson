@@ -120,7 +120,9 @@ que faz só o que falta do mesmo pedido. A retomada em si não mudou. A execuç�
   dispensaria;
 - mantém a skill em uso quando o pedido parou, com as mesmas ferramentas e a mesma exigência
   de aprovação. Se a skill mudou ou saiu do registro, a continuação falha sem executar nada;
-- não repete, com os mesmos argumentos, uma ação já respondida naquele pedido. A trava é do
+- não repete, com os mesmos argumentos, uma ação já respondida ou uma gravação interna já
+  feita naquele pedido. Se o pedido já teve uma nota guardada ou recusada, ou leu conteúdo de
+  fora, a nota ditada também volta a pedir o sim na continuação. A trava é do
   motor, não do texto da instrução; com argumentos diferentes, a ação passa pelas regras de
   sempre;
 - não grava fala do dono. Se não falta nada, também não grava resposta.

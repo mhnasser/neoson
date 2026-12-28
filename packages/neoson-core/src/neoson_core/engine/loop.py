@@ -245,8 +245,8 @@ FINISH_REQUEST = (
 )
 FINISHED = "Pronto."
 ALREADY_ANSWERED = (
-    "O dono já respondeu a esta mesma ação neste pedido. Não a repita: faça só o que "
-    f"ainda falta ou, se não falta nada, responda apenas {NOTHING_LEFT}."
+    "Esta mesma ação já foi feita ou respondida neste pedido. Não a repita: faça só o "
+    f"que ainda falta ou, se não falta nada, responda apenas {NOTHING_LEFT}."
 )
 MAX_VERIFY = 2  # uma nova tentativa com o motivo; na segunda reprovação, falha
 VERIFY_FAILED = "O resultado da tarefa não passou na verificação."
@@ -361,12 +361,19 @@ class AgentLoop:
 
             run.on_text = stream
         run.channel = message.channel
+        run.said = message.text
         if message.finishing is not None:
-            run.answered = {_same(call) for call in message.finishing.answered}
+            request = _last_request(history)
+            settled = [*message.finishing.answered, *_written(request)]
+            run.answered = {_same(call) for call in settled}
             # Sem fala nova do dono: se o pedido citou ou leu conteúdo de fora, toda
             # gravação interna pede o sim, inclusive as que uma mensagem dispensaria.
-            if message.quoted is not None or direct(_last_request(history)):
+            if message.quoted is not None or direct(request):
                 run.confirmed_writes = INTERNAL_WRITE_TOOLS
+                run.said = ""
+            # Nota já guardada ou recusada neste pedido: outra versão dela pede o sim.
+            if any(call.name == "note_save" for call in settled):
+                run.said = ""
         run.only_asks = _ONLY_ASKS.fullmatch(message.text) is not None
         # Tarefa de fundo roda sem ninguém olhando e herda o histórico de execuções que
         # leram conteúdo externo: nunca grava memória, perfil ou tarefas.
@@ -382,7 +389,6 @@ class AgentLoop:
         inherited = max(marks, default=0)
         run.history_tainted = outside or inherited > 0
         run.derived = DERIVED_HOPS if outside else max(inherited - 1, 0)
-        run.said = message.text
         # No canal `task` o pedido é montado pelo NeoSon com dados (e-mail, agenda): não
         # é fala do dono e fica gravado como conteúdo de fora.
         user = Message(
@@ -1240,6 +1246,17 @@ def _last_request(history: Sequence[Message]) -> Sequence[Message]:
     """Tudo desde a última mensagem do dono."""
     asked = [i for i, message in enumerate(history) if message.role is Role.USER]
     return history[asked[-1] :] if asked else history
+
+
+def _written(request: Sequence[Message]) -> list[ToolCall]:
+    """Gravações internas do pedido, fora as que a trava de conteúdo de fora barrou."""
+    locked = {m.tool_call_id for m in request if m.content == MEMORY_LOCKED}
+    return [
+        call
+        for message in request
+        for call in message.tool_calls
+        if call.name in INTERNAL_WRITE_TOOLS and call.id not in locked
+    ]
 
 
 def _quoted_message(quoted: str | None, finishing: bool = False) -> list[Message]:
