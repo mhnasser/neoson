@@ -68,7 +68,7 @@ class EventArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=1, max_length=120)
     start: IsoTime
-    end: IsoTime
+    end: IsoTime = Field(description="Sem duração informada: start + 1 hora.")
     recurrence: RecurrenceArguments | None = Field(
         None, description="Omitir em evento único; sem until/count a série não acaba."
     )
@@ -179,8 +179,10 @@ def completed(effect: PersonalEffect, description: str) -> ToolOutput:
 class CalendarCreate(Tool[EventArguments]):
     name = "calendar_create"
     description = (
-        "Propõe compromisso de até24h sem convidados, único ou recorrente; "
-        "exige revisão e aprovação."
+        "Propõe compromisso de até 24h, único ou recorrente, só na agenda do dono: "
+        "ninguém é convidado nem avisado. Exige revisão e aprovação: com dia e hora, "
+        "proponha direto, sem confirmar antes nem perguntar a duração; a prévia mostra "
+        "tudo e o dono corrige ali."
     )
     risk = RiskLevel.SENSITIVE_WRITE
     arguments = EventArguments

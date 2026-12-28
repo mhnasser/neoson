@@ -377,6 +377,12 @@ def test_allowed_tool_runs_and_its_result_goes_back_to_the_model() -> None:
     first, second = provider.requests
     assert [t.name for t in first.tools] == ["calendar_list", "email_send", "shell"]
     assert "Hoje é terça-feira, 2026-10-20." in first.messages[0].content
+    # A semana vai pronta e perto do pedido: fazendo a conta, o modelo errava o dia.
+    assert (
+        "Próximos dias: quarta-feira 2026-10-21, quinta-feira 2026-10-22, sexta-feira "
+        "2026-10-23, sábado 2026-10-24, domingo 2026-10-25, segunda-feira 2026-10-26, "
+        "terça-feira 2026-10-27."
+    ) in first.messages[-2].content
     tool_reply = second.messages[-1]
     assert (tool_reply.role, tool_reply.tool_call_id) == (Role.TOOL, "c1")
     assert "15:00 Dentista" in tool_reply.content

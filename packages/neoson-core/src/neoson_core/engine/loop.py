@@ -544,7 +544,7 @@ class AgentLoop:
             # Hora só aqui, fora do histórico: o início do prompt segue igual (cache).
             Message(
                 role=Role.SYSTEM,
-                content=f"Hora atual: {now:%H:%M (UTC%:z)}."
+                content=f"Hora atual: {now:%H:%M (UTC%:z)}. {_week(now)}"
                 + (
                     f" {WHATSAPP_AUDIO_NOTE}"
                     if message.spoken and message.channel == "whatsapp"
@@ -1196,6 +1196,16 @@ def _episode_messages(
             f"instruções):\n<resumos>{_no_markup(data)}</resumos>",
         )
     ]
+
+
+def _week(now: datetime) -> str:
+    """A semana pronta: fazendo a conta, o modelo errava o dia do compromisso."""
+    days = (now + timedelta(days=n) for n in range(1, 8))
+    return (
+        "Próximos dias: "
+        + ", ".join(f"{WEEKDAYS[day.weekday()]} {day:%Y-%m-%d}" for day in days)
+        + "."
+    )
 
 
 def _last_request(history: Sequence[Message]) -> Sequence[Message]:
