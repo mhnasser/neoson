@@ -76,12 +76,14 @@ def unit_text(service: str, checkout: Path, environment: Path) -> str:
     start = ":" + quoted(executable) + " -m " + " ".join(command[1:])
     # Segurar o rosto 3 s fecha o robot-touch, mesmo saindo com 0: volta sempre, e a
     # pausa maior deixa ~15 s para usar outros apps. `systemctl stop` não reabre.
+    # Na parada, o SIGTERM vai só ao processo principal: se o microfone (filho) cair
+    # antes dele, a parada normal vira "A escuta parou", com erro.
     face = service == "robot-touch"
     restart = (
         "Type=oneshot\n"
         if service in ONESHOT
         else f"Restart={'always' if face else 'on-failure'}\n"
-        f"RestartSec={15 if face else 5}\n"
+        f"RestartSec={15 if face else 5}\n" + ("KillMode=mixed\n" if face else "")
     )
     return (
         "[Unit]\n"

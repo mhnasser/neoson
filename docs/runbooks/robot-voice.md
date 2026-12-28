@@ -67,7 +67,10 @@ somem sozinhos. O rosto não mostra texto, exceto o painel de aprovação. Esfre
 parado, ou Esc, fecha (gestos no [runbook do rosto](rosto-do-robo.md)). No serviço
 `robot-touch`, fechar encerra o processo e o systemd reabre o rosto depois de 15 s
 (`Restart=always`, `RestartSec=15`), tempo para usar outro app na tela; nesse intervalo
-não há escuta. Só `systemctl --user stop` deixa o rosto fechado.
+não há escuta. Só `systemctl --user stop` deixa o rosto fechado. A parada normal sai com
+0: `Failed with result` no journal indica problema de verdade. Isso depende de
+`KillMode=mixed` na unidade; uma instalada antes dessa linha precisa ser refeita pelo
+instalador.
 Enquanto processa (transcrição, modelo ou ferramenta), o rosto faz "hmm" com três
 pontinhos no lugar da boca, subindo um depois do outro ("carregando"). Escutando, a boca é
 um zigue-zague que pulsa; ao falar, um "o" que abre e fecha no ritmo das sílabas. Emojis da

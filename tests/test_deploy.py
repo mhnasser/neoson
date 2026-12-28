@@ -27,9 +27,10 @@ def test_units_use_existing_modules_without_shell_or_automatic_capture(
         assert "WantedBy=default.target" in unit
         # O rosto fechado pelo toque longo (saída 0) volta, mas só depois de ~15 s.
         if service == "robot-touch":
-            assert "Restart=always\nRestartSec=15\n" in unit
+            assert "Restart=always\nRestartSec=15\nKillMode=mixed\n" in unit
         else:
             assert "Restart=on-failure\nRestartSec=5\n" in unit
+            assert "KillMode" not in unit
 
 
 def test_dry_run_clones_and_syncs_selected_packages_without_side_effects(

@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import signal
+import sys
 import threading
 import time
 import unicodedata
@@ -580,4 +581,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    code = main()
+    sys.stdout.flush()
+    # A escuta e a câmera podem estar em código nativo; fechar o interpretador com essas
+    # threads vivas aborta o processo (SIGABRT), e o systemd registra uma falha.
+    os._exit(code)

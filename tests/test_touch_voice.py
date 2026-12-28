@@ -1,4 +1,5 @@
 import base64
+import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
@@ -638,3 +639,15 @@ def test_tk_panel_takes_the_positioned_tap_and_blocks_gestures(
         canvas.itemconfigure.assert_any_call(
             canvas.create_text.return_value, text=face.TOO_TALL
         )
+
+
+def test_abrupt_exit_keeps_the_code_and_the_message() -> None:
+    # Sem os._exit, uma thread em código nativo aborta o processo; com ele, o buffer do
+    # stdout e o código de saída precisam chegar ao systemd do mesmo jeito.
+    done = subprocess.run(
+        [sys.executable, "-m", "neoson_robot.touch_voice", "--gateway-url", "ftp://x"],
+        capture_output=True,
+        timeout=60,
+    )
+    assert done.returncode == 1
+    assert b"interface de voz" in done.stdout
