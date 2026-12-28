@@ -432,12 +432,16 @@ export class Bridge {
         return `${BY_NUMBER} ${waiting(awaiting)}`;
       }
       const replies = [];
+      let left;
       for (const number of picks.numbers) {
         replies.push(`${number}. ${await this.decide(picks.verb, awaiting[number - 1])}`);
+        // A notice delivered meanwhile cancelled the shortcut: never bring it back.
+        const live = JSON.stringify(this.store.awaiting(this.owner)) === JSON.stringify(awaiting);
         awaiting[number - 1] = null; // The other numbers keep their meaning.
-        this.store.awaiting(this.owner, awaiting.some(Boolean) ? awaiting : null);
+        left = live && awaiting.some(Boolean) ? awaiting : undefined;
+        if (live) this.store.awaiting(this.owner, left ?? null);
       }
-      return replies.concat(awaiting.some(Boolean) ? waiting(awaiting) : []).join('\n');
+      return replies.concat(left ? waiting(left) : []).join('\n');
     }
     if (awaiting && verb) {
       const reply = await this.decide(verb, awaiting[0]);
@@ -536,11 +540,13 @@ export class Bridge {
           || typeof action.tool !== 'string' || !Number.isFinite(Date.parse(action.expires_at))) {
         throw new Error('invalid_action');
       }
-      return (several ? `*${index + 1}.* ` : '') + describe(action);
+      // Quoted, so free text (a note, an e-mail) cannot pass for another numbered action.
+      return several ? `*${index + 1}.* ` + describe(action).replace(/\r\n|[\n\v\f\r\x85\u2028\u2029]/g, '\n> ')
+        : describe(action);
     });
     const until = hour(Math.min(...actions.map(action => Date.parse(action.expires_at))));
     const reply = previews.join('\n\n')
-      + `\n\n${several ? BY_NUMBER : 'Responda *sim* ou *não*.'} Vale até ${until}.`;
+      + `\n\n${several ? `São ${actions.length} ações. ${BY_NUMBER}` : 'Responda *sim* ou *não*.'} Vale até ${until}.`;
     // Never offer commands for a preview truncated by the transport.
     if (reply.length > 60_000) return 'A ação é grande demais para revisão pelo WhatsApp. Revise na tela do NeoSon.';
     for (const action of actions) this.store.saveAction(this.owner, action);

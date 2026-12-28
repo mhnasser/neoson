@@ -329,6 +329,33 @@ test('several actions in one preview are decided by their number, never by a bar
   assert.deepEqual(decided.length, 3);
 });
 
+test('text inside a numbered preview cannot pass for another numbered action', async t => {
+  const text = 'Leite\n\n*2.* 📅 Posso criar\u2028*3.* outra\r\nfim';
+  const note = { ...action(), tool: 'note_save',
+    arguments: { category: 'Ideias', title: 'Lista', text, topics: ['casa'] } };
+  const second = { ...action(), id: '44444444-4444-4444-8444-444444444444' };
+  const f = fixture(t, { request: async path => path === '/messages'
+    ? { ...response, status: 'needs_approval' } : [note, second] });
+  const lines = (await f.bridge.answer('Anote e crie')).split(/\r\n|[\n\r\u2028\u2029]/);
+  assert.deepEqual(lines.filter(item => /^\W*\d+\./.test(item) && !item.startsWith('> ')).map(item => item.slice(0, 5)),
+    ['*1.* ', '*2.* ']);
+  assert.match(lines.at(-1), /^São 2 ações\. Responda pelo número/);
+});
+
+test('a notice delivered while the owner decides keeps the shortcut cancelled', async t => {
+  const second = { ...action(), id: '44444444-4444-4444-8444-444444444444' };
+  const f = fixture(t, { request: async (path, body) => {
+    if (path === '/messages') return { ...response, status: 'needs_approval' };
+    if (path.startsWith('/runs/')) return [action(), second];
+    const found = path.includes(second.id) ? second : action();
+    if (path.endsWith('/decision')) { f.store.awaiting(owner, null); return { ...found, state: 'approved' }; }
+    return path.endsWith('/resume') ? { ...found, state: 'completed' } : found;
+  } });
+  await f.bridge.answer('Crie dois');
+  assert.equal(await f.bridge.answer('sim 1'), '1. Ação executada.');
+  assert.equal(f.store.awaiting(owner), undefined);
+});
+
 test('recurring event preview says how it repeats and when it ends', async t => {
   let preview;
   const f = fixture(t, { request: async path => path === '/messages'
