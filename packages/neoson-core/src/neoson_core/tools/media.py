@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from neoson_core.engine.tools import RiskLevel, ToolContext
 from neoson_core.media.assets import MediaAssetStore, MediaRejected
+from neoson_core.media.cutout import has_transparency
 from neoson_core.media.generation import (
     ImageProvider,
     ImageProviderError,
@@ -53,6 +54,8 @@ class StickerOverlay(BaseModel):
     x: float = Field(ge=0, le=1)
     y: float = Field(ge=0, le=1)
     size: float = Field(default=0.3, ge=0.05, le=0.8)
+    # True só quando a foto deve entrar inteira, com o fundo dela.
+    keep_background: bool = False
 
 
 class StickerBatchArguments(BaseModel):
@@ -79,7 +82,7 @@ class StickerCreate(Tool[StickerCreateArguments]):
         "próprio servidor; remove_background=false só quando o dono pedir para "
         "manter o fundo. edit_prompt usa o provedor de imagens. text_blocks põe "
         "até três textos em posições x,y entre 0 e 1; overlays compõe até três "
-        "fotos adicionais."
+        "fotos adicionais, também sem o fundo, a não ser com keep_background=true."
     )
     risk = RiskLevel.READ
     arguments = StickerCreateArguments
@@ -89,7 +92,7 @@ class StickerCreate(Tool[StickerCreateArguments]):
         store: MediaAssetStore,
         provider: ImageProvider | None = None,
         vision: StickerVision | None = None,
-        cutout: Callable[[bytes], bytes] | None = None,
+        cutout: Callable[..., bytes] | None = None,
     ) -> None:
         self._store = store
         self._provider = provider
@@ -146,6 +149,17 @@ class StickerCreate(Tool[StickerCreateArguments]):
             ):
                 # Inferência local de alguns segundos: fora do laço de eventos.
                 source = await asyncio.to_thread(self._cutout, source)
+            layers = [
+                (
+                    await layer_photo(
+                        self._store, o.asset_id, o.keep_background, self._cutout
+                    ),
+                    o.x,
+                    o.y,
+                    o.size,
+                )
+                for o in arguments.overlays
+            ]
             if arguments.edit_prompt and self._provider is not None:
                 source = await self._provider.edit(source, arguments.edit_prompt)
             if arguments.animated:
@@ -158,10 +172,6 @@ class StickerCreate(Tool[StickerCreateArguments]):
                 kind = "animated_sticker"
                 name = "sticker-animada.webp"
             else:
-                layers = [
-                    (self._store.read(o.asset_id), o.x, o.y, o.size)
-                    for o in arguments.overlays
-                ]
                 if (
                     vision is not None
                     and caption
@@ -197,6 +207,19 @@ class StickerCreate(Tool[StickerCreateArguments]):
             data={"asset_id": output.id, "kind": output.kind},
             unmetered=unmetered,
         )
+
+
+async def layer_photo(
+    store: MediaAssetStore,
+    asset_id: str,
+    keep_background: bool,
+    cutout: Callable[..., bytes] | None,
+) -> bytes:
+    """Foto extra pronta para colar: só o assunto, a não ser que deva entrar inteira."""
+    source = store.read(asset_id)
+    if keep_background or cutout is None or has_transparency(source):
+        return source
+    return await asyncio.to_thread(cutout, source)
 
 
 async def _text_on_top(vision: StickerVision, preview: bytes, caption: str) -> bool:

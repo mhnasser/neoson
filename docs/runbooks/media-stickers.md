@@ -77,7 +77,8 @@ ativos no SQLite; os bytes ficam em `NEOSON_MEDIA_PATH`, fora do vault.
   depois de reiniciar o gateway, até `finalizar` ou `cancelar`. `desfazer` volta uma
   etapa.
 - No studio, use `remova o fundo` (recorte local, como na figurinha), `troque o fundo
-  por uma praia ao pôr do sol` ou `adicione esta foto à montagem`. Fundos locais:
+  por uma praia ao pôr do sol` ou `adicione esta foto à montagem` (ela entra sem o
+  fundo; peça `coloca a foto inteira` para uma colagem). Fundos locais:
   cor `#RRGGBB`, `gradient`, `sunset` e `neon`; descrições livres enviam a foto ao
   provedor de imagens.
 - Termine com `finalizar como foto` ou `finalizar como figurinha`. Sem formato, sai

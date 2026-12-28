@@ -233,6 +233,57 @@ def test_caption_with_overlay_goes_to_a_band_without_covering_photos(
     assert not result.unmetered
 
 
+def framed_photo() -> bytes:
+    """Assunto vermelho no meio de um fundo verde."""
+    image = pytest.importorskip("PIL.Image").new("RGB", (100, 100), "lime")
+    image.paste("red", (25, 25, 75, 75))
+    return _png(image)
+
+
+def center_cut(data: bytes, *, crop: bool = True) -> bytes:
+    """Faz o papel do recorte: só a metade central é o assunto."""
+    image_type = pytest.importorskip("PIL.Image")
+    with image_type.open(io.BytesIO(data)) as opened:
+        image = opened.convert("RGB")
+    w, h = image.size
+    box = (w // 4, h // 4, 3 * w // 4, 3 * h // 4)
+    mask = image_type.new("L", image.size, 0)
+    mask.paste(255, box)
+    image.putalpha(mask)
+    return _png(image.crop(box) if crop else image)
+
+
+def green_and_red(image: Any) -> tuple[int, int]:
+    colors = image.convert("RGB").getcolors(1 << 24)
+    return (
+        sum(n for n, (r, g, b) in colors if g > 150 and r < 100 and b < 100),
+        sum(n for n, (r, g, b) in colors if r > 150 and g < 100 and b < 100),
+    )
+
+
+@pytest.mark.parametrize("keep", [False, True])
+def test_an_extra_photo_enters_the_sticker_cut_out_unless_asked(
+    tmp_path: Path, keep: bool
+) -> None:
+    image_type = pytest.importorskip("PIL.Image")
+    store = MediaAssetStore(tmp_path / "db.sqlite", tmp_path / "media")
+    base = store.save(
+        _png(image_type.new("RGB", (512, 512), "blue")), mime_type="image/png"
+    )
+    extra = store.save(framed_photo(), mime_type="image/png")
+    layer = StickerOverlay(asset_id=extra.id, x=0.5, y=0.5, keep_background=keep)
+    result = asyncio.run(
+        StickerCreate(store, cutout=center_cut).run(
+            StickerCreateArguments(asset_id=base.id, overlays=[layer]),
+            ToolContext(uuid4(), uuid4()),
+        )
+    )
+    image = image_type.open(io.BytesIO(store.read(cast(str, result.data["asset_id"]))))
+    green, red = green_and_red(image)
+    assert red > 1000
+    assert (green > 1000) is keep
+
+
 def test_sticker_create_rejects_bad_layers_before_paid_edits(tmp_path: Path) -> None:
     class CountingProvider(FakeImageProvider):
         calls = 0
@@ -357,17 +408,20 @@ def test_sticker_create_without_cutout_keeps_default_and_refuses_explicit_reques
     assert asked.summary == "A remoção de fundo está desativada na configuração."
 
 
-def test_birefnet_cutout_masks_and_crops_to_the_subject() -> None:
+def test_birefnet_cutout_masks_crops_and_reuses_the_last_cuts() -> None:
     np = pytest.importorskip("numpy")
     image_type = pytest.importorskip("PIL.Image")
     from neoson_core.media.cutout import BiRefNetCutout
 
     class FakeSession:
+        runs = 0
+
         def get_inputs(self) -> list[Any]:
             entry = {"name": "input_image", "shape": [1, 3, 512, 512]}
             return [type("Input", (), entry)()]
 
         def run(self, _: object, feed: dict[str, Any]) -> list[Any]:
+            self.runs += 1
             assert feed["input_image"].shape == (1, 3, 512, 512)
             assert feed["input_image"].dtype == np.float32
             logits = np.full((1, 1, 512, 512), -20.0, dtype=np.float32)
@@ -376,13 +430,17 @@ def test_birefnet_cutout_masks_and_crops_to_the_subject() -> None:
 
     cutout = BiRefNetCutout(Path("modelo.onnx"))
     cutout._session = FakeSession()
-    image = image_type.open(
-        io.BytesIO(cutout(_png(image_type.new("RGB", (400, 200), PHOTO))))
-    )
+    photo = _png(image_type.new("RGB", (400, 200), PHOTO))
+    image = image_type.open(io.BytesIO(cutout(photo)))
 
     assert image.mode == "RGBA"
     assert abs(image.width - 200) <= 4 and abs(image.height - 100) <= 4
     assert image.getpixel((image.width // 2, image.height // 2))[3] == 255
+    # Trocar só o texto ou o tamanho repete a mesma foto: não recorta de novo.
+    assert cutout(photo) == cutout(photo)
+    assert cutout._session.runs == 1
+    assert image_type.open(io.BytesIO(cutout(photo, crop=False))).size == (400, 200)
+    assert cutout._session.runs == 2
 
 
 class Studio:
@@ -397,16 +455,8 @@ class Studio:
         self.cutout = self._cut if cutout else None
 
     def _cut(self, data: bytes, *, crop: bool = True) -> bytes:
-        image_type = pytest.importorskip("PIL.Image")
-        assert not crop
         self.cuts += 1
-        with image_type.open(io.BytesIO(data)) as opened:
-            image = opened.convert("RGB")
-        mask = image_type.new("L", image.size, 0)
-        w, h = image.size
-        mask.paste(255, (w // 4, h // 4, 3 * w // 4, 3 * h // 4))
-        image.putalpha(mask)
-        return _png(image)
+        return center_cut(data, crop=crop)
 
     def photo(self, size: tuple[int, int], color: Any = PHOTO) -> str:
         image_type = pytest.importorskip("PIL.Image")
@@ -448,6 +498,29 @@ def test_studio_keeps_the_draft_across_restarts_and_undoes(tmp_path: Path) -> No
     assert studio.image(undone).getpixel((256, 512))[2] > 200
     assert "Desfiz" in undone.summary
     assert "Não há alteração" in studio.do(operation="undo").summary
+
+
+def test_studio_cuts_out_an_added_photo_unless_it_should_enter_whole(
+    tmp_path: Path,
+) -> None:
+    studio = Studio(tmp_path)
+    studio.do(operation="start", asset_id=studio.photo((400, 400), "blue"))
+    extra = studio.store.save(framed_photo(), mime_type="image/png").id
+    green, red = green_and_red(
+        studio.image(studio.do(operation="add_layer", asset_id=extra))
+    )
+    assert red > 1000 and green == 0
+    studio.do(operation="undo")
+    whole = studio.do(operation="add_layer", asset_id=extra, keep_background=True)
+    assert green_and_red(studio.image(whole))[0] > 1000
+    assert studio.cuts == 1
+
+    # Uma figurinha ou PNG já recortado não passa pelo recorte de novo.
+    ready = studio.store.save(
+        center_cut(framed_photo(), crop=False), mime_type="image/png"
+    )
+    assert studio.do(operation="add_layer", asset_id=ready.id).data
+    assert studio.cuts == 1
 
 
 def test_studio_survives_a_broken_layer(tmp_path: Path) -> None:

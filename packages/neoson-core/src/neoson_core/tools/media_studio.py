@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from neoson_core.engine.tools import RiskLevel, ToolContext
 from neoson_core.media.assets import MediaAsset, MediaAssetStore, MediaRejected
-from neoson_core.media.cutout import subject_box
+from neoson_core.media.cutout import has_transparency, subject_box
 from neoson_core.media.generation import (
     ImageProvider,
     ImageProviderError,
@@ -24,6 +24,7 @@ from neoson_core.media.stickers import (
     render_sticker,
 )
 from neoson_core.media.studio import StudioDraft, StudioDraftStore, composite_background
+from neoson_core.tools.media import layer_photo
 from neoson_core.tools.registry import Tool, ToolOutput
 
 StudioOperation = Literal[
@@ -64,6 +65,7 @@ class PhotoStudioArguments(BaseModel):
     x: float = Field(default=0.5, ge=0, le=1)
     y: float = Field(default=0.5, ge=0, le=1)
     layer_size: float = Field(default=0.65, ge=0.05, le=1)
+    keep_background: bool = False
     background: str | None = Field(default=None, min_length=1, max_length=80)
     output: StudioOutput = "sticker"
     layout: Layout = "meme"
@@ -75,14 +77,18 @@ class PhotoStudio(Tool[PhotoStudioArguments]):
     description = (
         "Mantém uma sessão de edição de foto no WhatsApp. operation start abre "
         "um rascunho com asset_id; add_layer adiciona outra foto; "
-        "remove_background recorta o sujeito no próprio servidor; "
+        "remove_background recorta o sujeito no próprio servidor e vale para a "
+        "imagem toda (para tirar o fundo só de uma foto já adicionada, use undo e "
+        "add_layer de novo); "
         "replace_background usa background local (transparent, #RRGGBB, "
         "gradient, sunset ou neon) ou prompt para "
         "trocar o ambiente; edit aplica prompt de montagem/edição; text adiciona "
         "texto em estilo meme por padrão; preview mostra a versão atual; undo "
         "desfaz; finalize entrega output photo ou sticker; cancel encerra. "
         "A primeira foto é a principal e cada alteração devolve uma prévia visual. "
-        "Para add_layer, x, y e layer_size controlam a posição e o tamanho da foto."
+        "Para add_layer, x, y e layer_size controlam a posição e o tamanho da foto, "
+        "que entra recortada; keep_background=true só quando ela deve entrar inteira, "
+        "com o fundo dela, como numa colagem."
     )
     risk = RiskLevel.READ
     arguments = PhotoStudioArguments
@@ -125,7 +131,7 @@ class PhotoStudio(Tool[PhotoStudioArguments]):
 
             draft = self._required_draft(context)
             if arguments.operation == "add_layer":
-                return self._add_layer(arguments, draft, context)
+                return await self._add_layer(arguments, draft, context)
             if arguments.operation == "preview":
                 return self._preview(draft, context, "Esta é a prévia atual.")
             if arguments.operation == "finalize":
@@ -156,7 +162,7 @@ class PhotoStudio(Tool[PhotoStudioArguments]):
         self._drafts.start(context.session_id, output.id)
         return _delivered(output, "Abri o studio com esta foto.")
 
-    def _add_layer(
+    async def _add_layer(
         self,
         arguments: PhotoStudioArguments,
         draft: StudioDraft,
@@ -164,16 +170,12 @@ class PhotoStudio(Tool[PhotoStudioArguments]):
     ) -> ToolOutput:
         if not arguments.asset_id:
             return ToolOutput(summary="Envie a foto que deve entrar na montagem.")
+        layer = await layer_photo(
+            self._store, arguments.asset_id, arguments.keep_background, self._cutout
+        )
         rendered = render_photo(
             self._store.read(draft.current_asset_id),
-            overlays=[
-                (
-                    self._store.read(arguments.asset_id),
-                    arguments.x,
-                    arguments.y,
-                    arguments.layer_size,
-                )
-            ],
+            overlays=[(layer, arguments.x, arguments.y, arguments.layer_size)],
         )
         return self._advance(
             rendered, draft, context, "Adicionei a foto à montagem; esta é a prévia."
@@ -195,7 +197,7 @@ class PhotoStudio(Tool[PhotoStudioArguments]):
         source = self._store.read(draft.current_asset_id)
         summary = "Troquei o fundo; esta é a prévia."
         if background in _LOCAL_BACKGROUNDS or background.startswith("#"):
-            if not _has_transparency(source):
+            if not has_transparency(source):
                 source = await self._cut_out(source)
             return self._advance(
                 composite_background(source, background), draft, context, summary
@@ -368,15 +370,6 @@ def _delivered(
         data={"asset_id": asset.id, "kind": asset.kind},
         unmetered=unmetered,
     )
-
-
-def _has_transparency(source: bytes) -> bool:
-    """Fundo recortado; alfa quase cheio do provedor não conta."""
-    from PIL import Image
-
-    with Image.open(io.BytesIO(source)) as image:
-        alpha = image.convert("RGBA").getchannel("A")
-        return any(alpha.histogram()[:128])
 
 
 def _trimmed(source: bytes) -> bytes:
