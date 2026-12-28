@@ -34,7 +34,14 @@ links (encurtadores, fóruns), porque eles servem de ponte para outras URLs.
 - Tipos que não sejam HTML, texto, Markdown ou JSON; corpo acima do limite (cortado).
 
 Erros aparecem como "Página não lida: <motivo>", sem repetir o que o servidor
-respondeu. Páginas que dependem de JavaScript devolvem pouco ou nenhum texto.
+respondeu. Páginas que dependem de JavaScript devolvem pouco texto; sem texto nenhum, a
+leitura conta como erro. Um HTTP 403 costuma ser o site recusando leitura automática (a
+Wikipedia, por exemplo), e o NeoSon não tenta contornar.
+
+## O que o modelo recebe
+
+Até `NEOSON_WEB_FETCH_MAX_CHARS` caracteres. Quando a página não cabe inteira, o texto começa
+no título principal (`h1`), para pular os menus, que em lojas passam de 10 mil caracteres.
 
 ## Validação
 

@@ -74,6 +74,7 @@ class Page:
     content_type: str
     text: str
     truncated: bool
+    heading: int = 0  # onde começa o primeiro título (`h1`) em `text`
 
 
 class WebFetcher:
@@ -136,9 +137,14 @@ class WebFetcher:
                 text = body.decode(charset, errors="replace")
             except LookupError:
                 text = body.decode("utf-8", errors="replace")
+            before = ""
             if kind in ("text/html", "application/xhtml+xml"):
-                text = html_text(text)
-            return Page(current, kind, " ".join(text.split()), truncated)
+                before, text = html_parts(text)
+            menu = " ".join(before.split())
+            text = " ".join((before + text).split())
+            if not text:
+                raise FetchRejected("ela veio sem texto; pode depender de JavaScript.")
+            return Page(current, kind, text, truncated, len(menu))
         raise FetchRejected("Redirecionamentos demais.")
 
     async def _pin(self, url: str) -> tuple[str, str, str | None]:
@@ -186,6 +192,7 @@ class _Text(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
+        self.heading: int | None = None
         self._skip = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -193,6 +200,8 @@ class _Text(HTMLParser):
             self._skip += 1
         elif tag in _BLOCKS:
             self.parts.append(" ")
+        if tag == "h1" and self.heading is None and not self._skip:
+            self.heading = len(self.parts)
 
     def handle_endtag(self, tag: str) -> None:
         if tag in _SKIPPED and self._skip:
@@ -203,11 +212,13 @@ class _Text(HTMLParser):
             self.parts.append(data)
 
 
-def html_text(markup: str) -> str:
+def html_parts(markup: str) -> tuple[str, str]:
+    """O texto antes do primeiro `h1` (menus, na maioria das páginas) e o resto."""
     parser = _Text()
     parser.feed(markup)
     parser.close()
-    return "".join(parser.parts)
+    at = parser.heading or 0
+    return "".join(parser.parts[:at]), "".join(parser.parts[at:])
 
 
 class WebFetch(Tool[WebFetchArguments]):
@@ -281,7 +292,10 @@ class WebFetch(Tool[WebFetchArguments]):
                 data={"url": arguments.url, "error": str(reason)},
                 status=ToolResultStatus.ERROR,
             )
-        text = page.text[: self._max_chars]
+        # Não cabe inteira: começa no título, porque lojas têm milhares de caracteres
+        # de menu antes do produto. Título perto do fim não encurta a leitura.
+        start = max(0, min(page.heading, len(page.text) - self._max_chars))
+        text = page.text[start : start + self._max_chars].strip()
         truncated = page.truncated or len(page.text) > self._max_chars
         host = urlsplit(page.url).hostname or ""
         return ToolOutput(
