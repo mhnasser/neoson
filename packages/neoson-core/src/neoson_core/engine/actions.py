@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
 
-from neoson_core.engine.conversation import UserMessage
+from neoson_core.engine.conversation import Unfinished, UserMessage
 from neoson_core.engine.messages import ToolCall, ToolResultStatus
 from neoson_core.engine.skills import Skill, SkillRegistry
 from neoson_core.engine.tools import (
@@ -175,7 +175,7 @@ class ActionService:
             action.session_id,
             channel,
             principal=owner,
-            finishing=tuple(v.action.call for v in views),
+            finishing=Unfinished(tuple(v.action.call for v in views), action.skill),
         )
 
     async def resume(self, action_id: UUID, owner: str) -> ActionView:
