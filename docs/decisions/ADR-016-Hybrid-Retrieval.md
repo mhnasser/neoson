@@ -25,6 +25,10 @@ além dos trechos de conversa, uma seção de fatos revisados:
   confiança, ordenado por confiança e data, com até 8 por chamada. A seção vem marcada
   como dados, não instruções.
 
+Emenda (2026-12-28): o trecho do histórico traz a mensagem inteira (até 600 caracteres; acima
+disso, o melhor trecho) e a mensagem anterior e a seguinte da conversa, porque a resposta
+costuma estar ao lado da que casou. Mensagens iguais contam uma vez.
+
 Não há ferramenta nova. As skills continuam precisando declarar `memory_search` e o
 catálogo validado (`TOOL_NAMES`) não muda. A política trata a busca como leitura, como
 antes. Com o grafo ligado, a descrição da ferramenta menciona os fatos, e o

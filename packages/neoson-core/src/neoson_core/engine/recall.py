@@ -32,6 +32,9 @@ class HistoryHit:
     role: Role
     created_at: datetime
     snippet: str
+    # A mensagem anterior e a seguinte da conversa: a resposta costuma estar nelas.
+    before: tuple[Role, str] | None = None
+    after: tuple[Role, str] | None = None
 
 
 class HistorySearch(Protocol):

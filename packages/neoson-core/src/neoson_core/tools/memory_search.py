@@ -141,7 +141,11 @@ class MemorySearch(Tool[MemorySearchArguments]):
             for number, hit in enumerate(hits, start=1):
                 when = hit.created_at.astimezone(self._zone).strftime("%Y-%m-%d %H:%M")
                 who = _WHO.get(hit.role, hit.role.value)
-                lines.append(f"{number}. [{when}, {who}] {hit.snippet}")
+                lines.append(f"{number}. [{when}, {who}] {_line(hit.snippet)}")
+                for label, near in (("antes", hit.before), ("depois", hit.after)):
+                    if near is not None:
+                        who = _WHO.get(near[0], near[0].value)
+                        lines.append(f"   ({label}, {who}) {_line(near[1])}")
                 entries.append(
                     {
                         "session_id": str(hit.session_id),
@@ -240,6 +244,11 @@ class MemorySearch(Tool[MemorySearchArguments]):
             f"{fact.object.name} ({fact.object.kind.value}) [fonte {source.source_id}, "
             f"observado em {when}, confiança {source.confidence:.2f}{until}]"
         )
+
+
+def _line(text: str) -> str:
+    """Numa linha só: uma mensagem antiga não forja outro trecho nem outra data."""
+    return " ".join(text.split())
 
 
 def _fact_data(fact: Fact) -> dict[str, object]:
