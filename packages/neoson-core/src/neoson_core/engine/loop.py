@@ -207,6 +207,19 @@ MEMORY_LOCKED = (
     "Não gravo na memória, no perfil, nas tarefas nem no jogo depois de ler conteúdo "
     "externo nesta mesma resposta. Peça ao dono para dizer de novo o que quer guardar."
 )
+# Só uma pergunta ("quando é o aniversário do meu pai?") não conta nada novo. Sem esta
+# trava, o modelo às vezes inventava a resposta e a gravava, e ela entrava em todo
+# prompt; a mesma regra na descrição da ferramenta não evitou.
+FACT_WRITES = frozenset({"memory_save", "profile_save"})
+_ONLY_ASKS = re.compile(
+    r"\W*(?:(?:a|até|com|de|desde|e|em|o|para|por|pra) )?"
+    r"(?:que(?! tal)|quem|qual|quais|quando|quant[oa]s?|como|onde)\b[^,.;:!?\n]*\?+\s*",
+    re.IGNORECASE,
+)
+NOTHING_TOLD = (
+    "Nada guardado: a mensagem é só uma pergunta, o dono não contou nada. Responda com "
+    "o que já sabe ou diga que ele ainda não contou, sem falar desta tentativa."
+)
 RUN_CANCELLED = "A execução foi cancelada antes de terminar."
 LAST_STEP = (
     "Este é o último passo desta conversa: não chame mais ferramentas. Responda agora "
@@ -353,6 +366,7 @@ class AgentLoop:
             # gravação interna pede o sim, inclusive as que uma mensagem dispensaria.
             if message.quoted is not None or direct(_last_request(history)):
                 run.confirmed_writes = INTERNAL_WRITE_TOOLS
+        run.only_asks = _ONLY_ASKS.fullmatch(message.text) is not None
         # Tarefa de fundo roda sem ninguém olhando e herda o histórico de execuções que
         # leram conteúdo externo: nunca grava memória, perfil ou tarefas.
         run.external_seen = message.channel == "task"
@@ -746,6 +760,9 @@ class AgentLoop:
             if run.answered and _same(call) in run.answered:
                 decisions.append((call, None, ALREADY_ANSWERED))
                 continue
+            if call.name in FACT_WRITES and run.only_asks:
+                decisions.append((call, None, NOTHING_TOLD))
+                continue
             skill = run.skills.active
             if skill is not None and call.name not in skill.allowed_tools:
                 decisions.append((call, None, SKILL_TOOL_DENIED))
@@ -990,6 +1007,7 @@ class _Run:
         self.error_code: str | None = None
         self.external_seen = False
         self.history_tainted = False
+        self.only_asks = False
         self.derived = 0
         self.shown_facts: frozenset[int] = frozenset()
         self._on_state = on_state

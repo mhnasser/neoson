@@ -12,6 +12,7 @@ from neoson_core.engine import (
     AgentLoop,
     Budget,
     LLMResponse,
+    RunStatus,
     ToolCall,
     ToolContext,
     UserMessage,
@@ -192,6 +193,32 @@ def test_model_can_fill_the_profile_during_a_conversation(tmp_path: Path) -> Non
             for row in connection.execute("SELECT * FROM run_spans")
         ]
     assert "Acorda" not in "".join(spans)  # o trace não guarda o conteúdo
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [
+        ("quando é o aniversário do meu pai?", False),
+        ("Em que empresa eu trabalho??", False),
+        ("como chama o cachorro da minha irmã?", False),
+        ("que tal me chamar de Beto?", True),
+        ("pode me chamar de Beto?", True),
+        ("meu pai faz anos em 12 de abril, que presente eu dou?", True),
+        ("Quando eu era criança morei em Santos. Sabia?", True),
+        ("como você já sabe eu trabalho na Acme", True),
+    ],
+)
+def test_a_question_alone_never_becomes_a_fact_about_the_owner(
+    tmp_path: Path, said: str, kept: bool
+) -> None:
+    db = tmp_path / "neoson.db"
+    save = call_tool("profile_save", {"section": "outros", "content": "Inventado"})
+    loop = engine(db, [save, reply("Certo.")], None)
+
+    result = asyncio.run(loop.run(UserMessage(said)))
+
+    assert result.status is RunStatus.COMPLETED
+    assert len(asyncio.run(SqliteOwnerProfile(db).items())) == int(kept)
 
 
 def test_no_profile_or_memory_write_after_reading_external_content(
