@@ -91,7 +91,9 @@ class ListArguments(BaseModel):
 class UpdateArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    task_id: int = Field(ge=1, description="Número da tarefa, como aparece na lista.")
+    task_id: int = Field(
+        ge=1, strict=True, description="Número da tarefa, como aparece na lista."
+    )
     title: str | None = Field(default=None, min_length=2, max_length=300)
     rule: str | None = Field(default=None, max_length=60, description=RULE_HELP)
     priority: Priority | None = Field(default=None, description=PRIORITY_HELP)
@@ -111,7 +113,9 @@ class UpdateArguments(BaseModel):
 class CancelArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    task_id: int = Field(ge=1, description="Número da tarefa, como aparece na lista.")
+    task_id: int = Field(
+        ge=1, strict=True, description="Número da tarefa, como aparece na lista."
+    )
 
 
 class TaskCreate(Tool[CreateArguments]):

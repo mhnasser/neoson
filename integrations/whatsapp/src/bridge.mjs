@@ -184,12 +184,14 @@ const DESCRIBE = {
     + `Para: ${line(a.recipient)}\nAssunto: ${line(a.subject)}\n\n${a.body}`],
 };
 // The gateway converts types before running ("false" becomes false, 0 a date), so the friendly
-// layout needs real booleans and no empty value besides the two that mean something.
+// layout needs real booleans and numbers, and no empty value besides the two that mean something.
+const NUMBERS = ['task_id', 'goal_id', 'note_id', 'fact_id', 'item_id', 'replaces', 'depends_on'];
 const REPEAT_KEYS = ['count', 'days', 'frequency', 'interval', 'until'];
 const EMPTY = { blocker: '', progress: 0 };
 const expected = ([key, value]) => {
   if (value === null || value === EMPTY[key]) return true;
   if (key === 'series' || key === 'flagged') return typeof value === 'boolean';
+  if (NUMBERS.includes(key)) return Number.isInteger(value);
   if (key === 'recurrence') return Object.entries(value).every(item => REPEAT_KEYS.includes(item[0]) && expected(item));
   return Boolean(value) && value !== true;
 };

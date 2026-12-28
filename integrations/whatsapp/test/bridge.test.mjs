@@ -528,6 +528,8 @@ test('a value of an unexpected type falls back to the preview that shows everyth
     ['calendar_create', { ...action().arguments, title: null }, /title: null/],
     ['email_flag', { message_id: 'AAMk', sender: 'a@b.c', subject: 'Oi', flagged: 'false' }, /flagged: "false"/],
     ['task_cancel', { task_id: true }, /task_id: true/],
+    ['task_cancel', { task_id: '4' }, /task_id: "4"/],
+    ['memory_save', { content: 'Café', replaces: '3' }, /replaces: "3"/],
   ]) {
     preview = { ...action(), tool, arguments: args };
     const text = await f.bridge.answer('Faça');

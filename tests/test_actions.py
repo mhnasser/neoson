@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from neoson_core.engine import (
     AgentLoop,
@@ -49,6 +49,7 @@ from neoson_core.memory.session_store import SqliteConversationStore
 from neoson_core.providers.fake import ScriptedProvider, call_tool
 from neoson_core.routing.rules import RulesRouter
 from neoson_core.tools.registry import Tool, ToolOutput, ToolRegistry
+from neoson_core.tools.tasks import CancelArguments, UpdateArguments
 from neoson_gateway.app import create_app
 from neoson_worker.main import export_vault
 
@@ -711,3 +712,12 @@ def test_approval_preview_names_the_task_goal_and_file(tmp_path: Path) -> None:
             ("document_save", {"asset_id": "a" * 32}),
         )
     ] == ["Tarefa active", "Tarefa paused", None, None, "Correr", "garantia.pdf", None]
+
+
+@pytest.mark.parametrize("arguments", [UpdateArguments, CancelArguments])
+def test_a_task_number_sent_as_text_is_refused_before_the_preview(
+    arguments: type[BaseModel],
+) -> None:
+    # Convertido, valeria para a tarefa 4 sem que a prévia dissesse o título dela.
+    with pytest.raises(ValidationError):
+        arguments.model_validate({"task_id": "4"})
