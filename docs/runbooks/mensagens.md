@@ -175,7 +175,9 @@ Os logs próprios contêm apenas eventos operacionais, sem texto, telefone, QR o
 credenciais. `disconnected` traz `reason`, o código devolvido pelo WhatsApp: 401
 aparelho desconectado, 403 conta bloqueada, 440 sessão aberta em outro lugar, 411
 incompatibilidade; com outros códigos ou sem código, a ponte tenta reconectar sozinha.
-`request_uncertain` exige conferir o resultado antes de repetir.
+`request_uncertain` exige conferir o resultado antes de repetir. Se a falha ou o reinício
+veio antes da resposta, a ponte avisa isso ao dono uma vez e não refaz o pedido; um envio
+já tentado não se repete.
 `pairing_required` ou `manual_repair_required` exige parar a unidade e revisar os
 dispositivos vinculados antes de parear. Se as credenciais foram revogadas, guarde
 uma cópia privada e mova apenas `auth.sqlite` e seus arquivos auxiliares WAL/SHM

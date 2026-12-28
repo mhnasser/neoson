@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { Bridge, Gateway, incoming } from '../src/bridge.mjs';
-import { Store } from '../src/store.mjs';
+import { Store, UNFINISHED } from '../src/store.mjs';
 
 process.env.TZ = 'America/Sao_Paulo';
 
@@ -125,21 +125,35 @@ test('a presence failure does not prevent the text reply', async t => {
   assert.equal(f.store.next(owner), undefined);
 });
 
-test('crash, processing failures and uncertain delivery never repeat a side effect', async t => {
+test('a crash or a failure before the reply never repeats the request and tells the owner once', async t => {
   let calls = 0;
   const f = fixture(t, { request: async () => { calls++; throw new Error('private content'); } });
   await f.bridge.accept({ type: 'notify', messages: [message()] });
   await f.bridge.accept({ type: 'notify', messages: [message()] });
-  assert.equal(calls, 1); assert.equal(f.sent.length, 0);
+  assert.equal(calls, 1);
+  assert.deepEqual(f.sent.map(([, content]) => content.text), [UNFINISHED]);
   assert.deepEqual(f.logs, ['request_uncertain']);
   f.store.enqueue(owner, { id: 'crash', chat: phone, text: 'Do not repeat' });
   f.store.mark(owner, 'crash', 'working');
+  f.store.enqueue(owner, { id: 'sending', chat: phone, text: 'Do not send twice' });
+  f.store.ready(owner, 'sending', 'Pronto', '3EB0AA'); f.store.mark(owner, 'sending', 'working');
   f.store.close();
   const reopened = new Store(f.directory);
-  assert.equal(reopened.next(owner), undefined);
-  assert.equal(reopened.session(owner), undefined);
   // The fixture owns the open handle at cleanup.
   f.store.db = reopened.db; f.store.lock = reopened.lock;
+  assert.equal(reopened.session(owner), undefined);
+  await f.bridge.drain(); await f.bridge.drain();
+  assert.equal(calls, 1); assert.equal(f.sent.length, 2);
+  assert.equal(f.sent[1][1].text, UNFINISHED); assert.match(f.sent[1][2], /^3EB0[0-9A-F]{32}$/);
+});
+
+test('a notice that cannot be sent is not retried', async t => {
+  const f = fixture(t, { request: async () => { throw new Error('down'); } });
+  let attempts = 0;
+  f.bridge.send = async () => { attempts++; throw new Error('uncertain send'); };
+  await f.bridge.accept({ type: 'notify', messages: [message()] });
+  await f.bridge.drain();
+  assert.equal(attempts, 1); assert.equal(f.store.next(owner), undefined);
 });
 
 test('a queued reply survives disconnect; an attempted send is not automatically retried', async t => {
@@ -184,6 +198,22 @@ test('approval shows concrete arguments and requires exact command for a present
   await f.bridge.answer('/negar ' + actionId);
   assert.deepEqual(calls.at(-1)[1], { approve: false });
   assert.match(await f.bridge.answer('/aprovar 44444444-4444-4444-8444-444444444444'), /não apresentada/);
+});
+
+test('an approval the gateway no longer accepts says so instead of failing in silence', async t => {
+  let state = 'pending';
+  const f = fixture(t, { request: async (path, body) => {
+    if (path === '/messages') return { ...response, status: 'needs_approval' };
+    if (path.endsWith('/actions')) return [action()];
+    if (path.endsWith('/decision')) return { ...action(), state: 'approved' };
+    if (path.endsWith('/resume')) {
+      state = 'invalid';
+      throw Object.assign(new Error('gateway_request_failed'), { status: 409 });
+    }
+    return { ...action(), state };
+  } });
+  await f.bridge.answer('Crie o compromisso');
+  assert.match(await f.bridge.answer('sim'), /mudou ou expirou/);
 });
 
 test('a short reply right after a single preview decides it; anything else clears the shortcut', async t => {
@@ -599,7 +629,7 @@ test('lost or oversized audio never reaches the gateway', async t => {
   assert.equal(f.calls.length, 0); assert.equal(f.bridge.pending.size, 0);
 });
 
-test('failures known to precede the model ask for a new audio; others stay uncertain', async t => {
+test('failures known to precede the model ask for a new audio; others say the request is unfinished', async t => {
   const HEARD = 'Não consegui ouvir esse áudio. Pode mandar de novo?';
   for (const overrides of [{ download: async () => { throw new Error('x'); } },
     { toWav: async () => { throw new Error('x'); } }]) {
@@ -616,7 +646,8 @@ test('failures known to precede the model ask for a new audio; others stay uncer
   for (const error of [{ status: 503, code: 'other' }, { status: 500 }, {}]) {
     const f = voiceFixture(t, () => { throw Object.assign(new Error('gateway_request_failed'), error); });
     await f.bridge.accept({ type: 'notify', messages: [voiceMessage()] });
-    assert.equal(f.sent.length, 0); assert.deepEqual(f.logs, ['request_uncertain']);
+    assert.deepEqual(f.sent.map(([, content]) => content.text), [UNFINISHED]);
+    assert.deepEqual(f.logs, ['request_uncertain']);
     assert.equal(f.bridge.pending.size, 0); assert.equal(f.bridge.voice.size, 0);
   }
 });

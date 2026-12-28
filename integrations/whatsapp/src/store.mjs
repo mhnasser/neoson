@@ -1,6 +1,10 @@
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 
+// The request stopped before a reply existed, so part of it may have been done.
+export const UNFINISHED = 'Não consegui concluir este pedido e não sei se alguma parte foi feita. '
+  + 'Confira antes de pedir de novo.';
+
 export class Store {
   constructor(directory) {
     // A separate SQLite lock survives reconnects and is released by the OS on crash.
@@ -24,8 +28,10 @@ export class Store {
         CREATE TABLE IF NOT EXISTS media_delivery (
           owner TEXT PRIMARY KEY, chat TEXT NOT NULL, outputs TEXT NOT NULL
         );
-        UPDATE inbox SET state = 'uncertain' WHERE state = 'working';
       `);
+      this.db.prepare(`UPDATE inbox SET state='ready', reply=?, reply_id='3EB0' || hex(randomblob(16))
+        WHERE state='working' AND reply IS NULL`).run(UNFINISHED);
+      this.db.exec("UPDATE inbox SET state='uncertain' WHERE state='working'");
       try { this.db.exec('ALTER TABLE inbox ADD COLUMN media_json TEXT'); } catch (error) {
         if (!String(error?.message ?? error).includes('duplicate column name')) throw error;
       }

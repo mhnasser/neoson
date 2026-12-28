@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { normalizeMessageContent, toNumber } from '@whiskeysockets/baileys';
+import { UNFINISHED } from './store.mjs';
 
 const PHONE = '@s.whatsapp.net';
 const LID = '@lid';
@@ -34,6 +35,7 @@ const HEARD_NOT = 'Não consegui ouvir esse áudio. Pode mandar de novo?';
 const HEARING = new Set(['invalid_transcription', 'transcription_timeout', 'speech_unavailable',
   'voice_upload_timeout', 'voice_busy']);
 const PRESENCE_DELAY_MS = 750;
+const replyId = () => '3EB0' + randomBytes(16).toString('hex').toUpperCase();
 const RESEND_MEDIA = /^\s*(?:me\s+mande|manda(?:r)?|envia(?:r)?|reenvia(?:r)?)(?:\s+(?:a\s+)?(?:figurinha|sticker|imagem|foto))?[!.?\s]*$/i;
 // O WhatsApp não lê markdown: negrito e títulos viram *negrito*, links viram "texto: url".
 const whatsappText = text => text
@@ -261,7 +263,7 @@ export class Bridge {
         }
         const id = 'notification-' + item.id.toLowerCase();
         if (this.store.deliver(this.owner, { id, chat: this.owner + PHONE, text: item.text },
-          '3EB0' + randomBytes(16).toString('hex').toUpperCase())) {
+          replyId())) {
           // A reply like "ok" to the reminder must not approve an earlier pending action.
           this.store.awaiting(this.owner, null);
         }
@@ -324,7 +326,7 @@ export class Bridge {
               outputs.map(output => ({ id: output.id, kind: output.kind })),
             );
           }
-          this.store.ready(this.owner, item.id, reply, '3EB0' + randomBytes(16).toString('hex').toUpperCase());
+          this.store.ready(this.owner, item.id, reply, replyId());
           item = this.store.next(this.owner);
         }
         await stopPresence();
@@ -366,7 +368,9 @@ export class Bridge {
       } catch (error) {
         await stopPresence();
         this.pending.delete(item.id); this.voice.delete(item.id);
-        this.store.mark(this.owner, item.id, 'uncertain');
+        // No reply yet: the loop sends this notice once. An attempted send is never repeated.
+        if (item.reply) this.store.mark(this.owner, item.id, 'uncertain');
+        else this.store.ready(this.owner, item.id, UNFINISHED, replyId());
         this.debug({
           error: error instanceof Error ? error.name : 'unknown_error',
           stage,
@@ -529,7 +533,12 @@ export class Bridge {
       if (decision.state !== (approve ? 'approved' : 'denied')) throw new Error('invalid_decision');
     }
     if (!approve) return 'Ação recusada.';
-    const result = await this.gateway.request(`/actions/${preview.id}/resume`, {});
+    // 409: the gateway restarted with other tools or permissions after showing the preview.
+    const result = await this.gateway.request(`/actions/${preview.id}/resume`, {}).catch(error => {
+      if (error.status !== 409) throw error;
+      return this.gateway.request(`/actions/${preview.id}`);
+    });
+    if (result.state === 'invalid') return 'A ação mudou ou expirou. Faça o pedido novamente.';
     return result.state === 'completed' ? 'Ação executada.' : `Estado da ação: ${result.state}.`;
   }
 }
