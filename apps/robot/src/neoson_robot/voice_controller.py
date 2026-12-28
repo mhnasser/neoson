@@ -185,11 +185,15 @@ class VoiceController:
                 audio, self.session_id, self.capture.simulated
             )
             played = False
+            working: RobotState | None = None  # ferramenta ainda em andamento
             for event in self._stream:
                 if stop():
                     raise Cancelled
                 if isinstance(event, VoiceProgress):
-                    self._show(RobotState(event.state))
+                    state = RobotState(event.state)
+                    tools = (RobotState.USING_TOOL, RobotState.USING_CAMERA)
+                    working = state if state in tools else None
+                    self._show(state)
                 elif isinstance(event, VoiceSpeech):
                     # Toca já; o servidor segue sintetizando as próximas frases.
                     sentence = speech_audio(event)
@@ -198,6 +202,8 @@ class VoiceController:
                         self.on_expression(event.expression)
                     play(sentence)
                     played = True
+                    if working is not None:
+                        self._show(working)  # aviso dito; a boca para até o resultado
                 elif isinstance(event, VoiceFailed):
                     if event.error.message == "invalid_transcription":
                         raise Cancelled  # só ruído: ninguém pediu nada

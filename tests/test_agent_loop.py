@@ -88,6 +88,7 @@ def test_voice_channel_tells_the_model_it_hears_and_speaks() -> None:
 
     voice, typed = (request.messages[0].content for request in provider.requests)
     assert VOICE_NOTE in voice and "microfone" in voice and "transcrito" in voice
+    assert "Sempre que usar camera_look" in voice and "Deixa eu ver." in voice
     assert VOICE_NOTE not in typed
 
 

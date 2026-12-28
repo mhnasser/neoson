@@ -594,6 +594,7 @@ def test_controller_plays_sentences_in_order_then_finishes() -> None:
         VoiceProgress(state="thinking"),
         spoken(0),
         VoiceProgress(state="using_tool"),
+        VoiceProgress(state="thinking"),
         spoken(1),
         VoiceCompleted(result=STREAMED),
     )
@@ -605,8 +606,39 @@ def test_controller_plays_sentences_in_order_then_finishes() -> None:
         base64.b64decode(spoken(1).audio_base64),
     ]
     states = [state.value for state, _ in display.frames]
-    assert states[-5:] == ["thinking", "speaking", "using_tool", "speaking", "idle"]
+    assert states[-6:] == [
+        "thinking",
+        "speaking",
+        "using_tool",
+        "thinking",
+        "speaking",
+        "idle",
+    ]
     assert outcome.feedback is Feedback.NONE
+
+
+def test_a_notice_spoken_while_the_camera_works_does_not_leave_the_mouth_moving() -> (
+    None
+):
+    control, _, display, _ = speaking_controller(
+        VoiceProgress(state="using_camera"),
+        spoken(0),  # "Deixa eu ver." chega com a foto ainda em andamento
+        VoiceProgress(state="thinking"),
+        spoken(1),
+        VoiceCompleted(result=STREAMED),
+    )
+
+    control.interact(True)
+
+    states = [state.value for state, _ in display.frames]
+    assert states[-6:] == [
+        "using_camera",
+        "speaking",
+        "using_camera",
+        "thinking",
+        "speaking",
+        "idle",
+    ]
 
 
 def test_robot_reports_time_to_first_audio(capsys: pytest.CaptureFixture[str]) -> None:
