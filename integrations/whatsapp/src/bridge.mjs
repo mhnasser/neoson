@@ -286,10 +286,8 @@ export class Bridge {
     return this.drain();
   }
 
-  // Answered by the bridge itself; an "ok" to it must not approve an earlier pending action.
-  tell({ id, chat }, text) {
-    if (this.store.deliver(this.owner, { id, chat, text }, replyId())) this.store.awaiting(this.owner, null);
-  }
+  // Answered by the bridge itself, without the model.
+  tell({ id, chat }, text) { this.store.deliver(this.owner, { id, chat, text }, replyId()); }
 
   // A quoted file becomes the attachment of a reply that has none; the question survives without it.
   async openQuoted(item) {
@@ -390,6 +388,8 @@ export class Bridge {
         }
         await stopPresence();
         if (!this.online) return;
+        // The bridge's own message may go out after a preview: an "ok" to it must not approve the action.
+        if (item.reply === item.text) this.store.awaiting(this.owner, null);
         // Once sending starts, delivery may be uncertain; never send again automatically.
         this.store.mark(this.owner, item.id, 'working');
         const spoken = this.voice.get(item.id);

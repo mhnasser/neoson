@@ -684,6 +684,35 @@ test('a message it cannot open is answered instead of ignored', async t => {
   assert.equal(f.sent.length, 4);
 });
 
+test('a message of its own queued during a request is what the next "ok" answers', async t => {
+  for (const kind of ['notice', 'reminder']) {
+    let release, decided = false;
+    const f = fixture(t, { request: async path => {
+      if (path === '/messages') { await new Promise(resolve => { release = resolve; }); return { ...response, status: 'needs_approval' }; }
+      if (path === '/notifications/claim') return { items: [{ id: actionId, text: 'Hora do remédio' }] };
+      if (path.endsWith('/ack')) return { session_id: session };
+      if (path.startsWith('/runs/')) return [action()];
+      if (path.endsWith('/decision')) decided = true;
+      return path.endsWith('/resume') ? { ...action(), state: 'completed' } : { ...action(), state: decided ? 'approved' : 'pending' };
+    } });
+    const running = f.bridge.accept({ type: 'notify', messages: [written('R1', 'Crie o compromisso')] });
+    while (!release) await new Promise(resolve => setImmediate(resolve));
+    const queued = kind === 'notice'
+      ? f.bridge.accept({ type: 'notify', messages: [{ ...message('R2'), message: { contactMessage: { displayName: 'Ana' } } }] })
+      : f.bridge.notifications();
+    while (!f.store.db.prepare("SELECT 1 FROM inbox WHERE state='ready'").get()) await new Promise(resolve => setImmediate(resolve));
+    release();
+    await Promise.all([running, queued]);
+    assert.match(f.sent[0][1].text, /Posso criar/); assert.equal(f.sent.length, 2);
+    assert.equal(f.store.awaiting(owner), undefined, kind);
+    release = undefined;
+    const reply = f.bridge.accept({ type: 'notify', messages: [written('R3', 'ok')] });
+    while (!release) await new Promise(resolve => setImmediate(resolve));
+    release(); await reply;
+    assert.equal(decided, false, kind);
+  }
+});
+
 test('a file the gateway refuses says why, since no model ran', async t => {
   const f = fixture(t, { request: async () => assert.fail('nothing to ask the model'),
     upload: async () => { throw Object.assign(new Error('media_upload_failed'), { status: 413 }); } });
