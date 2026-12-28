@@ -49,7 +49,7 @@ class TaskCreateRequest(BaseModel):
 class TaskStatusChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     protocol_version: Literal[1] = 1
-    status: Literal["active", "paused", "cancelled"]
+    status: Literal["active", "paused", "done", "cancelled"]
 
 
 class GoalItem(BaseModel):

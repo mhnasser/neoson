@@ -23,7 +23,15 @@ from neoson_core.tools.goals import (
     GoalUpdate,
     GoalUpdateArguments,
 )
-from neoson_core.tools.tasks import CreateArguments, create_task
+from neoson_core.tools.tasks import (
+    CreateArguments,
+    ListArguments,
+    TaskCreate,
+    TaskList,
+    TaskUpdate,
+    UpdateArguments,
+    create_task,
+)
 from neoson_gateway.app import create_app
 from neoson_gateway.queries import QueryConfig
 from neoson_gateway.sleep import GatewaySleepSources
@@ -159,3 +167,84 @@ def test_the_monday_briefing_reviews_goals(tmp_path: Path) -> None:
 
     assert "Objetivos (revisão da semana):\n- #1 Correr 10 km" in monday
     assert "Objetivos" not in tuesday
+
+
+def step(store: SqliteTaskStore, title: str, **links: int) -> str:
+    out = asyncio.run(
+        TaskCreate(store, lambda: NOW).run(CreateArguments(title=title, **links), CTX)
+    )
+    return out.summary
+
+
+def change(store: SqliteTaskStore, **arguments: object) -> str:
+    out = asyncio.run(
+        TaskUpdate(store, lambda: NOW).run(
+            UpdateArguments.model_validate(arguments), CTX
+        )
+    )
+    return out.summary
+
+
+def test_a_goal_step_needs_no_date(tmp_path: Path) -> None:
+    path = tmp_path / "neoson.db"
+    store, goals = SqliteTaskStore(path), SqliteGoalStore(path)
+    target = goal(goals)
+
+    made = step(store, "Comprar tênis", goal_id=target)
+
+    assert "Passo #1 anotado: Comprar tênis; sem data" in made
+    assert "WhatsApp" not in made  # nada vai tocar
+    listed = asyncio.run(TaskList(store, lambda: NOW).run(ListArguments(), CTX))
+    assert "#1 [aberta] Comprar tênis; sem data; objetivo #1" in listed.summary
+    assert asyncio.run(store.claim_due(NOW + timedelta(days=400), 60, True)) is None
+
+
+def test_only_a_goal_step_goes_without_a_date(tmp_path: Path) -> None:
+    path = tmp_path / "neoson.db"
+    store, goals = SqliteTaskStore(path), SqliteGoalStore(path)
+    target = goal(goals)
+
+    assert "Pergunte quando" in step(store, "Ligar para o dentista")
+    work = CreateArguments(title="Pesquisar planos", kind="agent", goal_id=target)
+    refused = asyncio.run(TaskCreate(store, lambda: NOW).run(work, CTX))
+    assert "Pergunte quando" in refused.summary
+    assert asyncio.run(store.open_tasks()) == []
+
+
+def test_finishing_a_step_counts_for_the_goal_and_frees_the_next(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "neoson.db"
+    store, goals = SqliteTaskStore(path), SqliteGoalStore(path)
+    target = goal(goals)
+    step(store, "Comprar tênis", goal_id=target)
+    second = task(store, "Primeiro treino", goal_id=target, depends_on=1)
+    later = NOW + timedelta(hours=2)
+    assert asyncio.run(store.claim_due(later, 60, False)) is None
+
+    assert "[concluída] Comprar tênis" in change(store, task_id=1, status="done")
+
+    counted = asyncio.run(goals.get(target))
+    assert counted is not None
+    assert (counted.tasks_done, counted.tasks_open, counted.tasks_blocked) == (1, 1, 0)
+    freed = asyncio.run(store.claim_due(later, 60, False))
+    assert freed is not None and freed.task.id == second
+
+
+def test_a_step_gets_its_date_later(tmp_path: Path) -> None:
+    path = tmp_path / "neoson.db"
+    store, goals = SqliteTaskStore(path), SqliteGoalStore(path)
+    step(store, "Primeiro treino", goal_id=goal(goals))
+
+    assert "não tem data" in change(store, task_id=1, status="active")
+    dated = change(store, task_id=1, rule="once 2026-12-30 07:00")
+
+    assert "#1 [ativa] Primeiro treino" in dated and "próxima em 30/12 07:00" in dated
+
+
+def test_the_briefing_does_not_repeat_undated_steps(tmp_path: Path) -> None:
+    path = tmp_path / "neoson.db"
+    step(SqliteTaskStore(path), "Comprar tênis", goal_id=goal(SqliteGoalStore(path)))
+    sources = GatewaySleepSources(path, UTC, SqliteCuratedMemory(path))
+
+    assert asyncio.run(sources.tasks(NOW)) == "nada"

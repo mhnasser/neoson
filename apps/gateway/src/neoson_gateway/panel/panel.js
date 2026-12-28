@@ -336,19 +336,19 @@ function renderTasks(items) {
 }
 
 function taskCard(task) {
+  const undated = task.rule === "someday" && isOpen(task);
   const meta = [`#${task.id}`, task.schedule];
   if (task.status === "active" && task.next_run_at) meta.push(`próxima ${when(task.next_run_at)}`);
   if (task.kind === "agent") meta.push("trabalho do NeoSon");
   if (!isOpen(task)) meta.push(`${TASK_STATES[task.status]} em ${when(task.updated_at)}`);
   const item = el("li", { class: `task ${task.status}${task.last_error ? " failing" : ""}` },
-    el("div", { class: "task-head" }, el("strong", {}, task.title), el("span", { class: `badge ${task.status}` }, TASK_STATES[task.status] || task.status)),
+    el("div", { class: "task-head" }, el("strong", {}, task.title), el("span", { class: `badge ${task.status}` }, undated ? "aberta" : TASK_STATES[task.status] || task.status)),
     el("span", { class: "meta" }, meta.join(" · ")),
     task.expected_result ? el("span", { class: "meta" }, `Entregar: ${task.expected_result}`) : null,
     task.last_error ? el("span", { class: "meta error" }, `Última falha: ${TASK_ERRORS[task.last_error] || task.last_error}`) : null,
   );
   if (isOpen(task)) {
-    const next = task.status === "active" ? "paused" : "active";
-    const label = task.status === "active" ? "Pausar" : "Retomar";
+    const [next, label] = undated ? ["done", "Concluir"] : task.status === "active" ? ["paused", "Pausar"] : ["active", "Retomar"];
     item.append(el("div", { class: "choices" },
       el("button", { type: "button", class: "secondary", "aria-label": `${label} ${task.title}`, on: { click: () => changeTask(task.id, next, item) } }, label),
       cancelButton(task, item),
@@ -374,7 +374,7 @@ async function changeTask(id, status, item) {
   try {
     const board = await api(`/tasks/${id}/status`, { method: "POST", body: JSON.stringify({ status }) });
     renderTasks(board.items);
-    setStatus({ paused: "Tarefa pausada.", active: "Tarefa retomada.", cancelled: "Tarefa cancelada." }[status]);
+    setStatus({ paused: "Tarefa pausada.", active: "Tarefa retomada.", done: "Passo concluído.", cancelled: "Tarefa cancelada." }[status]);
   } catch (error) {
     if (error instanceof Unauthorized) return logout("Token recusado.");
     setStatus(error.message, true);
