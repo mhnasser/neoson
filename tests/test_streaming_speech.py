@@ -151,7 +151,7 @@ def test_emojis_and_emoticons_are_dropped_from_speech() -> None:
         return " ".join(for_speech(text).split())
 
     assert spoken("Oi ❤️ tudo bem :-) Até 10:30 em http://x.y ;P") == (
-        "Oi tudo bem Até 10:30 em http://x.y"
+        "Oi tudo bem Até 10:30 em o link"
     )
     assert expression("Valeu 👍🏽 de verdade 😢") == "feliz"
     assert expression("Sem expressão conhecida :P 🚀") is None
@@ -162,6 +162,14 @@ def test_emojis_and_emoticons_are_dropped_from_speech() -> None:
     ]
     # O rosto do Robot conhece todas as expressões que o núcleo manda.
     assert set(FACES.values()) == set(get_args(Expression))
+
+
+def test_markdown_is_not_spoken() -> None:
+    # O Piper lê "**" como "asterisco asterisco".
+    text = "## Sugestões\n1. **Patchwork**, para dois\n- `Jaipur`, em C#: 10. Fim."
+    assert (
+        for_speech(text) == "Sugestões\nPatchwork, para dois\nJaipur, em C#: 10. Fim."
+    )
 
 
 def test_profile_item_ids_are_not_spoken() -> None:

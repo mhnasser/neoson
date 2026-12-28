@@ -195,8 +195,8 @@ Execução interrompida pode ter efeito incerto; não repetir automaticamente.
 ## Pedido que exige aprovação
 
 Quando a fala leva a uma ação sensível (`calendar_create`, `email_draft`), o gateway
-suspende a execução e o Robot mostra `approval_required`. O áudio do pedido de aprovação
-é reproduzido. O status, o terminal e o arquivo de estado continuam sem argumentos e sem
+suspende a execução e o Robot mostra `approval_required`. O NeoSon fala que precisa da
+aprovação e manda conferir na tela, sem dizer o nome da ferramenta. O status, o terminal e o arquivo de estado continuam sem argumentos e sem
 o `run_id`.
 
 ### Aprovar na tela touch

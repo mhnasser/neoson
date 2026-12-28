@@ -106,13 +106,20 @@ VOICE_NOTE = (
     "tiver uma emoção clara, use o emoji dela, no máximo um por frase. Sempre que "
     "usar camera_look, inclusive para ler ou conferir algo, comece com uma frase bem "
     "curta avisando que vai olhar, como 'Deixa eu ver.', e chame a ferramenta em "
-    "seguida: ela leva alguns segundos e o silêncio parece falha. Ao ouvir "
+    "seguida: ela leva alguns segundos e o silêncio parece falha. O jogo de hábitos "
+    "do dono (missões, moedas e prêmios) e o envio de fotos ou textos ao celular dele "
+    "só funcionam pelo WhatsApp: se ele pedir ou contar algo disso aqui (como gastar "
+    "moedas), diga que precisa ser por lá, sem perguntar detalhes. Ao ouvir "
     "uma despedida ou pedido para encerrar/parar de escutar, use end_conversation "
     "e responda com uma despedida breve, sem perguntas. Não encerre por saudação "
     "inicial (como boa noite), agradecimento isolado, negação, citação ou menção "
     "a uma despedida; considere a intenção do pedido atual."
 )
 CHANNEL_NOTES = {"voice": VOICE_NOTE}
+# A tela do robô mostra a ação; falado, o nome interno da ferramenta não diz nada.
+VOICE_APPROVAL = (
+    "Preciso da sua aprovação: confira na tela e toque em aprovar ou negar."
+)
 CHANNEL_NOTES.update(
     {
         "whatsapp": (
@@ -338,7 +345,11 @@ class AgentLoop:
             text, model = await self._execute(run, message, history, user, episodes)
         except _Suspend as suspend:
             run.advance(RunState.WAITING_APPROVAL)
-            result = run.result(suspend.user_text, RunStatus.NEEDS_APPROVAL)
+            on_screen = message.channel == "voice" and suspend.calls
+            result = run.result(
+                VOICE_APPROVAL if on_screen else suspend.user_text,
+                RunStatus.NEEDS_APPROVAL,
+            )
             # Sem o pedido de ferramenta pendente: o histórico não fica com chamada
             # órfã.
             transcript = [user, Message(role=Role.ASSISTANT, content=result.text)]

@@ -393,6 +393,12 @@ def test_sensitive_tool_suspends_the_run_without_executing() -> None:
     assert result.status is RunStatus.NEEDS_APPROVAL
     assert result.text == "Preciso da sua aprovação para executar: email_send."
     assert SendEmail.sent == []
+    # Falado, o nome interno não diz nada: a tela do robô mostra a ação.
+    loop, _ = agent(ScriptedProvider([call_tool("email_send", {"text": "oi"}, "e1")]))
+    spoken = asyncio.run(loop.run(UserMessage(text="Mande", channel="voice")))
+    assert spoken.status is RunStatus.NEEDS_APPROVAL
+    assert "na tela" in spoken.text and "email_send" not in spoken.text
+    assert SendEmail.sent == []
     assert states[-1] is RunState.WAITING_APPROVAL
     assert len(provider.requests) == 1
 

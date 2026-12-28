@@ -183,23 +183,23 @@ def read_wav(
 
 
 def for_speech(text: str) -> str:
-    """Texto entregue à síntese: sem emojis (o rosto mostra) e com a grafia que soa
-    como a pronúncia certa."""
-    text = ITEM_IDS.sub("", EMOTES.sub("", text))
+    """Texto entregue à síntese: sem emojis (o rosto mostra), sem markdown e com a
+    grafia que soa como a pronúncia certa."""
+    text = without_markdown(ITEM_IDS.sub("", EMOTES.sub("", text)))
     for pattern, spoken in PRONUNCIATIONS:
         text = pattern.sub(spoken, text)
     return text
 
 
 _LINKS = re.compile(r"https?://\S+")
-_LIST_MARKERS = re.compile(r"^[ \t]*(?:[-*]|\d+\.)[ \t]+", re.MULTILINE)
-_MARKDOWN = re.compile(r"[*_#`>~]+")
+_LINE_MARKERS = re.compile(r"^[ \t]*(?:[-*]|\d+\.|#{1,6})[ \t]+", re.MULTILINE)
+_MARKDOWN = re.compile(r"[*_`>~]+")  # "#" só no começo da linha: "C#" se fala
 
 
 def without_markdown(text: str) -> str:
-    """Resposta de canal escrito, sem marcas que o sintetizador leria em voz alta."""
+    """Sem as marcas que o sintetizador leria em voz alta ("asterisco asterisco")."""
     text = _LINKS.sub("o link", text)
-    return _MARKDOWN.sub("", _LIST_MARKERS.sub("", text))
+    return _MARKDOWN.sub("", _LINE_MARKERS.sub("", text))
 
 
 def expression(text: str) -> str | None:
@@ -558,8 +558,7 @@ class VoicePipeline:
         self, text: str, deadline: float
     ) -> tuple[AudioClip | None, AudioStatus, int]:
         """Fala a resposta pronta, frase a frase, num único áudio."""
-        # for_speech antes: without_markdown tira o "#" dos ids dos itens do perfil.
-        spoken = " ".join(without_markdown(for_speech(text)).split())
+        spoken = " ".join(for_speech(text).split())
         if len(spoken) > self.max_speech_chars:
             return None, "text_too_long", 0
         # Frases curtas ficam dentro do limite por chamada dos sintetizadores.
