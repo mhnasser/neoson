@@ -208,3 +208,19 @@ def test_task_writes_are_locked_after_external_content(tmp_path: Path) -> None:
     assert result.status is RunStatus.COMPLETED
     assert asyncio.run(store.open_tasks()) == []
     assert any(MEMORY_LOCKED in m.content for m in provider.requests[-1].messages)
+
+
+def test_a_reminder_can_be_finished_before_it_rings(
+    setup: tuple[ToolRegistry, SqliteTaskStore, Clock, Path],
+) -> None:
+    registry, store, _, _ = setup
+    call(registry, "task_create", title="Pagar boleto", rule="once 2026-12-12 09:00")
+
+    done = call(registry, "task_update", task_id=1, status="done")
+
+    assert "#1 [concluída] Pagar boleto" in done
+    task = asyncio.run(store.get(1))
+    assert task is not None and (task.status, task.next_run_at) == ("done", None)
+    assert "Não há tarefa aberta" in call(
+        registry, "task_update", task_id=1, status="active"
+    )

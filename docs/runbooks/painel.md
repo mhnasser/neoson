@@ -15,7 +15,8 @@ aprovações:
   últimos encerrados e as notificações recentes com o estado de cada uma: agendada, na fila,
   enviando ou entregue. O formulário cria um lembrete ou um trabalho do NeoSon com as mesmas
   regras de horário que ele usa nas conversas, e cada tarefa aberta tem Pausar ou Retomar e
-  Cancelar. Cancelar pede um segundo clique e não tem volta. Trabalhos criados aqui gastam o
+  Cancelar. Um passo de objetivo sem data, anotado na conversa, tem Concluir no lugar de
+  Pausar. Cancelar pede um segundo clique e não tem volta. Trabalhos criados aqui gastam o
   mesmo orçamento mensal das tarefas de fundo ([mensagens proativas](mensagens.md#mensagens-proativas)).
 - **Autorizações:** ações esperando decisão, com os argumentos completos, e os botões Negar e
   Aprovar. Aprovar já executa a ação, como no painel da tela touch.

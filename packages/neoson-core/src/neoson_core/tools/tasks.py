@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from neoson_core.engine.tasks import (
     OPEN_STATUSES,
     RULE_FORMATS,
+    UNDATED,
     Priority,
     Task,
     TaskFull,
@@ -33,8 +34,13 @@ RULE_HELP = (
 )
 DUE_HELP = "Prazo opcional, 'AAAA-MM-DD HH:MM' no horário local."
 PRIORITY_HELP = "Prioridade: 'low', 'normal' ou 'high'."
-STATUS_NAMES = {"active": "ativa", "paused": "pausada"}
+STATUS_NAMES = {"active": "ativa", "paused": "pausada", "done": "concluída"}
 PAST = "Esse horário já passou. Escolha outro."
+NEEDS_DATE = (
+    "Sem horário, só um passo de objetivo (com goal_id) que o dono mesmo faz. "
+    "Pergunte quando deve ser."
+)
+STILL_UNDATED = "Esse passo não tem data. Pergunte quando deve ser e mande a regra."
 GOAL_HELP = "Número do objetivo a que a tarefa serve, se houver (ver goal_list)."
 DEPENDS_HELP = (
     "Número de outra tarefa que precisa estar concluída antes desta rodar, se houver."
@@ -50,7 +56,12 @@ class CreateArguments(BaseModel):
         description="O que lembrar ou fazer, numa frase (ex.: 'Ligar para o "
         "dentista').",
     )
-    rule: str = Field(max_length=60, description=RULE_HELP)
+    rule: str | None = Field(
+        default=None,
+        max_length=60,
+        description=f"{RULE_HELP} Omita só em passo de objetivo (com goal_id) para "
+        "o qual o dono não disse data.",
+    )
     kind: TaskKind = Field(
         default="reminder",
         description="'reminder' para só avisar o dono; 'agent' para o NeoSon fazer um "
@@ -86,8 +97,10 @@ class UpdateArguments(BaseModel):
     depends_on: int | None = Field(
         default=None, ge=1, strict=True, description=DEPENDS_HELP
     )
-    status: Literal["active", "paused"] | None = Field(
-        default=None, description="'paused' para pausar; 'active' para retomar."
+    status: Literal["active", "paused", "done"] | None = Field(
+        default=None,
+        description="'paused' para pausar; 'active' para retomar; 'done' quando o "
+        "dono disser que já fez (encerra também a que se repete).",
     )
 
 
@@ -125,6 +138,12 @@ class TaskCreate(Tool[CreateArguments]):
         except ValueError as error:
             return ToolOutput(summary=str(error))
         zone = now.tzinfo or UTC
+        if task.rule == UNDATED:
+            return ToolOutput(
+                summary=f"Passo #{task.id} anotado: {task.title}; sem data, no "
+                f"objetivo #{task.goal_id}.",
+                data={"task_id": task.id},
+            )
         first = cast(datetime, task.next_run_at)
         return ToolOutput(
             summary=f"Tarefa #{task.id} criada: {task.title}; "
@@ -160,7 +179,8 @@ class TaskUpdate(Tool[UpdateArguments]):
     name = "task_update"
     description = (
         "Muda uma tarefa aberta pelo número: texto, regra, prioridade, prazo, "
-        "resultado esperado, ou pausa e retoma."
+        "resultado esperado, ou pausa, retoma e conclui. Quando o dono contar que fez "
+        "algo que está na lista (ver task_list), conclua com status 'done'."
     )
     risk = RiskLevel.READ
     arguments = UpdateArguments
@@ -216,10 +236,13 @@ async def create_task(
 ) -> Task:
     """ValueError com texto para o dono se a regra ou o prazo não servem."""
     zone = now.tzinfo or UTC
-    rule = parse_rule(arguments.rule)
+    rule = parse_rule(arguments.rule or UNDATED)
+    undated = rule.kind == "someday"
+    if undated and (arguments.goal_id is None or arguments.kind == "agent"):
+        raise ValueError(NEEDS_DATE)
     due = parse_local(arguments.due, zone) if arguments.due else None
-    first = next_run(rule, now, zone)
-    if first is None:
+    first = None if undated else next_run(rule, now, zone)
+    if first is None and not undated:
         raise ValueError(PAST)
     title = " ".join(arguments.title.split())
     if len(title) < 2:
@@ -229,7 +252,7 @@ async def create_task(
         arguments.kind,
         title,
         str(rule),
-        "active",
+        "paused" if undated else "active",
         arguments.priority,
         first,
         due,
@@ -249,6 +272,8 @@ async def update_task(
     zone = now.tzinfo or UTC
     rule = parse_rule(arguments.rule or task.rule)
     due = parse_local(arguments.due, zone) if arguments.due else task.due_at
+    # Um passo sem data que ganha regra passa a valer.
+    dated = task.rule == UNDATED and rule.kind != "someday"
     updated = replace(
         task,
         title=" ".join(arguments.title.split()) if arguments.title else task.title,
@@ -256,11 +281,15 @@ async def update_task(
         priority=arguments.priority or task.priority,
         due_at=due,
         expected_result=arguments.expected_result or task.expected_result,
-        status=arguments.status or task.status,
+        status=arguments.status or ("active" if dated else task.status),
         goal_id=arguments.goal_id or task.goal_id,
         depends_on=arguments.depends_on or task.depends_on,
     )
     resumed = task.status == "paused" and updated.status == "active"
+    if rule.kind == "someday" and (arguments.rule or updated.status == "active"):
+        raise ValueError(STILL_UNDATED)
+    if updated.status == "done":
+        updated = replace(updated, next_run_at=None)
     if updated.status == "active" and (arguments.rule or resumed):
         moment = next_run(rule, now, zone)
         if moment is None:
@@ -282,7 +311,10 @@ async def cancel_task(store: TaskStore, task_id: int) -> Task:
 
 
 def _line(task: Task, zone: tzinfo) -> str:
-    parts = [f"#{task.id} [{STATUS_NAMES.get(task.status, task.status)}] {task.title}"]
+    state = STATUS_NAMES.get(task.status, task.status)
+    if task.rule == UNDATED and task.status == "paused":
+        state = "aberta"
+    parts = [f"#{task.id} [{state}] {task.title}"]
     parts.append(describe(parse_rule(task.rule)))
     if task.status == "active" and task.next_run_at is not None:
         parts.append(f"próxima em {_when(task.next_run_at, zone)}")

@@ -9,9 +9,12 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from neoson_core.engine.echo import EchoEngine
+from neoson_core.engine.goals import Goal
 from neoson_core.engine.notifications import Quiet
+from neoson_core.memory.goals import SqliteGoalStore
 from neoson_core.memory.notifications import SqliteNotificationStore
 from neoson_core.memory.tasks import SqliteTaskStore
+from neoson_core.tools.tasks import CreateArguments, create_task
 from neoson_gateway.app import create_app
 from neoson_gateway.queries import QueryConfig
 
@@ -95,6 +98,20 @@ def test_board_creates_pauses_resumes_and_cancels(tmp_path: Path) -> None:
     assert status(api, 0, "paused").status_code == 422
 
 
+def test_the_owner_finishes_an_undated_goal_step(tmp_path: Path) -> None:
+    api, db = client(tmp_path)
+    asyncio.run(SqliteGoalStore(db).create(Goal(0, "Correr 10 km", "medium")))
+    step = CreateArguments(title="Comprar tênis", goal_id=1)
+    asyncio.run(create_task(SqliteTaskStore(db), datetime.now(UTC), step))
+    [item] = board(api)
+    assert (item["schedule"], item["next_run_at"]) == ("sem data", None)
+
+    finished = status(api, item["id"], "done")
+
+    assert finished.status_code == 200
+    assert finished.json()["items"][0]["status"] == "done"
+
+
 def test_invalid_requests_say_why_and_change_nothing(tmp_path: Path) -> None:
     api, _ = client(tmp_path)
     wrong = create(api, title="Ligar", rule="amanhã às 15h")
@@ -105,7 +122,7 @@ def test_invalid_requests_say_why_and_change_nothing(tmp_path: Path) -> None:
     assert blank.status_code == 422 and "Escreva" in blank.json()["message"]
     extra = create(api, title="Ligar", rule="daily 08:00", owner="outro")
     assert extra.status_code == 422
-    assert status(api, 1, "done").status_code == 422
+    assert status(api, 1, "feita").status_code == 422
     assert board(api) == []
 
 

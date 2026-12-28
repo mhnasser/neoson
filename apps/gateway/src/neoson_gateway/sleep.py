@@ -10,6 +10,7 @@ from uuid import uuid4
 from neoson_core.engine.curated import KIND_LABELS, CuratedMemory
 from neoson_core.engine.goals import goal_line
 from neoson_core.engine.integrations import CalendarReader, EmailReader
+from neoson_core.engine.tasks import UNDATED
 from neoson_core.engine.tools import ToolContext
 from neoson_core.infrastructure.db import connect
 from neoson_core.infrastructure.outbox import iso
@@ -67,7 +68,7 @@ class GatewaySleepSources:
         lines = []
         for view in board:
             task = view.task
-            if task.status not in ("active", "paused"):
+            if task.status not in ("active", "paused") or task.rule == UNDATED:
                 continue
             notes = []
             if task.status == "paused":

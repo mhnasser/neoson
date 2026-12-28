@@ -2,7 +2,8 @@
 
 A regra é um texto curto no horário local do dono, guardado na forma normalizada:
 `once 2026-12-12 15:00`, `daily 09:00`, `weekdays 09:00` (segunda a sexta),
-`weekly mon,thu 09:00` ou `every 30m` (a cada N minutos).
+`weekly mon,thu 09:00` ou `every 30m` (a cada N minutos). `someday` é o passo
+de objetivo sem data: `paused`, sem próxima execução, até ganhar data ou terminar.
 """
 
 import re
@@ -15,7 +16,8 @@ from uuid import UUID
 TaskKind = Literal["reminder", "agent"]
 TaskStatus = Literal["active", "paused", "done", "cancelled"]
 Priority = Literal["low", "normal", "high"]
-RuleKind = Literal["once", "daily", "weekdays", "weekly", "every"]
+RuleKind = Literal["once", "daily", "weekdays", "weekly", "every", "someday"]
+UNDATED = "someday"
 OPEN_STATUSES: tuple[TaskStatus, ...] = ("active", "paused")
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 DAY_NAMES = ("seg", "ter", "qua", "qui", "sex", "sáb", "dom")
@@ -46,6 +48,8 @@ class Rule:
                 return f"weekly {','.join(DAYS[d] for d in self.days)} {clock}"
             case "every":
                 return f"every {self.minutes}m"
+            case "someday":
+                return UNDATED
             case _:
                 return f"{self.kind} {clock}"
 
@@ -53,6 +57,8 @@ class Rule:
 def parse_rule(text: str) -> Rule:
     try:
         match text.lower().split():
+            case ["someday"]:
+                return Rule("someday")
             case ["once", day, clock]:
                 return Rule("once", _clock(clock), date.fromisoformat(day))
             case ["daily" | "weekdays" as kind, clock]:
@@ -103,6 +109,8 @@ def next_run(rule: Rule, after: datetime, zone: tzinfo) -> datetime | None:
 def describe(rule: Rule) -> str:
     clock = f"{rule.at:%H:%M}" if rule.at else ""
     match rule.kind:
+        case "someday":
+            return "sem data"
         case "once":
             return f"uma vez, em {rule.on:%d/%m/%Y} às {clock}"
         case "daily":
