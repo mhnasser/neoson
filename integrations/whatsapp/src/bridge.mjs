@@ -337,6 +337,7 @@ export class Bridge {
     this.running = undefined;
     this.polling = false;
     this.lastMedia = [];
+    this.quoted = undefined; // What the latest request quoted: the gateway does not keep it.
   }
 
   async accept(event, resolveLid) {
@@ -608,6 +609,7 @@ export class Bridge {
     const note = media.length
       ? `${text}\n\n[Anexo do WhatsApp: ${media.map(item => `asset_id=${item.asset_id} (${item.mimetype})`).join(', ')}]`
       : text;
+    this.quoted = quoted?.text;
     const response = await this.gateway.request('/messages', {
       protocol_version: 1, channel: 'whatsapp', text: note, ...(session ? { session_id: session } : {}),
       ...(quoted?.text ? { quoted: quoted.text } : {}),
@@ -642,6 +644,7 @@ export class Bridge {
     }
     const session = this.store.session(this.owner);
     const query = session ? `?session_id=${session}` : '';
+    this.quoted = undefined;
     const response = await this.beforeModel(() => this.gateway.request('/voice/notes' + query, wav));
     if (!response) return HEARD_NOT;
     const reply = await this.settle(response);
@@ -711,7 +714,8 @@ export class Bridge {
     // Never go on with a request made in another conversation.
     if (!this.store.action(this.owner, id)) return reply;
     try {
-      const response = await this.gateway.request(`/actions/${id}/finish`, {});
+      const response = await this.gateway.request(`/actions/${id}/finish`,
+        this.quoted ? { quoted: this.quoted } : {});
       return response.text === '' ? reply : `${reply}\n\n${await this.settle(response)}`;
     } catch (error) {
       // Not approved, still waiting for another answer, or the conversation has moved on.

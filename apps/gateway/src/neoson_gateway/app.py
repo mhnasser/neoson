@@ -3,6 +3,7 @@ import base64
 import hmac
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from http import HTTPStatus
 from typing import Annotated
 from uuid import UUID
@@ -15,6 +16,7 @@ from starlette.exceptions import HTTPException
 
 from neoson_contracts.api.v1.errors import ErrorDetail, ErrorResponse
 from neoson_contracts.api.v1.messages import (
+    FinishRequest,
     MediaOutput,
     MessageRequest,
     MessageResponse,
@@ -182,14 +184,16 @@ def messages_router(
                 409: {"model": ErrorResponse},
             },
         )
-        async def finish_request(action_id: UUID) -> MessageResponse:
+        async def finish_request(
+            action_id: UUID, body: FinishRequest | None = None
+        ) -> MessageResponse:
             """Faz o que falta do pedido que parou nesta ação, já executada.
 
             `text` vazio: não faltava nada. 409: não há pedido parado nela.
             """
-            return await respond(
-                await engine.run(actions.unfinished(action_id, HTTP_OWNER))
-            )
+            message = actions.unfinished(action_id, HTTP_OWNER)
+            quoted = None if body is None else body.quoted
+            return await respond(await engine.run(replace(message, quoted=quoted)))
 
     return router
 

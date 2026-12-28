@@ -32,7 +32,7 @@ function fixture(t, gateway = { request: async () => response }) {
   const request = gateway.request.bind(gateway), { finish } = gateway;
   gateway.request = async (path, body) => {
     if (!path.endsWith('/finish')) return request(path, body);
-    if (finish) return finish(path);
+    if (finish) return finish(path, body);
     throw Object.assign(new Error('gateway_request_failed'), { status: 409 });
   };
   const directory = mkdtempSync(join(tmpdir(), 'neoson-whatsapp-'));
@@ -381,6 +381,20 @@ test('after the last approval the rest of the request is answered in the same me
   rest = Object.assign(new Error('gateway_request_failed'), { status: 500 });
   assert.match(await say('sim'), /^Nota guardada\.\n\nNão consegui ver se faltou algo[^]*Confira/);
   assert.equal(resumed.length, 5);
+});
+
+test('the rest of a request keeps the message it quoted, and only that one', async t => {
+  const quoted = [];
+  const f = fixture(t, { request: async (path, body) => {
+    if (path === '/messages') return { ...response, status: 'needs_approval' };
+    if (path.startsWith('/runs/')) return [action()];
+    if (path.endsWith('/decision')) return { ...action(), state: 'approved' };
+    return path.endsWith('/resume') ? { ...action(), state: 'completed' } : action();
+  }, finish: async (path, body) => { quoted.push(body.quoted); return { ...response, text: '' }; } });
+  await f.bridge.answer('me lembra disso', [], 'Q1', { id: 'X', text: 'Dentista às 14h' });
+  await f.bridge.answer('sim');
+  await f.bridge.answer('Peça'); await f.bridge.answer('sim');
+  assert.deepEqual(quoted, ['Dentista às 14h', undefined]);
 });
 
 test('the rest of a request brings its own preview and its own files', async t => {

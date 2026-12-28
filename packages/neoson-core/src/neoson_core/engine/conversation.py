@@ -14,6 +14,16 @@ ActivityObserver = Callable[[EngineActivity], None]
 
 
 @dataclass(frozen=True, slots=True)
+class Unfinished:
+    """O que a continuação herda do pedido que parou numa aprovação."""
+
+    # Ações que o dono já respondeu neste pedido: não voltam a ser propostas.
+    answered: tuple[ToolCall, ...]
+    # Skill em uso (id, versão e selo): os limites dela valem até o fim do pedido.
+    skill: tuple[str, str, str] | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class UserMessage:
     text: str
     session_id: UUID | None = None
@@ -29,9 +39,9 @@ class UserMessage:
     on_text: TextObserver | None = field(default=None, repr=False, compare=False)
     # Tarefa de fundo: a resposta final é conferida com isto antes de concluir.
     expected_result: str | None = None
-    # Ações do último pedido que o dono já respondeu: com elas, a execução só faz o que
-    # falta dele. `text` repete o pedido, já no histórico; o dono não disse nada novo.
-    finishing: tuple[ToolCall, ...] = ()
+    # Só faz o que falta do último pedido: `text` repete esse pedido, já gravado no
+    # histórico, e o dono não disse nada novo.
+    finishing: Unfinished | None = None
 
 
 class RunStatus(StrEnum):

@@ -27,6 +27,13 @@ class MessageRequest(BaseModel):
     quoted: str | None = Field(default=None, max_length=4000)
 
 
+class FinishRequest(BaseModel):
+    """Corpo opcional de `POST /api/v1/actions/{id}/finish`."""
+
+    # A mensagem que o pedido citava; o gateway não a guarda no histórico.
+    quoted: str | None = Field(default=None, max_length=4000)
+
+
 class MessageResponse(BaseModel):
     protocol_version: Literal[1] = 1
     run_id: UUID
