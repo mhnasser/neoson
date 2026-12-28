@@ -442,6 +442,14 @@ def test_birefnet_cutout_masks_crops_and_reuses_the_last_cuts() -> None:
     assert image_type.open(io.BytesIO(cutout(photo, crop=False))).size == (400, 200)
     assert cutout._session.runs == 2
 
+    turned = image_type.new("RGB", (400, 200), PHOTO)
+    exif = turned.getexif()
+    exif[0x0112] = 6
+    output = io.BytesIO()
+    turned.save(output, format="JPEG", exif=exif)
+    whole = cutout(output.getvalue(), crop=False)
+    assert image_type.open(io.BytesIO(whole)).size == (200, 400)
+
 
 class Studio:
     """Studio com recorte falso: o sujeito é o retângulo central da foto."""
@@ -521,6 +529,30 @@ def test_studio_cuts_out_an_added_photo_unless_it_should_enter_whole(
     )
     assert studio.do(operation="add_layer", asset_id=ready.id).data
     assert studio.cuts == 1
+
+
+def test_a_photo_taken_upright_stays_upright_everywhere(tmp_path: Path) -> None:
+    image_type = pytest.importorskip("PIL.Image")
+    turned = image_type.new("RGB", (300, 150), "red")
+    exif = turned.getexif()
+    exif[0x0112] = 6  # Gravada deitada, com a rotação só nos metadados.
+    output = io.BytesIO()
+    turned.save(output, format="JPEG", exif=exif)
+    photo = output.getvalue()
+
+    def upright(image: Any) -> bool:
+        red = image.convert("RGBA").getchannel("R").point(lambda v: 255 * (v > 200))
+        left, top, right, bottom = red.getbbox()
+        return bool(bottom - top > right - left)
+
+    studio = Studio(tmp_path)
+    extra = studio.store.save(photo, mime_type="image/jpeg").id
+    assert upright(studio.image(studio.do(operation="start", asset_id=extra)))
+    studio.do(operation="start", asset_id=studio.photo((400, 400), "blue"))
+    layer = {"operation": "add_layer", "asset_id": extra, "keep_background": True}
+    assert upright(studio.image(studio.do(**layer)))
+    sticker = image_type.open(io.BytesIO(render_sticker(photo, caption="oi")))
+    assert upright(sticker)
 
 
 def test_studio_survives_a_broken_layer(tmp_path: Path) -> None:

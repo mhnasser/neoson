@@ -22,6 +22,14 @@ class StickerError(ValueError):
     """Media could not be converted to a sticker."""
 
 
+def open_upright(source: bytes) -> Any:
+    """RGBA em pé: o celular pode gravar deitado e deixar o giro nos metadados."""
+    from PIL import Image, ImageOps
+
+    with Image.open(io.BytesIO(source)) as opened:
+        return ImageOps.exif_transpose(opened).convert("RGBA")
+
+
 def render_sticker(
     source: bytes,
     *,
@@ -41,25 +49,24 @@ def render_sticker(
         raise StickerError("Instale o extra de midia com Pillow.") from None
     top, bottom = _clean(caption_top), _clean(caption)
     try:
-        with Image.open(io.BytesIO(source)) as opened:
-            image = opened.convert("RGBA")
-            layered = bool(text_blocks or overlays)
-            if layered:
-                image = _layered_sticker(
-                    image,
-                    text_blocks,
-                    overlays,
-                    size,
-                    Image,
-                    ImageDraw,
-                    ImageFont,
-                )
-            if top or bottom:
-                canvas = _text_layout(image, top, bottom, layout, theme, size)
-            elif layered:
-                canvas = image
-            else:
-                canvas = _plain_sticker(image, size, Image, ImageFilter)
+        image = open_upright(source)
+        layered = bool(text_blocks or overlays)
+        if layered:
+            image = _layered_sticker(
+                image,
+                text_blocks,
+                overlays,
+                size,
+                Image,
+                ImageDraw,
+                ImageFont,
+            )
+        if top or bottom:
+            canvas = _text_layout(image, top, bottom, layout, theme, size)
+        elif layered:
+            canvas = image
+        else:
+            canvas = _plain_sticker(image, size, Image, ImageFilter)
     except Exception as error:
         raise StickerError("A imagem nao pode virar figurinha.") from error
     for quality in (None, 82, 70, 55, 40, 30, 20, 10):
@@ -101,8 +108,7 @@ def render_photo(
         raise StickerError("Instale o extra de mídia com Pillow.") from None
     top, bottom = _clean(caption_top), _clean(caption)
     try:
-        with Image.open(io.BytesIO(source)) as opened:
-            image = _fit_photo(opened.convert("RGBA"), size)
+        image = _fit_photo(open_upright(source), size)
         _paste_layers(image, overlays, Image)
         if region is not None and bottom:
             left, upper = round(region.x * image.width), round(region.y * image.height)
@@ -317,8 +323,7 @@ def _paste_layers(
 ) -> None:
     """Cola cada camada inteira dentro da base, com tamanho relativo ao lado menor."""
     for data, x, y, fraction in overlays:
-        with image_type.open(io.BytesIO(data)) as opened:
-            layer = opened.convert("RGBA")
+        layer = open_upright(data)
         side = min(canvas.size)
         limit = min(side, max(24, int(side * fraction)))
         layer.thumbnail((limit, limit), image_type.Resampling.LANCZOS)

@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from neoson_core.media.stickers import StickerError
+from neoson_core.media.stickers import StickerError, open_upright
 
 _MEAN = (0.485, 0.456, 0.406)
 _STD = (0.229, 0.224, 0.225)
@@ -53,8 +53,7 @@ class BiRefNetCutout:
         except ImportError:
             raise StickerError("Instale numpy e Pillow para remover o fundo.") from None
         try:
-            with Image.open(io.BytesIO(source)) as opened:
-                image = opened.convert("RGBA")
+            image = open_upright(source)
         except Exception as error:
             raise StickerError("A imagem não pode ter o fundo removido.") from error
         with self._lock:
