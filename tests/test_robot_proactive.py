@@ -184,6 +184,7 @@ def test_wake_word_keeps_running_while_the_robot_speaks(tmp_path: Path) -> None:
             self.cleared += 1
 
     class Detector:
+        last = 1.0
         resets = 0
 
         def hit(self, frame: bytes) -> bool:

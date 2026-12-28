@@ -10,6 +10,7 @@ import importlib
 import io
 import math
 import subprocess
+import sys
 import threading
 import wave
 from array import array
@@ -83,6 +84,7 @@ class WakeWord:
         self._np = importlib.import_module("numpy")
         self._mel, self._embed, self._head = mel, embed, head
         self.threshold = threshold
+        self.last = 0.0  # nota do último trecho, para o log
         self.reset()
 
     def reset(self) -> None:
@@ -107,7 +109,8 @@ class WakeWord:
         return float(value.reshape(-1)[0])
 
     def hit(self, frame: bytes) -> bool:
-        return self.score(frame) >= self.threshold
+        self.last = self.score(frame)
+        return self.last >= self.threshold
 
 
 def load_wake_word(folder: Path, threshold: float) -> WakeWord:
@@ -286,6 +289,8 @@ class SpokenRequest:
 
 
 class Detector(Protocol):
+    last: float
+
     def hit(self, frame: bytes) -> bool: ...
     def reset(self) -> None: ...
 
@@ -328,6 +333,12 @@ class WakeListener:
         # do gateway perderia a frase dita naquele instante.
         if not self.detector.hit(frame) or not self.runtime.available():
             return False
+        # Sem áudio nem texto: disparo sem turno depois é falso ou desistência.
+        print(
+            f"neoson-robot: acordou; nota {self.detector.last:.2f}",
+            file=sys.stderr,
+            flush=True,
+        )
         # O turno roda nesta mesma thread; o que o microfone ouviu enquanto isso,
         # inclusive a resposta falada pelo robô, é descartado.
         started = self.runtime.activate()

@@ -232,6 +232,7 @@ def test_wake_word_needs_full_context_before_scoring_and_after_reset() -> None:
     frame = tone(500)
     assert [detector.hit(frame) for _ in range(warmup)] == [False] * warmup
     assert detector.hit(frame)
+    assert detector.last == pytest.approx(0.9)  # a nota que vai para o log
     assert mel.shapes[0] == (1, FRAME + MEL_CONTEXT)
     assert embed.shapes[0] == (1, MEL_WINDOW, 32, 1)
     assert head.shapes == [(1, EMBEDDINGS, 96)]

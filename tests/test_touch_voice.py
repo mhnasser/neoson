@@ -92,6 +92,8 @@ class Mic:
 
 
 class Detector:
+    last = 0.93
+
     def __init__(self) -> None:
         self.resets = 0
 
@@ -124,6 +126,20 @@ def test_one_turn_at_a_time_no_queue_and_no_retry_after_connection_loss() -> Non
     assert wake.step() and len(jobs) == 1
     # Depois de cada turno o que o microfone ouviu (inclusive a resposta) é jogado fora.
     assert mic.cleared == detector.resets == 2
+
+
+def test_each_wake_leaves_one_line_with_the_score_only(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    robot, _, _, jobs = runtime(lambda: True)
+    robot.check()
+    wake, _, _ = listener(robot)
+
+    assert wake.step()
+    assert not wake.step()  # turno em andamento: não abriu pedido, não conta
+
+    assert len(jobs) == 1
+    assert capsys.readouterr().err == "neoson-robot: acordou; nota 0.93\n"
 
 
 class Turns:

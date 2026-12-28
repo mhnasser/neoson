@@ -84,6 +84,17 @@ se não atender. Medido com vozes sintéticas que o modelo não viu no treino: a
 ~93% de acerto e ~0,8 disparo falso por hora em 10,7 h de áudio comum; a 0,5, ~96% e
 ~3,6 por hora.
 
+Para medir no ambiente real, compare no log quantas vezes ele acordou com quantos turnos teve
+resposta. Cada disparo grava só a nota do detector, sem áudio nem texto:
+
+```bash
+journalctl --user -u neoson-robot-touch --since -7d -o short-iso | grep -E "acordou|1º áudio"
+```
+
+Um `acordou` sem `1º áudio` logo depois é disparo falso, desistência ou falha. Se os falsos
+ficarem perto do limiar e os pedidos de verdade bem acima, suba `--wake-threshold`. Perguntas
+feitas durante a conversa não têm `acordou`, porque dispensam a wake word.
+
 Privacidade: o microfone fica sempre aberto, mas o áudio antes da wake word é
 analisado em trechos de 80 ms na própria Pi e descartado (fica no máximo 3 s em
 memória). Só a fala depois da wake word, ou dentro do minuto de conversa depois de uma
