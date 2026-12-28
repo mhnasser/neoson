@@ -222,6 +222,29 @@ def test_installer_offers_daily_backup_timer(
     assert "WantedBy=timers.target" in text and not list(tmp_path.iterdir())
 
 
+# O preenchimento do fim do tar chega depois do conteúdo, como pode acontecer na rede.
+LATE_PADDING_SSH = """
+import os, sys, tarfile, time
+out = sys.stdout.buffer
+with tarfile.open(fileobj=out, mode="w|") as archive:
+    archive.add(os.environ["FAKE_SSH_BACKUP"], arcname=sys.argv[1])
+out.flush()
+time.sleep(0.5)
+out.write(bytes(1 << 20))
+"""
+
+
+def test_a_whole_copy_is_adopted_even_if_the_tar_padding_arrives_late(
+    pi: Pi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = pi.names[-1]
+    monkeypatch.setenv("FAKE_SSH_BACKUP", str(pi.dir / name))
+    script = tmp_path / "late_ssh.py"
+    script.write_text(LATE_PADDING_SSH, encoding="utf-8")
+    ssh = (sys.executable, str(script), name)
+    assert pull_stream("neoson-pi.local", tmp_path / "pc", ssh=ssh).path.name == name
+
+
 # Emula a chave SSH presa ao `export`: o comando enviado é ignorado e a Pi gera o tar.
 STREAM_SSH = """
 import os, sys
