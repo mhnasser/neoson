@@ -346,6 +346,11 @@ test('a memory save preview shows where, kind, doubt and the fact on one line', 
   assert.match(await f.bridge.answer('Esqueça'), /🗑️ Posso esquecer o fato #3 da memória\?\nGosta de café\n/);
   preview = { ...preview, target: null };
   assert.match(await f.bridge.answer('Esqueça'), /#3 da memória\?\nEle não está mais na memória\.\n/);
+  preview = { ...action(), tool: 'memory_save', arguments: { content: 'Café com açúcar', replaces: 3 }, target: 'Café\nsem' };
+  assert.match(await f.bridge.answer('Corrija'), /\?\nCafé com açúcar\nNo lugar do #3: Café sem\n/);
+  preview = { ...action(), tool: 'profile_save',
+    arguments: { content: 'Três filhos', section: 'familia', replaces: 4 }, target: null };
+  assert.match(await f.bridge.answer('Corrija'), /\?\nTrês filhos\nNo lugar do #4, que já saiu\n/);
 });
 
 test('note previews show the note, the changes and which note goes away', async t => {

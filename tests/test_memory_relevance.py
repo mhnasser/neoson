@@ -315,6 +315,33 @@ def test_forget_preview_carries_the_current_fact_text(tmp_path: Path) -> None:
     assert service.store.target(ToolCall("x", "memory_save", {"fact_id": 1})) is None
 
 
+def test_a_correction_after_outside_content_is_one_approval(tmp_path: Path) -> None:
+    loop, memory, service = approval_setup(
+        tmp_path,
+        [
+            call_tool("web_fetch", {"url": "https://a.b"}, "w1"),
+            reply("Li."),
+            call_tool(
+                "memory_save", {"content": "Café com açúcar", "replaces": 1}, "s1"
+            ),
+        ],
+    )
+    asyncio.run(memory.save("user", "Café sem açúcar", None, None))
+    first = turn(loop, "Leia a página")
+    second = turn(loop, "Agora tomo com açúcar, corrige", first.session_id)
+    client = TestClient(
+        create_app(loop, "t", service), headers={"Authorization": "Bearer t"}
+    )
+
+    (body,) = client.get(f"/api/v1/runs/{second.run_id}/actions").json()
+    assert (body["tool"], body["target"]) == ("memory_save", "Café sem açúcar")
+    client.post(f"/api/v1/actions/{body['id']}/decision", json={"approve": True})
+    done = client.post(f"/api/v1/actions/{body['id']}/resume").json()
+
+    assert done["state"] == "completed"
+    assert [f.content for f in asyncio.run(memory.active(9))] == ["Café com açúcar"]
+
+
 @pytest.mark.parametrize("value", ["1", 1.0, True])
 def test_forget_ids_must_be_real_numbers_so_the_preview_matches(
     tmp_path: Path, value: object

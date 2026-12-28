@@ -282,7 +282,8 @@ no `persona.md`. O merge é o sim do dono ([runbook](docs/runbooks/evolucao-da-p
   projeto, assunto, decisão ou evento com fatos ativos, cada fato com a fonte e a data e um aviso
   quando tem mais de 180 dias; a pasta é gerada e refeita a cada mudança (edições nela são
   sobrescritas). O perfil do dono não entra. Os fatos aparecem no vault em `Memoria/Usuario/` e
-  `Memoria/NeoSon/` para revisão; para corrigir, peça ao NeoSon que esqueça o fato pelo número. Se a conversa ainda
+  `Memoria/NeoSon/` para revisão; para corrigir, diga ao NeoSon o que mudou: ele troca o fato antigo
+  pelo novo numa gravação só (`replaces`; o perfil do dono funciona igual). Se a conversa ainda
   tiver no histórico conteúdo de fora (resposta de e-mail, agenda, páginas ou servidores MCP, ou
   um aviso entregue pelo NeoSon), ou uma resposta do NeoSon escrita com esse conteúdo à vista,
   guardar ou esquecer memória e perfil, e criar, mudar ou cancelar tarefas, pede o seu sim.

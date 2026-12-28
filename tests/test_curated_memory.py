@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
@@ -158,6 +159,34 @@ def test_invalid_memory_requests_are_rejected(memory: SqliteCuratedMemory) -> No
     for arguments in ({"content": "x"}, {"content": "válido", "namespace": "outro"}):
         with pytest.raises(Exception, match="Argumentos inválidos"):
             registry.check(ToolCall(id="s", name="memory_save", arguments=arguments))
+
+
+def test_a_correction_swaps_the_fact_in_one_step(tmp_path: Path) -> None:
+    db = tmp_path / "neoson.db"
+    memory = SqliteCuratedMemory(db)
+    registry = ToolRegistry([MemorySave(memory)])
+    asyncio.run(memory.save("user", "Gosta de café sem açúcar", None, None))
+
+    def save(**arguments: object) -> str:
+        call = ToolCall(id="s", name="memory_save", arguments=arguments)
+        return asyncio.run(registry.execute(call, CONTEXT)).summary
+
+    # Uma gravação só: depois do sim do dono não há outra vez do modelo para a segunda.
+    summary = save(content="Gosta de café com açúcar", replaces=1)
+
+    assert summary == "Fato #2 guardado. O #1 não está mais na memória."
+    assert [f.content for f in asyncio.run(memory.active(10))] == [
+        "Gosta de café com açúcar"
+    ]
+    assert [json.loads(str(e[1]))["action"] for e in events(db)] == [
+        "saved",
+        "forgotten",
+        "saved",
+    ]
+    # Trocar um fato por ele mesmo é só confirmar; número que já saiu não impede.
+    save(content="gosta de café com açúcar", replaces=2)
+    save(content="Toma café às 7h", replaces=1)
+    assert {f.id for f in asyncio.run(memory.active(10))} == {2, 3}
 
 
 # --- vault e worker ---

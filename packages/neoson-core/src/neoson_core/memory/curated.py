@@ -38,9 +38,17 @@ class SqliteCuratedMemory:
         run_id: UUID | None,
         kind: FactKind = "fact",
         confidence: float = 1.0,
+        replaces: int | None = None,
     ) -> MemoryFact:
         return await asyncio.to_thread(
-            self._save, namespace, content, session_id, run_id, kind, confidence
+            self._save,
+            namespace,
+            content,
+            session_id,
+            run_id,
+            kind,
+            confidence,
+            replaces,
         )
 
     async def forget(self, fact_id: int) -> bool:
@@ -70,6 +78,7 @@ class SqliteCuratedMemory:
         run_id: UUID | None,
         kind: FactKind,
         confidence: float,
+        replaces: int | None,
     ) -> MemoryFact:
         text = " ".join(content.split())
         if not text:
@@ -109,6 +118,8 @@ class SqliteCuratedMemory:
                     " WHERE id = ?",
                     (now, kind, confidence, fact_id),
                 )
+            if replaces is not None and replaces != fact_id:
+                _forget(connection, replaces)
             outbox.insert(
                 connection,
                 # Sem `session_id` no evento: a origem fica no fato, e a sessão pode
@@ -125,21 +136,7 @@ class SqliteCuratedMemory:
 
     def _forget(self, fact_id: int) -> bool:
         with self._connection() as connection, transaction(connection):
-            cursor = connection.execute(
-                "UPDATE memory_facts SET status = 'forgotten', forgotten_at = ?"
-                " WHERE id = ? AND status = 'active'",
-                (now_iso(), fact_id),
-            )
-            if cursor.rowcount != 1:
-                return False
-            outbox.insert(
-                connection,
-                OutboxEvent(
-                    type=EVENT_TYPE,
-                    payload={"action": "forgotten", "fact_id": fact_id},
-                ),
-            )
-        return True
+            return _forget(connection, fact_id)
 
     def _active(self, limit: int) -> list[MemoryFact]:
         with self._connection() as connection:
@@ -167,6 +164,23 @@ class SqliteCuratedMemory:
                 (match, json.dumps(exclude), limit),
             ).fetchall()
         return [fact_from_row(row) for row in rows]
+
+
+def _forget(connection: sqlite3.Connection, fact_id: int) -> bool:
+    cursor = connection.execute(
+        "UPDATE memory_facts SET status = 'forgotten', forgotten_at = ?"
+        " WHERE id = ? AND status = 'active'",
+        (now_iso(), fact_id),
+    )
+    if cursor.rowcount != 1:
+        return False
+    outbox.insert(
+        connection,
+        OutboxEvent(
+            type=EVENT_TYPE, payload={"action": "forgotten", "fact_id": fact_id}
+        ),
+    )
+    return True
 
 
 def fact_from_row(row: sqlite3.Row) -> MemoryFact:

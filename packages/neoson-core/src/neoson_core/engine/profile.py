@@ -42,7 +42,10 @@ class OwnerProfile(Protocol):
         content: str,
         session_id: UUID | None,
         run_id: UUID | None,
-    ) -> ProfileItem: ...
+        replaces: int | None = None,
+    ) -> ProfileItem:
+        """`replaces`: o item corrigido por este, removido na mesma gravação."""
+        ...
 
     async def remove(self, item_id: int) -> bool:
         """`False` se o item não existe ou já foi removido."""

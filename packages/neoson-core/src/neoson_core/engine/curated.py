@@ -45,8 +45,12 @@ class CuratedMemory(Protocol):
         run_id: UUID | None,
         kind: FactKind = "fact",
         confidence: float = 1.0,
+        replaces: int | None = None,
     ) -> MemoryFact:
-        """Um fato ativo igual (sem diferenciar maiúsculas) ganha uma evidência."""
+        """Um fato ativo igual (sem diferenciar maiúsculas) ganha uma evidência.
+
+        `replaces`: o fato corrigido por este, esquecido na mesma gravação.
+        """
         ...
 
     async def forget(self, fact_id: int) -> bool:

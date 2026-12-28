@@ -31,8 +31,11 @@ class SqliteOwnerProfile:
         content: str,
         session_id: UUID | None,
         run_id: UUID | None,
+        replaces: int | None = None,
     ) -> ProfileItem:
-        return await asyncio.to_thread(self._add, section, content, session_id, run_id)
+        return await asyncio.to_thread(
+            self._add, section, content, session_id, run_id, replaces
+        )
 
     async def remove(self, item_id: int) -> bool:
         return await asyncio.to_thread(self._remove, item_id)
@@ -46,6 +49,7 @@ class SqliteOwnerProfile:
         content: str,
         session_id: UUID | None,
         run_id: UUID | None,
+        replaces: int | None,
     ) -> ProfileItem:
         if section not in get_args(Section):
             raise ValueError("Seção de perfil inválida.")
@@ -54,6 +58,8 @@ class SqliteOwnerProfile:
             raise ValueError("Item de perfil vazio.")
         created = now_iso()
         with closing(connect(self._path)) as connection, transaction(connection):
+            if replaces is not None:
+                _remove(connection, replaces)
             active = connection.execute(
                 "SELECT COUNT(*) FROM owner_profile WHERE status = 'active'"
             ).fetchone()[0]
@@ -71,12 +77,7 @@ class SqliteOwnerProfile:
 
     def _remove(self, item_id: int) -> bool:
         with closing(connect(self._path)) as connection, transaction(connection):
-            cursor = connection.execute(
-                "UPDATE owner_profile SET status = 'removed', removed_at = ?"
-                " WHERE id = ? AND status = 'active'",
-                (now_iso(), item_id),
-            )
-            return cursor.rowcount == 1
+            return _remove(connection, item_id)
 
     def _items(self) -> list[ProfileItem]:
         with closing(connect(self._path)) as connection:
@@ -86,6 +87,15 @@ class SqliteOwnerProfile:
         order = list(SECTION_TITLES)
         items = [_item(row) for row in rows]
         return sorted(items, key=lambda item: (order.index(item.section), item.id))
+
+
+def _remove(connection: sqlite3.Connection, item_id: int) -> bool:
+    cursor = connection.execute(
+        "UPDATE owner_profile SET status = 'removed', removed_at = ?"
+        " WHERE id = ? AND status = 'active'",
+        (now_iso(), item_id),
+    )
+    return cursor.rowcount == 1
 
 
 def _item(row: sqlite3.Row) -> ProfileItem:

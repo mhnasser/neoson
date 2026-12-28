@@ -69,6 +69,8 @@ const changes = a => (a.new_title ? `\nNovo título: *${line(a.new_title)}*` : '
   + (a.until ? `\n⏹️ Última data: ${line(a.until).split('-').reverse().join('/')}, com os mesmos dias` : '');
 const KIND = { preference: 'preferência', habit: 'hábito', need: 'necessidade', fact: 'fato',
   reflection: 'reflexão', autobiographical: 'autobiográfico' };
+const instead = (a, target) => !a.replaces ? ''
+  : `\nNo lugar do #${line(a.replaces)}` + (target ? `: ${line(target)}` : ', que já saiu');
 // [required, optional, layout]
 const DESCRIBE = {
   calendar_create: ['end,start,title', 'recurrence',
@@ -79,15 +81,15 @@ const DESCRIBE = {
   calendar_update: ['end,event_id,start,title', 'new_end,new_start,new_title,recurrence,series,until',
     a => `✏️ Posso alterar ${a.series ? 'a série inteira deste compromisso' : 'este compromisso'}?`
       + `\n${event(a)}${changes(a)}`],
-  memory_save: ['content', 'confidence,kind,namespace', a => '🧠 Posso guardar isto na memória ('
+  memory_save: ['content', 'confidence,kind,namespace,replaces', (a, target) => '🧠 Posso guardar isto na memória ('
     + (a.namespace === 'neoson' ? 'como regra do próprio NeoSon' : 'sobre você')
     + `, ${KIND[a.kind ?? 'fact'] ?? line(a.kind)}`
     + (a.confidence === undefined || a.confidence === 1 ? '' : `, confiança ${line(a.confidence)}`)
-    + `)?\n${line(a.content)}`],
+    + `)?\n${line(a.content)}${instead(a, target)}`],
   memory_forget: ['fact_id', '', (a, target) => `🗑️ Posso esquecer o fato #${line(a.fact_id)} da memória?\n`
     + (target ? line(target) : 'Ele não está mais na memória.')],
-  profile_save: ['content,section', '',
-    a => `🧠 Posso guardar isto no seu perfil (seção ${line(a.section)})?\n${line(a.content)}`],
+  profile_save: ['content,section', 'replaces', (a, target) =>
+    `🧠 Posso guardar isto no seu perfil (seção ${line(a.section)})?\n${line(a.content)}${instead(a, target)}`],
   profile_forget: ['item_id', '', (a, target) => `🗑️ Posso apagar o item #${line(a.item_id)} do seu perfil?\n`
     + (target ? line(target) : 'Ele não está mais no perfil.')],
   note_save: ['category,text,title,topics', '', a => `📝 Posso guardar esta nota em ${line(a.category)}?`

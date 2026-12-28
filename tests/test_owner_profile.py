@@ -58,6 +58,28 @@ def test_profile_has_a_ceiling_and_emits_no_events(tmp_path: Path) -> None:
     assert events == 0  # nada vai para o worker nem para o vault
 
 
+def test_a_correction_swaps_the_item_even_in_a_full_profile(tmp_path: Path) -> None:
+    profile = SqliteOwnerProfile(tmp_path / "p.db")
+    for n in range(MAX_ITEMS):
+        asyncio.run(profile.add("outros", f"item {n}", None, None))
+    call = ToolCall(
+        "c1",
+        "profile_save",
+        {"section": "familia", "content": "Tem três filhos", "replaces": 1},
+    )
+
+    saved = asyncio.run(
+        ToolRegistry([ProfileSave(profile)]).execute(
+            call, ToolContext(run_id=uuid4(), session_id=uuid4())
+        )
+    )
+
+    kept = [item.content for item in asyncio.run(profile.items())]
+    assert "O #1 não está mais no perfil." in saved.summary
+    assert "Tem três filhos" in kept and "item 0" not in kept
+    assert len(kept) == MAX_ITEMS
+
+
 def test_tools_save_and_forget_with_friendly_full_message(tmp_path: Path) -> None:
     profile = SqliteOwnerProfile(tmp_path / "p.db")
     registry = ToolRegistry([ProfileSave(profile), ProfileForget(profile)])

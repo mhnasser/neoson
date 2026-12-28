@@ -156,7 +156,9 @@ def _event(c: sqlite3.Connection, action: PendingAction, state: str) -> None:
 
 # Ações sobre um item pelo número: tabela, argumento com o número e o texto mostrado.
 _TARGETS = {
+    "memory_save": ("memory_facts", "replaces", "content"),
     "memory_forget": ("memory_facts", "fact_id", "content"),
+    "profile_save": ("owner_profile", "replaces", "content"),
     "profile_forget": ("owner_profile", "item_id", "content"),
     "note_update": ("notes", "note_id", "title"),
     "note_delete": ("notes", "note_id", "title"),
