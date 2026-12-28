@@ -349,9 +349,9 @@ class AgentLoop:
         run.channel = message.channel
         if message.finishing is not None:
             run.answered = {_same(call) for call in message.finishing.answered}
-            # Sem fala nova do dono: se o pedido já leu conteúdo de fora, toda gravação
-            # interna pede o sim, inclusive as que uma mensagem dele dispensaria.
-            if direct(_last_request(history)):
+            # Sem fala nova do dono: se o pedido citou ou leu conteúdo de fora, toda
+            # gravação interna pede o sim, inclusive as que uma mensagem dispensaria.
+            if message.quoted is not None or direct(_last_request(history)):
                 run.confirmed_writes = INTERNAL_WRITE_TOOLS
         # Tarefa de fundo roda sem ninguém olhando e herda o histórico de execuções que
         # leram conteúdo externo: nunca grava memória, perfil ou tarefas.
