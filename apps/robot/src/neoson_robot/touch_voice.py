@@ -15,7 +15,6 @@ import signal
 import sys
 import threading
 import time
-import unicodedata
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,6 +25,7 @@ import httpx2
 
 from neoson_contracts.api.v1.actions import ActionResponse
 from neoson_contracts.events.v1.robot import RobotState
+from neoson_robot.approval_text import describe
 from neoson_robot.chest_display import default_status_file, write_status
 from neoson_robot.client import ApprovalClient, GatewayError
 from neoson_robot.config import api_token, gateway_url
@@ -101,15 +101,11 @@ def background(work: Callable[[], None]) -> None:
     threading.Thread(target=work, daemon=True).start()
 
 
-# Linhas que cabem acima dos botões na tela de 7" (fonte 16); maior que isso não
-# ganha botões: a tela só aprova o que mostra inteiro.
-PANEL_ROWS, PANEL_COLUMNS = 11, 60
 TAP_GUARD_SECONDS = 1.0  # toque logo que o painel aparece não decide nada
 NOTE_SECONDS = 5.0
-TOO_LONG = (
-    "O pedido é longo demais para revisar nesta tela. "
-    "Aprove ou negue pelo canal autenticado."
-)
+# Com o painel na tela o robô não escuta: sem resposta, ele sai e o pedido fica para o
+# painel web até vencer.
+PANEL_SECONDS = 120.0
 FETCH_FAILED = "Não consegui buscar o pedido de aprovação."
 UNSURE = "Não sei se concluiu. Confira no destino antes de pedir de novo."
 RESULTS = {
@@ -125,40 +121,6 @@ class Approvals(Protocol):
     def for_run(self, run_id: UUID) -> list[ActionResponse]: ...
     def decide(self, action_id: UUID, approve: bool) -> ActionResponse: ...
     def resume(self, action_id: UUID) -> ActionResponse: ...
-
-
-def visible(text: str) -> str:
-    """Escapa controles, formatação e separadores Unicode; só `\\n` quebra a linha."""
-    return "".join(
-        ch
-        if ch == "\n" or unicodedata.category(ch)[0] not in "CZ" or ch == " "
-        else f"\\u{ord(ch):04x}"
-        for ch in text
-    )
-
-
-def columns(line: str) -> int:
-    # Largos (CJK, emoji) ocupam duas colunas; na dúvida, estimar a mais é seguro.
-    return sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1 for ch in line)
-
-
-def describe(action: ActionResponse) -> tuple[str, bool]:
-    """Texto do painel e se ele cabe inteiro na tela (só então há botões)."""
-    lines = [
-        "O NeoSon pede sua aprovação para:",
-        f"{action.tool}: {action.tool_description or 'sem descrição disponível'}",
-        f"Vale até {action.expires_at.astimezone():%H:%M}.",
-        "",
-    ]
-    for key, value in action.arguments.items():
-        if not isinstance(value, str):
-            value = json.dumps(value, ensure_ascii=False)
-        lines.append(f"{key}: {value}")
-    if action.target is not None:
-        lines.append(f"Texto atual: {action.target}")
-    text = visible("\n".join(lines))
-    rows = sum(max(1, -(-columns(line) // PANEL_COLUMNS)) for line in text.split("\n"))
-    return (text, True) if rows <= PANEL_ROWS else (TOO_LONG, False)
 
 
 class ApprovalPanel:
@@ -197,14 +159,28 @@ class ApprovalPanel:
         except GatewayError:
             action, note = None, (FETCH_FAILED, self.clock() + NOTE_SECONDS)
         with self._lock:
-            self._action, self._shown_at, self._note = action, self.clock(), note
+            self._note = note
+            self._show(action)
+
+    def _show(self, action: ActionResponse | None) -> None:
+        """Pedido que não cabe vira aviso curto: sem botões, só calaria a escuta."""
+        self._action, self._shown_at = action, self.clock()
+        if action is not None:
+            text, buttons = describe(action)
+            if not buttons:
+                if self._note is not None:  # desfecho da ação anterior do pedido
+                    text = f"{self._note[0]}\n{text}"
+                self._action, self._note = None, (text, self.clock() + 2 * NOTE_SECONDS)
 
     def view(self) -> tuple[str, bool] | None:
         with self._lock:
             if self._busy:
                 return "Enviando sua decisão…", False
             action = self._action
-            if action is not None and action.expires_at <= datetime.now(UTC):
+            if action is not None and (
+                action.expires_at <= datetime.now(UTC)
+                or self.clock() - self._shown_at > PANEL_SECONDS
+            ):
                 action = self._action = None
             if action is not None:
                 return describe(action)
@@ -247,8 +223,8 @@ class ApprovalPanel:
             following = None
         with self._lock:
             self._busy = False
-            self._action, self._shown_at = following, self.clock()
             self._note = (note, self.clock() + NOTE_SECONDS)
+            self._show(following)
 
 
 def gateway_ready(http: httpx2.Client) -> bool:

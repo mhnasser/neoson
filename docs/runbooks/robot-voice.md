@@ -196,14 +196,16 @@ Execução interrompida pode ter efeito incerto; não repetir automaticamente.
 
 Quando a fala leva a uma ação sensível (`calendar_create`, `email_draft`), o gateway
 suspende a execução e o Robot mostra `approval_required`. O NeoSon fala que precisa da
-aprovação e manda conferir na tela, sem dizer o nome da ferramenta. O status, o terminal e o arquivo de estado continuam sem argumentos e sem
-o `run_id`.
+aprovação e manda conferir na tela, sem dizer o nome da ferramenta. O status, o terminal
+e o arquivo de estado continuam sem argumentos e sem o `run_id`.
 
 ### Aprovar na tela touch
 
 Com o rosto (`neoson_robot.touch_voice`), logo depois desse turno a tela mostra um painel
-por cima do rosto com o que o NeoSon quer fazer: ferramenta, descrição com o destino,
-horário em que o pedido vence e cada argumento. Embaixo ficam **Negar** (esquerda) e
+por cima do rosto com o que o NeoSon quer fazer, em português ("Posso excluir este
+compromisso?"), o destino, o horário em que o pedido vence e o conteúdo, como no WhatsApp.
+Só o id interno do compromisso ou do e-mail fica de fora. Ferramenta ou argumento que a
+tela não conhece aparece com o nome e todos os valores. Embaixo ficam **Negar** (esquerda) e
 **Aprovar** (direita). O painel só mostra ações do pedido que acabou de ser falado
 (`GET /api/v1/runs/{run_id}/actions`, filtrado no servidor); ações de outros pedidos
 ficam para o canal autenticado.
@@ -217,10 +219,12 @@ ficam para o canal autenticado.
 - Enquanto o painel aparece, nenhum toque vira gesto: não grava nova fala, não abre a
   câmera e não fecha o rosto pelo toque longo.
 - A tela só aprova o que mostra inteiro. Os botões só aparecem e só respondem quando o
-  texto, como o Tk o desenhou, termina acima deles; senão a tela avisa que o pedido não
-  cabe e ele fica para o canal autenticado. Caracteres de controle, de formatação e
+  texto, como o Tk o desenhou, termina acima deles; senão a tela avisa por 10 s que o
+  pedido não cabe e ele fica para o painel web. Caracteres de controle, de formatação e
   separadores Unicode aparecem escapados (`\u2028`, `\u202e`...), e só a quebra de
   linha comum quebra a linha.
+- Com o painel na tela o robô não escuta. Sem resposta em 2 min, ele sai e a escuta
+  volta; o pedido continua no painel web, em **Autorizações**, até vencer.
 - Pedidos vencidos somem. Ações já aprovadas e ainda não executadas ficam para o canal
   autenticado.
 

@@ -17,15 +17,15 @@ from neoson_contracts.api.v1.actions import ActionResponse
 from neoson_contracts.api.v1.voice import VoiceResponse
 from neoson_contracts.events.v1.robot import RobotState, VoiceCompleted, VoiceEvent
 from neoson_robot import face
+from neoson_robot.approval_text import TOO_LONG, describe
 from neoson_robot.client import GatewayError
 from neoson_robot.fake_devices import FakeCapture, FakePlayback, silent_wav
 from neoson_robot.touch_voice import (
     FETCH_FAILED,
-    TOO_LONG,
+    PANEL_SECONDS,
     ApprovalPanel,
     ContinuousRobot,
     StatusDisplay,
-    describe,
     gateway_ready,
 )
 from neoson_robot.voice_controller import Feedback, Outcome, VoiceController
@@ -497,6 +497,8 @@ def test_long_expired_or_unreachable_requests_get_no_buttons() -> None:
     assert screen.view() == (TOO_LONG, False)
     screen.choose(True)
     assert not jobs and long.calls == ["for_run"]
+    clock[0] = 30  # sem botões, o painel sai logo: na tela, ele calaria a escuta
+    assert not screen.active()
 
     gone = pending_action(expires_at=datetime.now(UTC) - timedelta(seconds=1))
     screen, _, _ = panel(FakeApprovals(gone))
@@ -508,6 +510,110 @@ def test_long_expired_or_unreachable_requests_get_no_buttons() -> None:
     assert screen.view() == (FETCH_FAILED, False)
     clock[0] = 10
     assert screen.view() is None
+
+
+def test_an_unanswered_request_gives_the_ears_back() -> None:
+    screen, clock, jobs = panel(FakeApprovals(pending_action()))
+    screen.refresh(RUN)
+    clock[0] = PANEL_SECONDS
+    assert screen.active()
+    clock[0] += 1
+    assert not screen.active()
+    screen.choose(True)
+    assert not jobs
+
+
+def at(hour: int, day: int = 31) -> str:
+    # Sem fuso: o texto mostra o horário local da máquina, qualquer que seja ela.
+    return datetime(2026, 12, day, hour).astimezone().isoformat()
+
+
+EVENT = {"event_id": "A" * 136, "title": "Dentista", "start": at(14), "end": at(15)}
+MAIL = {"message_id": "A" * 136, "sender": "Carlos", "subject": "Quinta às 10h?"}
+
+
+@pytest.mark.parametrize(
+    "tool, arguments, target, expected",
+    [
+        (
+            "calendar_delete",
+            EVENT,
+            None,
+            "excluir este compromisso?|Dentista|das 14:00",
+        ),
+        ("calendar_delete", EVENT | {"series": True}, None, "Todas as datas somem"),
+        (
+            "calendar_update",
+            EVENT | {"new_start": at(16), "new_end": at(1, 1), "series": None},
+            None,
+            "alterar este compromisso?|das 14:00 às 15:00|Novo horário: quinta-feira",
+        ),
+        (
+            "calendar_create",
+            {
+                "title": "Violão",
+                "start": at(19),
+                "end": at(20),
+                "recurrence": {
+                    "frequency": "weekly",
+                    "days": ["tuesday"],
+                    "until": "2199-02-23",
+                },
+            },
+            None,
+            "criar este compromisso?|Repete toda semana (ter), até 23/02/2199",
+        ),
+        (
+            "email_reply_draft",
+            MAIL | {"body": "Ótimo."},
+            None,
+            "Carlos|Resposta: Ótimo",
+        ),
+        ("email_flag", MAIL | {"flagged": False}, None, "deixar de sinalizar"),
+        ("email_move", MAIL | {"folder": "archive"}, None, "a pasta archive?"),
+        ("memory_save", {"content": "Café", "replaces": 3}, "Chá", "Café|do #3: Chá"),
+        ("profile_forget", {"item_id": 2}, None, "não está mais no perfil"),
+        (
+            "note_save",
+            {"category": "Ideias", "title": "T", "text": "x" * 290, "topics": ["a"]},
+            None,
+            "esta nota em Ideias?|Assuntos: a|xxx",
+        ),
+    ],
+)
+def test_known_actions_read_like_a_request_and_fit_the_screen(
+    tool: str, arguments: dict[str, object], target: str | None, expected: str
+) -> None:
+    action = pending_action(
+        tool=tool,
+        arguments=arguments,
+        target=target,
+        tool_description="Texto longo para o modelo. " * 12 + "Destino: sandbox",
+    )
+    text, buttons = describe(action)
+    assert buttons and "Destino: sandbox\nVale até" in text
+    for part in expected.split("|"):
+        assert part in text
+    assert "A" * 136 not in text and tool not in text
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        EVENT | {"location": "Sala 2"},  # argumento que a tela não conhece
+        EVENT | {"start": "amanhã"},
+        {key: value for key, value in EVENT.items() if key != "end"},
+    ],
+)
+def test_anything_unexpected_shows_every_value(arguments: dict[str, object]) -> None:
+    long = "Texto para o modelo. " * 30
+    text, buttons = describe(
+        pending_action(
+            tool="calendar_delete", arguments=arguments, tool_description=long
+        )
+    )
+    assert buttons and "calendar_delete" in text and long not in text
+    assert all(f"{key}: " in text for key in arguments)
 
 
 def test_only_the_spoken_request_is_shown() -> None:

@@ -248,7 +248,7 @@ def test_robot_screen_shows_the_request_and_approval_runs_once(
     assert robot.activate()
     shown = screen.view()
     assert shown is not None and shown[1]
-    for part in ("calendar_create", "sandbox local simulado", TITLE):
+    for part in ("criar este compromisso?", "sandbox local simulado", TITLE):
         assert part in shown[0]
     assert not robot.activate()  # com o painel na tela, tocar não grava outra fala
     assert journey.effects() == 0
