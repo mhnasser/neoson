@@ -55,6 +55,7 @@ from neoson_core.engine.messages import (
     ToolResult,
     ToolResultStatus,
 )
+from neoson_core.engine.notes import dictated
 from neoson_core.engine.persistence import (
     ConversationStore,
     OutboxEvent,
@@ -373,10 +374,15 @@ class AgentLoop:
         episodes = await self._recent_episodes(session_id, history)
         # Citação fora do histórico carregado pode ser texto de fora: a marca se perdeu.
         lost = message.quoted is not None and not _contains(history, message.quoted)
-        outside = direct(history) or any(e.external for e in episodes) or lost
-        run.history_tainted = outside or tainted(history)
-        inherited = max((m.derived for m in history), default=0) - 1
-        run.derived = DERIVED_HOPS if outside else max(inherited, 0)
+        outside = direct(history) or lost
+        # O resumo vale como uma resposta escrita com conteúdo de fora: gasta um salto.
+        # Com o máximo, a resposta marcaria o próximo resumo, e a marca nunca sumiria.
+        marks = [m.derived for m in history]
+        marks += [DERIVED_HOPS for e in episodes if e.external]
+        inherited = max(marks, default=0)
+        run.history_tainted = outside or inherited > 0
+        run.derived = DERIVED_HOPS if outside else max(inherited - 1, 0)
+        run.said = message.text
         # No canal `task` o pedido é montado pelo NeoSon com dados (e-mail, agenda): não
         # é fala do dono e fica gravado como conteúdo de fora.
         user = Message(
@@ -792,6 +798,9 @@ class AgentLoop:
                 call.name in run.confirmed_writes
                 and run.history_tainted
                 and risk is RiskLevel.READ
+                and not (
+                    call.name == "note_save" and dictated(call.arguments, run.said)
+                )
             ):
                 risk = RiskLevel.SENSITIVE_WRITE
             if _level(levels, call.name) == "ask" and risk is RiskLevel.READ:
@@ -1008,6 +1017,7 @@ class _Run:
         self.external_seen = False
         self.history_tainted = False
         self.only_asks = False
+        self.said = ""
         self.derived = 0
         self.shown_facts: frozenset[int] = frozenset()
         self._on_state = on_state
@@ -1262,9 +1272,10 @@ def _level(levels: Mapping[Category, Level], tool: str) -> Level | None:
     return None if category is None else levels.get(category, DEFAULT_LEVEL)
 
 
-def tainted(history: Sequence[Message]) -> bool:
-    """O histórico ainda traz conteúdo de fora ou uma resposta escrita com ele."""
-    return direct(history) or any(message.derived > 0 for message in history)
+def taints_summary(messages: Sequence[Message]) -> bool:
+    """O resumo destas mensagens leva a marca: há conteúdo de fora ou resposta escrita
+    com ele. Resposta no último salto já não marca o que vem depois."""
+    return direct(messages) or any(m.derived >= DERIVED_HOPS for m in messages)
 
 
 def direct(history: Sequence[Message]) -> bool:

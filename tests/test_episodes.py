@@ -313,18 +313,42 @@ def test_search_reaches_the_start_of_this_chat_but_not_the_window(
     assert hits[0].created_at == NOW - timedelta(minutes=49)
 
 
+@pytest.mark.parametrize(("derived", "external"), [(2, 1), (1, 0)])
 def test_an_answer_written_with_outside_content_taints_its_episode(
-    tmp_path: Path,
+    tmp_path: Path, derived: int, external: int
 ) -> None:
     path = tmp_path / "neoson.db"
     chat(path, 60)
     with closing(connect(path)) as c:
-        c.execute("UPDATE messages SET derived = 1 WHERE id = 10")
+        c.execute("UPDATE messages SET derived = ? WHERE id = 10", (derived,))
     clock, _ = clock_for(path, [reply(GOOD)])
 
     asyncio.run(clock.tick())
 
-    assert rows(path)[0]["external"] == 1
+    assert rows(path)[0]["external"] == external
+
+
+def test_the_mark_of_a_summary_runs_out_instead_of_renewing_itself(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "neoson.db"
+    session = chat(path, 4)
+    add_episode(path, session, external=True)
+    loop = AgentLoop(
+        ScriptedProvider([reply("Oi.")]),
+        RulesRouter("balanced"),
+        Budget(4, 5),
+        store=SqliteConversationStore(path),
+        history_max_messages=2,
+        episodes=SqliteEpisodeStore(path),
+    )
+
+    asyncio.run(loop.run(UserMessage("oi", session, "whatsapp", "owner")))
+
+    with closing(connect(path)) as c:
+        mark = c.execute("SELECT derived FROM messages ORDER BY id DESC").fetchone()[0]
+    # Com o máximo, o resumo seguinte sairia marcado, e assim para sempre.
+    assert mark == 1
 
 
 class _Url(BaseModel):

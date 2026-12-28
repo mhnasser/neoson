@@ -14,7 +14,7 @@ from typing import Protocol
 from uuid import UUID
 
 from neoson_core.engine.llm import LLMError, LLMProvider, LLMRequest, Usage
-from neoson_core.engine.loop import tainted
+from neoson_core.engine.loop import taints_summary
 from neoson_core.engine.messages import Message, Role
 
 logger = logging.getLogger(__name__)
@@ -105,7 +105,7 @@ class EpisodeClock:
             # Um token tem bem mais de 2 caracteres: a reserva cobre o pior caso.
             reserved = (len(INSTRUCTIONS) + len(text)) // 2 + MAX_OUTPUT_TOKENS
             episode_id = await self._store.start(
-                chunk, tainted(chunk.messages), reserved, now
+                chunk, taints_summary(chunk.messages), reserved, now
             )
             if episode_id is None:
                 break
