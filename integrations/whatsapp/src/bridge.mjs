@@ -138,11 +138,23 @@ export async function incoming(message, owner, resolveLid) {
   if (!phone.endsWith(PHONE) || phone !== owner + PHONE) return;
   const content = normalizeMessageContent(message.message);
   if (content?.audioMessage) return { id: key.id, chat, text: '', audio: message };
+  const quoted = quotedMessage(content, chat);
   const media = mediaMessage(content);
-  if (media) return { id: key.id, chat, text: media.caption ?? '', media: { ...media, message } };
+  if (media) return { id: key.id, chat, text: media.caption ?? '', media: { ...media, message }, quoted };
   const text = content?.conversation ?? content?.extendedTextMessage?.text;
   if (typeof text !== 'string' || !text.trim()) return;
-  return { id: key.id, chat, text: text.trim() };
+  return { id: key.id, chat, text: text.trim(), quoted };
+}
+
+// The message the owner replied to: id, text and its file, if it has one.
+function quotedMessage(content, chat) {
+  const info = Object.values(content ?? {}).find(part => part?.contextInfo?.quotedMessage)?.contextInfo;
+  if (typeof info?.stanzaId !== 'string') return;
+  const message = normalizeMessageContent(info.quotedMessage);
+  const media = mediaMessage(message);
+  const text = message?.conversation ?? message?.extendedTextMessage?.text ?? media?.caption;
+  return { id: info.stanzaId, text: text || '',
+    ...(media ? { media: { ...media, message: { key: { remoteJid: chat, id: info.stanzaId }, message } } } : {}) };
 }
 
 function mediaMessage(content) {
@@ -256,11 +268,25 @@ export class Bridge {
           item.media = await this.media.save(data, item.media);
         } catch { this.notify('media_download_failed'); continue; }
       }
+      if (item.quoted) await this.openQuoted(item);
       if (!this.store.enqueue(this.owner, item)) continue;
       this.written.set(item.id, toNumber(message.messageTimestamp) || 0);
       if (item.audio) this.pending.set(item.id, item.audio);
     }
     return this.drain();
+  }
+
+  // A quoted file becomes the attachment of a reply that has none; the question survives without it.
+  async openQuoted(item) {
+    const { id, text, media } = item.quoted;
+    let words = text || this.store.reply(this.owner, id) || '';
+    if (media && !item.media) {
+      try { item.media = await this.media.save(await this.media.download(media.message), media); } catch {
+        this.notify('media_download_failed');
+        words = '(arquivo que não está mais disponível)';
+      }
+    }
+    item.quoted = { id, text: [...words].slice(0, 4000).join('') };
   }
 
   // Proactive messages: claim the due ones, keep each in the inbox, then ack so the gateway
@@ -311,7 +337,7 @@ export class Bridge {
             item.chat,
             item.text === '' && !item.media ? 'recording' : 'composing',
           );
-          const saved = !item.media && RESEND_MEDIA.test(item.text)
+          const saved = !item.media && !item.quoted && RESEND_MEDIA.test(item.text)
             ? this.store.lastMedia(this.owner)
             : undefined;
           if (saved) {
@@ -330,7 +356,7 @@ export class Bridge {
             stage = 'gateway_reply';
             reply = item.text === '' && !item.media
               ? await this.answerVoice(item.id)
-              : await this.answer(item.text || 'Recebi um arquivo de mídia.', item.media ? [item.media] : [], item.id);
+              : await this.answer(item.text || 'Recebi um arquivo de mídia.', item.media ? [item.media] : [], item.id, item.quoted);
           }
           if (!saved) {
             outputs = this.lastMedia.splice(0);
@@ -366,7 +392,7 @@ export class Bridge {
           stage = 'send_text';
           await send({ text: item.reply, linkPreview: null });
         }
-        this.previewSent();
+        this.previewSent(item.reply_id);
         for (const output of outputs) {
           stage = `download_output:${output.kind}`;
           const downloaded = await this.gateway.downloadMedia(output.id);
@@ -429,8 +455,10 @@ export class Bridge {
     };
   }
 
-  previewSent() {
-    if (this.newPreview) this.shown = { arrival: this.store.arrival(this.owner), at: Math.floor(Date.now() / 1000) };
+  previewSent(id) {
+    if (this.newPreview) {
+      this.shown = { id, arrival: this.store.arrival(this.owner), at: Math.floor(Date.now() / 1000) };
+    }
     this.newPreview = false;
   }
 
@@ -441,14 +469,16 @@ export class Bridge {
       || (this.written.get(id) ?? 0) <= this.shown.at;
   }
 
-  async answer(text, media = [], id = undefined) {
+  async answer(text, media = [], id = undefined, quoted = undefined) {
     if (text.length > 8000) return 'Envie até 8.000 caracteres por mensagem.';
     const awaiting = this.store.awaiting(this.owner);
     const tool = awaiting?.length === 1 ? this.store.action(this.owner, awaiting[0])?.tool : undefined;
-    // A caption is not an answer to the preview: media always reaches the model.
-    const verb = media.length ? undefined : verbOf(text, tool);
-    const picks = awaiting?.length > 1 && !media.length ? picksOf(text) : undefined;
-    if (awaiting && (verb || picks) && this.beforePreview(id)) {
+    // Neither a caption nor a reply to another message answers the preview: both reach the model.
+    const aside = media.length || (quoted && quoted.id !== this.shown?.id);
+    const verb = aside ? undefined : verbOf(text, tool);
+    const picks = awaiting?.length > 1 && !aside ? picksOf(text) : undefined;
+    // Quoting the preview proves that the owner saw it.
+    if (awaiting && (verb || picks) && !quoted && this.beforePreview(id)) {
       return 'Esta resposta chegou antes da prévia. Confira a prévia e responda de novo.';
     }
     if (picks || (awaiting?.length > 1 && verb)) {
@@ -484,6 +514,7 @@ export class Bridge {
       : text;
     const response = await this.gateway.request('/messages', {
       protocol_version: 1, channel: 'whatsapp', text: note, ...(session ? { session_id: session } : {}),
+      ...(quoted?.text ? { quoted: quoted.text } : {}),
     });
     const reply = await this.settle(response);
     // The model may choose to answer a typed message by voice.

@@ -11,14 +11,15 @@ novo pareamento ou restringir a conta. Use uma conta dedicada.
 - Texto privado de **um proprietário** configurado com DDI, diferente da conta do
   NeoSon. Identidades por telefone/LID são verificadas pelos metadados do Baileys.
   Número escrito na mensagem não concede acesso.
-- Sessão persistida por proprietário. Grupos, status, histórico importado,
-  mensagens próprias, fotos, PDFs e demais anexos são ignorados (áudios são aceitos).
+- Sessão persistida por proprietário. Grupos, status, histórico importado e
+  mensagens próprias são ignorados.
 - Ações sensíveis mostram ferramenta, argumentos e validade. Com uma única ação,
   basta uma resposta digitada curta logo após a prévia: `sim`, `ok`, `aprovar`… ou
   `não`, `negar`, `cancelar`…; qualquer outra mensagem cancela o atalho. Com várias
   ações, a prévia vem numerada e a resposta diz os números: `sim 1 e 3`, `não 2`; um
   `sim` sozinho não aprova nenhuma. Um `ok` escrito antes de a prévia chegar não decide
-  nada: a ponte pede a resposta de novo. Se a prévia não saiu ou a ponte reiniciou, o
+  nada: a ponte pede a resposta de novo. Um `ok` que cita outra mensagem também não
+  aprova: vai ao modelo como uma mensagem comum. Se a prévia não saiu ou a ponte reiniciou, o
   atalho cai e o pedido precisa ser refeito. Só ações apresentadas pela ponte são aceitas; o
   gateway revalida cada uma e garante uso único.
 - Reentregas são deduplicadas em SQLite. Se o processo cair durante chamada ou
@@ -28,9 +29,23 @@ novo pareamento ou restringir a conta. Use uma conta dedicada.
   conexão. Um envio já tentado e incerto não é repetido automaticamente. Pode
   haver mensagem sem resposta; não há garantia de entrega exatamente uma vez.
 
-Áudios são aceitos (veja abaixo); fotos e PDFs ainda não são entradas desta ponte.
-Anexos futuros devem reutilizar o [ADR-021](../decisions/ADR-021-Multimodal-Ingestion.md),
-com confirmação, limites e sanitização. A voz do Robot independe deste canal.
+Áudios são aceitos (veja abaixo). Fotos, GIFs e figurinhas seguem o guia de
+[mídia](media-stickers.md); PDFs e textos, o de [documentos](documentos.md). A voz do
+Robot independe deste canal.
+
+## Responder citando uma mensagem
+
+Ao responder citando uma mensagem, o texto citado (até 4.000 caracteres) vai ao modelo
+junto com a pergunta, marcado como dado e não como instrução. Ele vale só para aquele
+pedido e não é gravado como fala do dono.
+
+- Foto, figurinha, GIF ou documento citado entra como anexo: "coloca escrito tchau"
+  citando uma figurinha funciona. Se o arquivo não puder mais ser baixado, a pergunta
+  segue sem ele, com o aviso.
+- Citação que não está na conversa recente conta como conteúdo de fora: gravar memória,
+  notas ou tarefas naquele pedido pede o `sim` do dono.
+- Ficam de fora: citação em nota de voz; o arquivo citado quando a resposta já traz o seu
+  próprio; o conteúdo de um áudio citado que o próprio dono mandou.
 
 Enquanto uma mensagem está sendo processada, a ponte mostra `digitando...`
 (`composing`) para texto ou `gravando áudio...` (`recording`) para áudio depois

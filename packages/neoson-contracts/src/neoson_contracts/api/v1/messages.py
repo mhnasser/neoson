@@ -23,6 +23,8 @@ class MessageRequest(BaseModel):
     session_id: UUID | None = None
     text: str = Field(min_length=1, max_length=8000)
     channel: MessageChannel | None = None
+    # Texto da mensagem que esta responde (citação do WhatsApp); opcional (ADR-005).
+    quoted: str | None = Field(default=None, max_length=4000)
 
 
 class MessageResponse(BaseModel):

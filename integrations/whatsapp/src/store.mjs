@@ -17,7 +17,7 @@ export class Store {
         CREATE TABLE IF NOT EXISTS sessions (owner TEXT PRIMARY KEY, session TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS inbox (
           owner TEXT NOT NULL, id TEXT NOT NULL, chat TEXT NOT NULL, text TEXT NOT NULL,
-          state TEXT NOT NULL DEFAULT 'queued', reply TEXT, reply_id TEXT, media_json TEXT,
+          state TEXT NOT NULL DEFAULT 'queued', reply TEXT, reply_id TEXT, media_json TEXT, quoted_json TEXT,
           PRIMARY KEY (owner, id)
         );
         CREATE TABLE IF NOT EXISTS actions (
@@ -35,8 +35,10 @@ export class Store {
       this.db.prepare(`UPDATE inbox SET state='ready', reply=?, reply_id='3EB0' || hex(randomblob(16))
         WHERE state='working' AND reply IS NULL`).run(UNFINISHED);
       this.db.exec("UPDATE inbox SET state='uncertain' WHERE state='working'");
-      try { this.db.exec('ALTER TABLE inbox ADD COLUMN media_json TEXT'); } catch (error) {
-        if (!String(error?.message ?? error).includes('duplicate column name')) throw error;
+      for (const column of ['media_json', 'quoted_json']) {
+        try { this.db.exec(`ALTER TABLE inbox ADD COLUMN ${column} TEXT`); } catch (error) {
+          if (!String(error?.message ?? error).includes('duplicate column name')) throw error;
+        }
       }
     } catch (error) {
       this.db?.close();
@@ -48,8 +50,9 @@ export class Store {
   close() { this.db.close(); this.lock.close(); }
 
   enqueue(owner, message) {
-    return this.db.prepare('INSERT OR IGNORE INTO inbox (owner,id,chat,text,media_json) VALUES (?,?,?,?,?)')
-      .run(owner, message.id, message.chat, message.text, message.media ? JSON.stringify(message.media) : null).changes === 1;
+    const json = value => value ? JSON.stringify(value) : null;
+    return this.db.prepare('INSERT OR IGNORE INTO inbox (owner,id,chat,text,media_json,quoted_json) VALUES (?,?,?,?,?,?)')
+      .run(owner, message.id, message.chat, message.text, json(message.media), json(message.quoted)).changes === 1;
   }
 
   // A proactive message is stored ready in one statement: a crash can never leave it queued,
@@ -63,7 +66,13 @@ export class Store {
     const item = this.db.prepare("SELECT * FROM inbox WHERE owner=? AND state IN ('queued','ready') ORDER BY rowid LIMIT 1")
       .get(owner);
     if (item?.media_json) item.media = JSON.parse(item.media_json);
+    if (item?.quoted_json) item.quoted = JSON.parse(item.quoted_json);
     return item;
+  }
+
+  // What one sent message said, also when it went as a voice note.
+  reply(owner, replyId) {
+    return this.db.prepare('SELECT reply FROM inbox WHERE owner=? AND reply_id=?').get(owner, replyId)?.reply;
   }
 
   // Order of arrival of one message, or of the latest one.

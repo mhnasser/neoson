@@ -597,6 +597,88 @@ test('incoming accepts the owner audio with empty text', async () => {
   assert.equal(item.text, ''); assert.equal(item.audio.key.id, 'V1');
 });
 
+const quoting = (id, text, stanzaId, quotedMessage, later) => ({ ...written(id, text, later),
+  message: { extendedTextMessage: { text, contextInfo: { stanzaId, quotedMessage } } } });
+
+test('a quoted text goes apart from the reply and never triggers a resend', async t => {
+  const bodies = [];
+  const f = fixture(t, { request: async (path, body) => { bodies.push(body); return response; } });
+  f.store.saveMedia(owner, phone, [{ id: 'c'.repeat(32), kind: 'sticker' }]);
+  const long = '😀'.repeat(5000);
+  await f.bridge.accept({ type: 'notify', messages: [
+    quoting('Q1', 'manda', 'OLD1', { conversation: 'Quer que eu mande o resumo?' }),
+    quoting('Q2', 'e isso?', 'OLD2', { extendedTextMessage: { text: long } }),
+    message('Q3', 'sem citar')] });
+  assert.deepEqual(bodies.map(body => body.text), ['manda', 'e isso?', 'sem citar']);
+  assert.equal(bodies[0].quoted, 'Quer que eu mande o resumo?');
+  assert.equal(bodies[1].quoted, '😀'.repeat(4000));
+  assert.equal('quoted' in bodies[2], false);
+  // A voice reply carries no text on WhatsApp; the bridge knows what it said.
+  await f.bridge.accept({ type: 'notify', messages: [
+    quoting('Q4', 'explica', f.sent[0][2], { audioMessage: { seconds: 3 } })] });
+  assert.equal(bodies[3].quoted, 'Olá!');
+});
+
+test('a yes decides only when it quotes nothing or the preview itself', async t => {
+  const calls = [];
+  const f = fixture(t, { request: async (path, body) => {
+    calls.push(path);
+    if (path === '/messages') return body.text.startsWith('Crie') ? { ...response, status: 'needs_approval' } : response;
+    if (path.startsWith('/runs/')) return [action()];
+    if (path.endsWith('/decision')) return { ...action(), state: 'approved' };
+    return path.endsWith('/resume') ? { ...action(), state: 'completed' } : action();
+  } });
+  const say = item => f.bridge.accept({ type: 'notify', messages: [item] });
+  await say(written('P1', 'Crie o compromisso'));
+  await say(quoting('P2', 'ok', 'OTHER', { conversation: 'Amanhã chove.' }));
+  assert.equal(calls.some(path => path.endsWith('/decision')), false);
+  assert.equal(calls.at(-1), '/messages');
+  await say(written('P3', 'Crie de novo'));
+  // Quoting the preview proves it was read, even within the same second.
+  await say(quoting('P4', 'sim', f.sent.at(-1)[2], { conversation: 'Posso criar?' }, 0));
+  assert.equal(calls.filter(path => path.endsWith('/decision')).length, 1);
+  assert.match(f.sent.at(-1)[1].text, /executada/);
+});
+
+test('a quoted photo comes along; one that is gone does not lose the question', async t => {
+  const bodies = [], downloads = [];
+  const f = fixture(t, {
+    request: async (path, body) => { bodies.push(body); return response; },
+    upload: async () => ({ id: 'a'.repeat(32) }),
+  });
+  f.bridge.media = {
+    download: async item => {
+      downloads.push(item);
+      if (item.key.id === 'GONE') throw new Error('410');
+      return Buffer.from('png');
+    },
+    save: async (data, metadata) => ({ ...metadata, path: 'local.png' }), read: async () => Buffer.from('png'),
+  };
+  const photo = { imageMessage: { mimetype: 'image/png', caption: 'praia' } };
+  await f.bridge.accept({ type: 'notify', messages: [
+    quoting('F1', 'coloca escrito tchau', 'PHOTO', photo), quoting('F2', 'e essa?', 'GONE', photo)] });
+  assert.deepEqual(downloads[0], { key: { remoteJid: phone, id: 'PHOTO' }, message: photo });
+  assert.match(bodies[0].text, /^coloca escrito tchau\n\n\[Anexo do WhatsApp: asset_id=a+ \(image\/png\)\]$/);
+  assert.equal(bodies[0].quoted, 'praia');
+  assert.equal(bodies[1].text, 'e essa?');
+  assert.match(bodies[1].quoted, /não está mais disponível/);
+});
+
+test('a quote waits offline with its message', async t => {
+  const bodies = [];
+  const f = fixture(t, { request: async (path, body) => { bodies.push(body); return response; } });
+  f.store.db.exec('ALTER TABLE inbox DROP COLUMN quoted_json'); // A database from before quotes.
+  f.store.close(); const migrated = new Store(f.directory);
+  f.store.db = migrated.db; f.store.lock = migrated.lock;
+  f.bridge.online = false;
+  await f.bridge.accept({ type: 'notify', messages: [quoting('W1', 'e isso?', 'OLD', { conversation: 'Dentista' })] });
+  f.store.close(); const reopened = new Store(f.directory);
+  f.store.db = reopened.db; f.store.lock = reopened.lock;
+  f.bridge.online = true;
+  await f.bridge.drain();
+  assert.equal(bodies[0].quoted, 'Dentista');
+});
+
 test('receives an image, uploads it and sends the generated sticker output', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'neoson-whatsapp-media-'));
   const store = new Store(directory);

@@ -85,6 +85,17 @@ def test_channel_is_forwarded_and_defaults_to_http(
     assert [message.channel for message in engine.received] == ["http", "whatsapp"]
 
 
+def test_the_quoted_message_is_forwarded_apart_from_the_text(
+    client: TestClient, engine: FakeEngine
+) -> None:
+    client.post(URL, json={"text": "e isso?", "quoted": "Dentista às 9h"})
+
+    assert [(m.text, m.quoted) for m in engine.received] == [
+        ("e isso?", "Dentista às 9h")
+    ]
+    assert client.post(URL, json={"text": "a", "quoted": "b" * 4001}).status_code == 422
+
+
 def test_accepts_text_at_the_maximum_length(client: TestClient) -> None:
     assert client.post(URL, json={"text": "a" * 8000}).status_code == 200
 

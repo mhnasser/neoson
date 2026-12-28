@@ -20,6 +20,8 @@ class UserMessage:
     principal: str | None = None
     # Chegou como áudio e foi transcrita (robô ou nota de voz do WhatsApp).
     spoken: bool = False
+    # Mensagem citada: vale como dado neste pedido e não fica como fala do dono.
+    quoted: str | None = None
     on_activity: ActivityObserver | None = field(
         default=None, repr=False, compare=False
     )

@@ -117,6 +117,7 @@ def messages_router(
                     session_id=request.session_id,
                     channel=request.channel or "http",
                     principal=HTTP_OWNER,
+                    quoted=request.quoted,
                 )
             )
         except SessionNotFound:

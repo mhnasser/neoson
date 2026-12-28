@@ -15,6 +15,7 @@ def test_request_serializes_with_protocol_version() -> None:
         "session_id": None,
         "text": "oi",
         "channel": None,
+        "quoted": None,
     }
 
 
