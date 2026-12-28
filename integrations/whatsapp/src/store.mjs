@@ -29,9 +29,10 @@ export class Store {
           owner TEXT PRIMARY KEY, chat TEXT NOT NULL, outputs TEXT NOT NULL
         );
       `);
-      // First, so an "ok" to the notice below never approves an earlier pending action.
-      this.db.exec(`DELETE FROM awaiting WHERE owner IN
-        (SELECT owner FROM inbox WHERE state='working' AND reply IS NULL)`);
+      // First, so an "ok" to the notice below never approves an earlier pending action. Anything
+      // still unsent or unread may also come from before the owner saw the preview.
+      this.db.exec(`DELETE FROM awaiting WHERE owner IN (SELECT owner FROM inbox
+        WHERE state IN ('queued','ready') OR (state='working' AND reply IS NULL))`);
       this.db.prepare(`UPDATE inbox SET state='ready', reply=?, reply_id='3EB0' || hex(randomblob(16))
         WHERE state='working' AND reply IS NULL`).run(UNFINISHED);
       this.db.exec("UPDATE inbox SET state='uncertain' WHERE state='working'");
@@ -64,6 +65,11 @@ export class Store {
       .get(owner);
     if (item?.media_json) item.media = JSON.parse(item.media_json);
     return item;
+  }
+
+  // Order of arrival of one message, or of the latest one.
+  arrival(owner, id = null) {
+    return this.db.prepare('SELECT MAX(rowid) AS n FROM inbox WHERE owner=?1 AND (?2 IS NULL OR id=?2)').get(owner, id).n ?? 0;
   }
 
   mark(owner, id, state) {

@@ -362,6 +362,7 @@ export class Bridge {
           stage = 'send_text';
           await send({ text: item.reply, linkPreview: null });
         }
+        this.previewSent();
         for (const output of outputs) {
           stage = `download_output:${output.kind}`;
           const downloaded = await this.gateway.downloadMedia(output.id);
@@ -380,8 +381,10 @@ export class Bridge {
         await stopPresence();
         this.pending.delete(item.id); this.voice.delete(item.id);
         // No reply yet: the loop sends this notice once. An attempted send is never repeated.
-        if (item.reply) this.store.mark(this.owner, item.id, 'uncertain');
-        else {
+        if (item.reply) {
+          this.previewSent();
+          this.store.mark(this.owner, item.id, 'uncertain');
+        } else {
           // An "ok" to this notice must not approve an earlier pending action.
           this.store.awaiting(this.owner, null);
           this.store.ready(this.owner, item.id, UNFINISHED, replyId());
@@ -420,6 +423,12 @@ export class Bridge {
     };
   }
 
+  // What arrived up to now was written before the owner could read the preview.
+  previewSent() {
+    if (this.newPreview) this.unseenUntil = this.store.arrival(this.owner);
+    this.newPreview = false;
+  }
+
   async answer(text, media = [], id = undefined) {
     if (text.length > 8000) return 'Envie até 8.000 caracteres por mensagem.';
     const awaiting = this.store.awaiting(this.owner);
@@ -427,6 +436,10 @@ export class Bridge {
     // A caption is not an answer to the preview: media always reaches the model.
     const verb = media.length ? undefined : verbOf(text, tool);
     const picks = awaiting?.length > 1 && !media.length ? picksOf(text) : undefined;
+    if (awaiting && (verb || picks) && id !== undefined
+        && this.store.arrival(this.owner, id) <= (this.unseenUntil ?? 0)) {
+      return 'Esta resposta chegou antes da prévia. Confira a prévia e responda de novo.';
+    }
     if (picks || (awaiting?.length > 1 && verb)) {
       if (!picks?.verb || picks.numbers.some(number => !awaiting[number - 1])) {
         return `${BY_NUMBER} ${waiting(awaiting)}`;
@@ -551,6 +564,7 @@ export class Bridge {
     if (reply.length > 60_000) return 'A ação é grande demais para revisão pelo WhatsApp. Revise na tela do NeoSon.';
     for (const action of actions) this.store.saveAction(this.owner, action);
     this.store.awaiting(this.owner, actions.map(action => action.id));
+    this.newPreview = true;
     return reply;
   }
 
