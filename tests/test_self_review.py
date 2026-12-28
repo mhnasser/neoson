@@ -151,8 +151,40 @@ def test_week_metrics_count_only_the_seven_days_before(tmp_path: Path) -> None:
     assert metrics["runs"] == 4 and metrics["failure_rate"] == 25.0
     assert metrics["errors:tool_error"] == 1
     assert metrics["tool_failure_rate:web_fetch"] == 25.0
-    assert metrics["run_p95_ms"] == 2000
+    assert metrics["reply_p95_ms"] == 2000
     assert "not_useful_share" not in metrics  # sem feedback na semana
+
+
+def test_images_and_replaced_skill_versions_stay_out_of_the_numbers(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "neoson.db"
+    for day in range(1, 7):
+        seed(path, MONDAY - timedelta(days=day))
+    with closing(connect(path)) as c, c:
+        runs = [r[0] for r in c.execute("SELECT id FROM runs ORDER BY started_at")]
+        c.execute("UPDATE runs SET ended_at = ? WHERE id = ?", (iso(MONDAY), runs[0]))
+        c.execute(
+            "UPDATE run_spans SET name = 'photo_studio' WHERE run_id = ?", (runs[0],)
+        )
+        for version, status in (("1.0.0", "approved"), ("1.1.0", "active")):
+            c.execute(
+                "INSERT INTO skills (id, version, checksum, files_json,"
+                " status, approved_at) VALUES ('pesquisa', ?, 'x', '{}', ?, ?)",
+                (version, status, iso(MONDAY)),
+            )
+        for n, run in enumerate(runs):
+            old = n < 3
+            c.execute(
+                "INSERT INTO skill_executions (run_id, skill_id, skill_version,"
+                " outcome) VALUES (?, 'pesquisa', ?, ?)",
+                (run, "1.0.0" if old else "1.1.0", "failed" if old else "completed"),
+            )
+
+    metrics = week_metrics(path, MONDAY.date(), UTC)
+
+    assert metrics["runs"] == 6 and metrics["reply_p95_ms"] == 2000
+    assert metrics["skill_failure_rate:pesquisa"] == 0
 
 
 def test_monday_report_saves_proposals_and_the_next_week_measures_them(

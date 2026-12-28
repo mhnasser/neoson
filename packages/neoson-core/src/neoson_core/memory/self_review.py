@@ -32,6 +32,9 @@ MIN_USES = 3
 # Proposta em aberto é medida por até 8 semanas; depois sai do relatório.
 OPEN_WEEKS = 8
 MAX_LISTED = 30
+# Gerar imagem leva de 30 a 60 s no fornecedor: no tempo das respostas, esconderia o
+# que o NeoSon pode melhorar.
+IMAGE_TOOLS = ("sticker_create", "sticker_batch", "photo_studio")
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,12 +78,14 @@ def week_metrics(db: Path, day: date, zone: tzinfo) -> dict[str, float]:
             / timedelta(milliseconds=1)
             for a, b in c.execute(
                 "SELECT started_at, ended_at FROM runs"
-                " WHERE started_at >= ? AND started_at < ?",
-                bounds,
+                " WHERE started_at >= ? AND started_at < ? AND NOT EXISTS ("
+                " SELECT 1 FROM run_spans s WHERE s.run_id = runs.id"
+                " AND s.kind = 'tool_call' AND s.name IN (?, ?, ?))",
+                (*bounds, *IMAGE_TOOLS),
             )
         ]
         if durations:
-            metrics["run_p95_ms"] = _p95(durations)
+            metrics["reply_p95_ms"] = _p95(durations)
         audio = [
             row[0]
             for row in c.execute(
@@ -106,9 +111,12 @@ def week_metrics(db: Path, day: date, zone: tzinfo) -> dict[str, float]:
         ):
             if uses >= MIN_USES:
                 metrics[f"tool_failure_rate:{name}"] = _pct(bad, uses)
+        # Só a versão em uso: a falha que uma versão nova corrigiu não volta a contar.
         for skill, uses, bad in c.execute(
             "SELECT x.skill_id, COUNT(*), SUM(x.outcome = 'failed')"
             " FROM skill_executions x JOIN runs r ON r.id = x.run_id"
+            " JOIN skills k ON k.id = x.skill_id AND k.version = x.skill_version"
+            " AND k.status = 'active'"
             " WHERE r.started_at >= ? AND r.started_at < ? GROUP BY x.skill_id",
             bounds,
         ):
@@ -237,7 +245,7 @@ class SqliteSelfReview:
         old = [p for p in open_ if p.week < week and p.latest is not None]
         summary = ", ".join(
             f"{name} {_value(name, metrics[name])}"
-            for name in ("runs", "failure_rate", "run_p95_ms", "cost_usd")
+            for name in ("runs", "failure_rate", "reply_p95_ms", "cost_usd")
             if name in metrics
         )
         lines = [f"Autoavaliação da semana até {week - timedelta(days=1):%d/%m}."]

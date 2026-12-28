@@ -155,6 +155,8 @@ briefing.
 - **Métricas:** números agregados dos traces dos 7 dias anteriores, com a semana de antes ao
   lado. O pedido ao modelo não leva conversa nem conteúdo de fora e roda no engine de fundo sem
   ferramentas, dentro do orçamento.
+  Emenda (2026-12-28): o tempo de resposta (`reply_p95_ms`, antes `run_p95_ms`) não conta
+  execuções que geram imagem, e a falha de skill conta só a versão em uso.
 - **Propostas:** até 3 (prompt, persona, skill, configuração ou recuperação da memória), cada
   uma presa a uma métrica da lista e com a direção esperada. Proposta com métrica inventada é
   descartada. As semanas seguintes medem a métrica de novo, por até 8 semanas.
