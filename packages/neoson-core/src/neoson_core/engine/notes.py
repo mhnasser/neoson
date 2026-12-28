@@ -1,5 +1,6 @@
 """Anotações do dono por categoria e por dia: cada dia vira uma página do Diário."""
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -10,6 +11,8 @@ from uuid import UUID
 from neoson_core.engine.game import name_key
 
 MAX_TOPICS = 5
+# Título e assuntos são do modelo: poucas palavras próprias bastam para nomear a nota.
+MAX_NEW_LABEL_WORDS = 4
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +78,27 @@ class NoteStore(Protocol):
     async def related(self, note: Note) -> Sequence[tuple[Note, tuple[str, ...]]]:
         """As notas com assunto em comum e os assuntos em comum (ver `related`)."""
         ...
+
+
+def dictated(arguments: Mapping[str, object], said: str) -> bool:
+    """O texto da nota é um trecho contínuo desta mensagem do dono.
+
+    Vale sem confiar no modelo: o que está na fala do dono não veio de um e-mail nem de
+    uma página. Caixa, acentos e pontuação não contam.
+    """
+    if "[Anexo do WhatsApp:" in said:  # linha escrita pela ponte, não pelo dono
+        return False
+    own = _words(said)
+    text = _words(str(arguments.get("text", "")))
+    topics = arguments.get("topics")
+    labels = [arguments.get("title", ""), *(topics if isinstance(topics, list) else ())]
+    new = [w for w in _words(" ".join(map(str, labels))) if w not in own]
+    excerpt = f" {' '.join(text)} " in f" {' '.join(own)} "
+    return bool(text) and excerpt and len(new) <= MAX_NEW_LABEL_WORDS
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", name_key(text))
 
 
 def topic_keys(topics: Sequence[str]) -> dict[str, str]:

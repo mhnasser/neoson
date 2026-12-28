@@ -70,6 +70,14 @@ estruturados ficam no resultado.
   (`target`), porque o número sozinho não diz o que está sendo aprovado. A ação pendente grava
   o risco da própria ferramenta (`read`), e a retomada aprovada compara esse mesmo risco. Quando o conteúdo sai da janela do histórico, a
   gravação volta a ser direta.
+  Atualização 2026-12-28: com briefing diário e pesquisas, a janela quase nunca fica sem
+  conteúdo de fora, e toda anotação ditada pedia o sim. `note_save` grava direto quando o texto
+  é um trecho contínuo da mensagem atual do dono (sem contar caixa, acentos e pontuação) e
+  título e assuntos trazem no máximo 4 palavras que ele não disse. Citação e mensagem com anexo
+  não contam como fala dele. Risco aceito: essas poucas palavras do título e dos assuntos ainda
+  podem vir de fora. As outras gravações, a trava na mesma execução e o nível "Perguntar" não
+  mudam. O resumo de um trecho antigo também passa a gastar um salto da marca: antes, um resumo
+  marcado renovava a marca nas respostas, e ela não sumia mais.
 - O gateway oferece consulta, decisão e retomada autenticadas de ações persistidas. A API
   de mensagens v1 continua devolvendo `needs_approval`; o `run_id` permite descobrir as ações.
 - Concessões em memória da Policy Engine continuam úteis em testes isolados. O gateway não
