@@ -31,6 +31,15 @@ const verbOf = (text, tool = '') => {
   return words.some(yes) && words.every(word => yes(word) || NEUTRAL.has(word) || fits.has(word))
     ? 'aprovar' : undefined;
 };
+// "sim 1 e 3": the numbers shown in a preview with several actions; `verb` is missing in "1 e 3".
+const picksOf = text => {
+  const words = plain(text).replace(/[,;.]/g, ' ').split(/\s+/).filter(word => word && word !== 'e');
+  const verb = SHORT[words[0]], numbers = verb ? words.slice(1) : words;
+  return numbers.length && numbers.every(word => /^\d{1,2}$/.test(word))
+    ? { verb, numbers: [...new Set(numbers.map(Number))] } : undefined;
+};
+const BY_NUMBER = 'Responda pelo número: *sim 1*, *sim 1 e 2* ou *não 1*.';
+const waiting = ids => `Esperam resposta: ${ids.flatMap((id, index) => id ? [index + 1] : []).join(', ')}.`;
 const HEARD_NOT = 'Não consegui ouvir esse áudio. Pode mandar de novo?';
 const HEARING = new Set(['invalid_transcription', 'transcription_timeout', 'speech_unavailable',
   'voice_upload_timeout', 'voice_busy']);
@@ -417,8 +426,20 @@ export class Bridge {
     const tool = awaiting?.length === 1 ? this.store.action(this.owner, awaiting[0])?.tool : undefined;
     // A caption is not an answer to the preview: media always reaches the model.
     const verb = media.length ? undefined : verbOf(text, tool);
+    const picks = awaiting?.length > 1 && !media.length ? picksOf(text) : undefined;
+    if (picks || (awaiting?.length > 1 && verb)) {
+      if (!picks?.verb || picks.numbers.some(number => !awaiting[number - 1])) {
+        return `${BY_NUMBER} ${waiting(awaiting)}`;
+      }
+      const replies = [];
+      for (const number of picks.numbers) {
+        replies.push(`${number}. ${await this.decide(picks.verb, awaiting[number - 1])}`);
+        awaiting[number - 1] = null; // The other numbers keep their meaning.
+        this.store.awaiting(this.owner, awaiting.some(Boolean) ? awaiting : null);
+      }
+      return replies.concat(awaiting.some(Boolean) ? waiting(awaiting) : []).join('\n');
+    }
     if (awaiting && verb) {
-      if (awaiting.length > 1) return 'Há mais de uma ação. Use /aprovar ID ou /negar ID.';
       const reply = await this.decide(verb, awaiting[0]);
       this.store.awaiting(this.owner, null);
       return reply;
@@ -458,7 +479,10 @@ export class Bridge {
       if (!spoken) return HEARD_NOT;
       if (typeof spoken.text !== 'string') throw new Error('invalid_gateway_response');
       // Approval is typed only: a spoken yes/no never decides, and the preview stays pending.
-      if (verbOf(spoken.text)) return 'Para responder à ação, digite *sim* ou *não*.';
+      if (verbOf(spoken.text) || picksOf(spoken.text)?.verb) {
+        return awaiting.length > 1 ? `Para responder às ações, digite. ${BY_NUMBER}`
+          : 'Para responder à ação, digite *sim* ou *não*.';
+      }
       this.store.awaiting(this.owner, null);
     }
     const session = this.store.session(this.owner);
@@ -505,17 +529,18 @@ export class Bridge {
     }
     const actions = await this.gateway.request(`/runs/${response.run_id}/actions`);
     if (!Array.isArray(actions) || actions.length === 0) throw new Error('missing_actions');
-    const previews = actions.map(action => {
+    const several = actions.length > 1;
+    const previews = actions.map((action, index) => {
       if (!isUuid(action.id) || action.session_id !== response.session_id || action.run_id !== response.run_id
           || action.state !== 'pending' || typeof action.fingerprint !== 'string' || !action.fingerprint
           || typeof action.tool !== 'string' || !Number.isFinite(Date.parse(action.expires_at))) {
         throw new Error('invalid_action');
       }
-      return describe(action) + '\n\n' + (actions.length === 1
-        ? `Responda *sim* ou *não*. Vale até ${hour(action.expires_at)}.`
-        : `Para autorizar: /aprovar ${action.id}\nPara recusar: /negar ${action.id}\nVale até ${hour(action.expires_at)}.`);
+      return (several ? `*${index + 1}.* ` : '') + describe(action);
     });
-    const reply = previews.join('\n\n');
+    const until = hour(Math.min(...actions.map(action => Date.parse(action.expires_at))));
+    const reply = previews.join('\n\n')
+      + `\n\n${several ? BY_NUMBER : 'Responda *sim* ou *não*.'} Vale até ${until}.`;
     // Never offer commands for a preview truncated by the transport.
     if (reply.length > 60_000) return 'A ação é grande demais para revisão pelo WhatsApp. Revise na tela do NeoSon.';
     for (const action of actions) this.store.saveAction(this.owner, action);
