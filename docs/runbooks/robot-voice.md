@@ -214,6 +214,9 @@ ficam para o canal autenticado.
   A tela mostra por 5 s o que a ferramenta respondeu, inclusive uma recusa ("Esse horário
   já passou"), ou "Pronto, feito." quando ela não diz nada. Se o mesmo pedido tiver outra
   ação pendente, ela aparece em seguida.
+- Depois da última ação, o NeoSon faz o que faltava do pedido ("marca o dentista e me diz se
+  chove"): a tela avisa que está vendo isso e mostra a resposta por 15 s, sem falar. Se
+  faltar outra ação sensível, ela aparece para aprovar.
 - Toques no primeiro segundo do painel não decidem nada, para evitar aprovação acidental.
   Durante o envio, novos toques são ignorados.
 - Enquanto o painel aparece, nenhum toque vira gesto: não grava nova fala, não abre a

@@ -11,6 +11,7 @@ from neoson_contracts.api.v1.messages import MessageRequest, MessageResponse
 
 MESSAGES_PATH = "/api/v1/messages"
 ACTIONS_PATH = "/api/v1/actions"
+FINISH_SECONDS = 90.0  # roda o modelo, que ainda pode usar ferramentas
 _ACTIONS = TypeAdapter(list[ActionResponse])
 T = TypeVar("T")
 
@@ -64,11 +65,16 @@ class JsonClient:
         self._headers = {"Authorization": f"Bearer {token}"} if token else {}
 
     def _call(
-        self, method: str, path: str, parse: Callable[[object], T], body: object = None
+        self,
+        method: str,
+        path: str,
+        parse: Callable[[object], T],
+        body: object = None,
+        timeout: float = 15,
     ) -> T:
         try:
             response = self._http.request(
-                method, path, json=body, headers=self._headers, timeout=15
+                method, path, json=body, headers=self._headers, timeout=timeout
             )
         except httpx2.HTTPError:
             raise GatewayError(
@@ -98,6 +104,13 @@ class ApprovalClient(JsonClient):
     def resume(self, action_id: UUID) -> ActionResponse:
         path = f"{ACTIONS_PATH}/{action_id}/resume"
         return self._call("POST", path, ActionResponse.model_validate)
+
+    def finish(self, action_id: UUID) -> MessageResponse:
+        """O que faltava do pedido que parou nesta ação; sem texto, não faltava nada."""
+        path = f"{ACTIONS_PATH}/{action_id}/finish"
+        return self._call(
+            "POST", path, MessageResponse.model_validate, timeout=FINISH_SECONDS
+        )
 
 
 def _error_from(response: httpx2.Response) -> GatewayError:

@@ -223,7 +223,9 @@ def test_voice_request_needs_approval_then_executes_once_and_session_continues(
 def test_robot_screen_shows_the_request_and_approval_runs_once(
     tmp_path: Path,
 ) -> None:
-    provider = ScriptedProvider([call_tool("calendar_create", EVENT, "c1")])
+    provider = ScriptedProvider(
+        [call_tool("calendar_create", EVENT, "c1"), reply("Nesse dia deve chover.")]
+    )
     journey = Journey(tmp_path, provider)
     display = StatusDisplay()
     controller = VoiceController(
@@ -256,9 +258,9 @@ def test_robot_screen_shows_the_request_and_approval_runs_once(
     # Aprovar: decide e retoma pela API autenticada, um único efeito.
     clock[0] = 2
     screen.choose(True)
-    # O que a ferramenta respondeu, não um "feito" genérico.
-    shown = screen.view()
-    assert shown == ("Simulação: Compromisso criado sem convidados.", False)
+    # O que a ferramenta respondeu, não um "feito" genérico, e o resto do pedido.
+    outcome = "Simulação: Compromisso criado sem convidados."
+    assert screen.view() == (f"{outcome}\nNesse dia deve chover.", False)
     assert journey.effects() == 1
     screen.choose(True)
     assert journey.effects() == 1
