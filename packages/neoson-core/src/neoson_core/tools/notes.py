@@ -28,8 +28,9 @@ class NoteSaveArguments(BaseModel):
         min_length=2,
         max_length=40,
         description=(
-            "'Acontecimentos' (o que aconteceu, relatos do dia), 'Ideias', "
-            "'Reflexões' ou outra categoria que o dono criou."
+            "'Acontecimentos' (o que aconteceu, relatos do dia e o que não couber nas "
+            "outras: receita, lista, endereço), 'Ideias', 'Reflexões' ou outra que o "
+            "dono já criou. Não invente categoria: a que não existe é recusada."
         ),
     )
     title: str = Field(min_length=2, max_length=120, description="Título curto.")

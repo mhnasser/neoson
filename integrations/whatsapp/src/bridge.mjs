@@ -272,6 +272,9 @@ function mediaMessage(content) {
   }
 }
 
+// The sender's app writes the type, and it goes into the prompt: no room for a sentence.
+const PLAIN_TYPE = /^[a-z]+\/[a-z0-9.+-]{1,16}$/;
+
 export class Gateway {
   constructor(settings, fetcher = fetch) { this.settings = settings; this.fetcher = fetcher; }
 
@@ -611,7 +614,7 @@ export class Bridge {
     }
     const session = this.store.session(this.owner);
     const note = media.length
-      ? `${text}\n\n[Anexo do WhatsApp: ${media.map(item => `asset_id=${item.asset_id} (${item.mimetype})`).join(', ')}]`
+      ? `${text}\n\n[Anexo do WhatsApp: ${media.map(item => `asset_id=${item.asset_id} (${PLAIN_TYPE.test(item.mimetype) ? item.mimetype : item.kind})`).join(', ')}]`
       : text;
     this.quoted = quoted?.text;
     const response = await this.gateway.request('/messages', {
