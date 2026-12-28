@@ -84,7 +84,9 @@ class SqliteConversationStore:
             else _shorten(message_from_row(row))
             for row in rows
         ]
-        while messages and messages[0].role is not Role.USER:
+        # Um aviso pode abrir a sessão, e a resposta do dono depende dele: do começo só
+        # saem pedidos e resultados de ferramenta que perderam a troca.
+        while messages and (messages[0].role is Role.TOOL or messages[0].tool_calls):
             messages.pop(0)
         return tuple(messages)
 

@@ -1,8 +1,8 @@
 import asyncio
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -16,6 +16,7 @@ from neoson_core.engine import (
     ToolCall,
     Usage,
 )
+from neoson_core.engine.notifications import Quiet
 from neoson_core.infrastructure.db import (
     backup,
     connect,
@@ -24,6 +25,7 @@ from neoson_core.infrastructure.db import (
     migrations,
     schema_version,
 )
+from neoson_core.memory.notifications import SqliteNotificationStore
 from neoson_core.memory.session_store import SqliteConversationStore
 
 STARTED = datetime(2026, 10, 20, 12, 0, tzinfo=UTC)
@@ -166,6 +168,37 @@ def test_history_is_limited_and_starts_at_a_user_message(
     # O recorte de 5 começa em "olá": recua até "oi", que abriu aquela troca.
     assert contents(5) == ["oi", "olá", *second_exchange]
     assert contents(50) == ["oi", "olá", *second_exchange]
+
+
+def test_a_notice_that_opens_the_session_stays_in_the_history(
+    store: SqliteConversationStore, db_path: Path
+) -> None:
+    notices = SqliteNotificationStore(db_path, UTC, Quiet(time(0), time(0)), 5)
+
+    async def deliver(text: str, session: UUID | None) -> UUID:
+        notice = await notices.create("whatsapp", text, "high", datetime.now(UTC))
+        assert notice is not None
+        delivered = await notices.ack(notice.id, session)
+        assert delivered is not None
+        return delivered
+
+    async def exercise() -> None:
+        session = await deliver("Bom dia! 1. Gosta de chá.", None)
+        assert await deliver("Lembrete: água", session) == session
+        opening = await store.load_history(session, 40)
+        assert [m.content for m in opening] == [
+            "Bom dia! 1. Gosta de chá.",
+            "Lembrete: água",
+        ]
+        # Continua marcado como texto de fora: escrita a partir dele pede aprovação.
+        assert all(m.role is Role.ASSISTANT and m.external for m in opening)
+        await store.record_run(record(session))
+        contents = [m.content for m in await store.load_history(session, 40)]
+        assert contents[1:] == ["Lembrete: água", "oi", "olá"]
+        # Janela menor que os avisos: só os mais novos, sem esvaziar o histórico.
+        assert [m.content for m in await store.load_history(session, 3)] == contents[1:]
+
+    asyncio.run(exercise())
 
 
 def test_history_shortens_tool_output_from_earlier_runs_only(
