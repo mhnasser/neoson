@@ -162,6 +162,10 @@ _TARGETS = {
     "profile_forget": ("owner_profile", "item_id", "content"),
     "note_update": ("notes", "note_id", "title"),
     "note_delete": ("notes", "note_id", "title"),
+    "task_update": ("tasks", "task_id", "title"),
+    "task_cancel": ("tasks", "task_id", "title"),
+    "goal_update": ("goals", "goal_id", "title"),
+    "document_save": ("media_assets", "asset_id", "file_name"),
 }
 OUTCOMES = {
     "completed": "concluída",
@@ -221,11 +225,14 @@ class SqliteActionStore:
     def target(self, call: ToolCall) -> str | None:
         found = _TARGETS.get(call.name)
         key = call.arguments.get(found[1]) if found else None
-        if found is None or type(key) is not int:
+        # Só o arquivo tem id de texto, e ele não tem situação.
+        file = found is not None and found[0] == "media_assets"
+        if found is None or type(key) is not (str if file else int):
             return None
+        still = "" if file else " AND status IN ('active', 'paused')"
         with closing(connect(self.path)) as c:
             row = c.execute(
-                f"SELECT {found[2]} FROM {found[0]} WHERE id = ? AND status = 'active'",
+                f"SELECT {found[2]} FROM {found[0]} WHERE id = ?{still}",
                 (key,),
             ).fetchone()
         return None if row is None else str(row[0])

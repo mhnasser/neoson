@@ -60,7 +60,11 @@ const whatsappText = text => text
   .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, '$1: $2');
 const DOCUMENT_TYPES = new Set(['application/pdf', 'text/plain', 'text/markdown']);
 const hour = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-const day = iso => new Date(iso).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' });
+const day = iso => {
+  const at = new Date(iso);
+  return at.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit',
+    ...(at.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+};
 // Single-line fields must not forge extra preview lines.
 const line = value => String(value).replace(/\s+/g, ' ');
 const slot = (start, end) => `${day(start)}, das ${hour(start)} às `
@@ -70,11 +74,41 @@ const EVERY = { daily: ['todo dia', 'dias'], weekly: ['toda semana', 'semanas'],
   monthly: ['todo mês', 'meses'], yearly: ['todo ano', 'anos'] };
 const WEEKDAY = { monday: 'seg', tuesday: 'ter', wednesday: 'qua', thursday: 'qui', friday: 'sex',
   saturday: 'sáb', sunday: 'dom' };
+const date = iso => line(iso).split('-').reverse().join('/');
+const moment = text => {
+  const [, on, at] = /^(\d{4}-\d\d-\d\d) (\d\d?:\d\d)$/.exec(text) ?? [];
+  return Number.isNaN(Date.parse(`${on}T12:00`)) ? line(text) : `${day(`${on}T12:00`)}, às ${at}`;
+};
+// The rules of the task tools; an unknown one is shown as it came.
+const when = rule => {
+  const [kind, first, at] = line(rule).split(' ');
+  if (kind === 'once') { const text = moment(line(rule).slice(5)); return text.includes(',') ? text : line(rule); }
+  if (kind === 'daily' && first) return `todo dia às ${first}`;
+  if (kind === 'weekdays' && first) return `de segunda a sexta às ${first}`;
+  if (kind === 'every' && /^\d+m$/.test(first)) return `a cada ${first.slice(0, -1)} min`;
+  if (kind === 'weekly' && at) {
+    const name = short => Object.entries(WEEKDAY).find(([full]) => full.startsWith(short))?.[1] ?? short;
+    return `toda ${first.split(',').map(name).join(', ')} às ${at}`;
+  }
+  return line(rule);
+};
+const LEVEL = { low: 'baixa', normal: 'normal', high: 'alta' };
+const STATE = { active: 'ativa', paused: 'pausada', done: 'concluída' };
+const taskDetails = a => (a.rule ? `\nQuando: ${when(a.rule)}` : '')
+  + (a.due && a.rule !== `once ${a.due}` ? `\nPrazo: ${moment(a.due)}` : '')
+  + (a.priority && (a.task_id || a.priority !== 'normal') ? `\nPrioridade: ${LEVEL[a.priority] ?? line(a.priority)}` : '')
+  + (a.goal_id ? `\nObjetivo: #${line(a.goal_id)}` : '')
+  + (a.depends_on ? `\nDepois da tarefa: #${line(a.depends_on)}` : '')
+  + (a.expected_result ? `\nEntrega: ${line(a.expected_result)}` : '')
+  + (a.status ? `\nSituação: ${STATE[a.status] ?? line(a.status)}` : '');
+const HORIZON = { short: 'semanas', medium: 'meses', long: 'um ano ou mais' };
+const GOAL_STATE = { active: 'ativo', done: 'concluído', dropped: 'abandonado' };
+const mail = a => `De: ${line(a.sender)}\nAssunto: ${line(a.subject)}`;
 const repeats = ({ frequency, interval = 1, days = [], until, count }) => {
   const [one, many] = EVERY[frequency] ?? [line(frequency), ''];
   return `\n🔁 Repete ${interval === 1 ? one : `a cada ${interval} ${many}`}`
     + (days.length ? ` (${days.map(d => WEEKDAY[d] ?? line(d)).join(', ')})` : '')
-    + (until ? `, até ${line(until).split('-').reverse().join('/')}`
+    + (until ? `, até ${date(until)}`
       : count ? `, ${count} vezes` : ', sem data para acabar');
 };
 const changes = a => (a.new_title ? `\nNovo título: *${line(a.new_title)}*` : '')
@@ -82,7 +116,7 @@ const changes = a => (a.new_title ? `\nNovo título: *${line(a.new_title)}*` : '
     ? `\nNovo horário: das ${hour(a.new_start)} às ${hour(a.new_end)}, em todas as datas`
     : `\nNovo horário: ${slot(a.new_start, a.new_end)}`)
   + (a.recurrence ? repeats(a.recurrence) : '')
-  + (a.until ? `\n⏹️ Última data: ${line(a.until).split('-').reverse().join('/')}, com os mesmos dias` : '');
+  + (a.until ? `\n⏹️ Última data: ${date(a.until)}, com os mesmos dias` : '');
 const KIND = { preference: 'preferência', habit: 'hábito', need: 'necessidade', fact: 'fato',
   reflection: 'reflexão', autobiographical: 'autobiográfico' };
 const instead = (a, target) => !a.replaces ? ''
@@ -108,7 +142,8 @@ const DESCRIBE = {
     `🧠 Posso guardar isto no seu perfil (seção ${line(a.section)})?\n${line(a.content)}${instead(a, target)}`],
   profile_forget: ['item_id', '', (a, target) => `🗑️ Posso apagar o item #${line(a.item_id)} do seu perfil?\n`
     + (target ? line(target) : 'Ele não está mais no perfil.')],
-  note_save: ['category,text,title,topics', '', a => `📝 Posso guardar esta nota em ${line(a.category)}?`
+  note_save: ['category,text,title,topics', 'day', a => `📝 Posso guardar esta nota em ${line(a.category)}`
+    + (a.day ? `, no dia ${date(a.day)}?` : '?')
     + `\n*${line(a.title)}*\n${a.text}\nAssuntos: ${[a.topics].flat().map(line).join(', ')}`],
   note_update: ['note_id', 'append,category,text,title,topics', (a, target) =>
     `✏️ Posso alterar a nota #${line(a.note_id)}?\n` + (target ? `*${line(target)}*` : 'Ela não existe mais.')
@@ -119,14 +154,51 @@ const DESCRIBE = {
     + (a.append ? `\nAcrescentar ao fim:\n${a.append}` : '')],
   note_delete: ['note_id', '', (a, target) => `🗑️ Posso apagar a nota #${line(a.note_id)}?\n`
     + (target ? `*${line(target)}*` : 'Ela não existe mais.')],
+  note_category_create: ['name', '', a => `🗂️ Posso criar esta categoria no seu diário?\n*${line(a.name)}*`],
+  document_save: ['asset_id', '', (a, target) => '📄 Posso guardar este arquivo nos seus documentos?\n'
+    + (target ? `*${line(target)}*` : `Arquivo ${line(a.asset_id)}`)],
+  task_create: ['title', 'depends_on,due,expected_result,goal_id,kind,priority,rule', a => (a.kind === 'agent'
+    ? '🤖 Posso agendar este trabalho? Eu faço sozinho, no horário.' : '⏰ Posso criar este lembrete?')
+    + `\n*${line(a.title)}*${a.rule ? '' : '\nQuando: sem data'}${taskDetails(a)}`],
+  task_update: ['task_id', 'depends_on,due,expected_result,goal_id,priority,rule,status,title', (a, target) =>
+    `✏️ Posso alterar a tarefa #${line(a.task_id)}?\n` + (target ? `*${line(target)}*` : 'Ela não está mais aberta.')
+    + (a.title ? `\nNovo título: ${line(a.title)}` : '') + taskDetails(a)],
+  task_cancel: ['task_id', '', (a, target) => `🗑️ Posso cancelar a tarefa #${line(a.task_id)}?\n`
+    + (target ? `*${line(target)}*` : 'Ela não está mais aberta.')],
+  goal_create: ['horizon,title', 'target', a => `🎯 Posso criar este objetivo?\n*${line(a.title)}*`
+    + `\nHorizonte: ${HORIZON[a.horizon] ?? line(a.horizon)}` + (a.target ? `\nData-alvo: ${date(a.target)}` : '')],
+  goal_update: ['goal_id', 'blocker,progress,status,target,title', (a, target) =>
+    `✏️ Posso alterar o objetivo #${line(a.goal_id)}?\n` + (target ? `*${line(target)}*` : 'Ele não está mais ativo.')
+    + (a.title ? `\nNovo título: ${line(a.title)}` : '')
+    + ((a.progress ?? null) === null ? '' : `\nProgresso: ${line(a.progress)}%`)
+    + ((a.blocker ?? null) === null ? '' : `\nImpedimento: ${line(a.blocker) || 'nenhum'}`)
+    + (a.status ? `\nSituação: ${GOAL_STATE[a.status] ?? line(a.status)}` : '')
+    + (a.target ? `\nData-alvo: ${date(a.target)}` : '')],
+  email_reply_draft: ['body,message_id,sender,subject', '', a =>
+    `✉️ Posso criar este rascunho de resposta? Ele não será enviado.\n${mail(a)}\n\n${a.body}`],
+  email_flag: ['flagged,message_id,sender,subject', '', a =>
+    `🚩 Posso ${a.flagged ? 'sinalizar este' : 'tirar a sinalização deste'} e-mail?\n${mail(a)}`],
+  email_move: ['folder,message_id,sender,subject', '', a =>
+    `📂 Posso mover este e-mail para *${line(a.folder)}*?\n${mail(a)}`],
   email_draft: ['body,recipient,subject', '', a => '✉️ Posso criar este rascunho? Ele não será enviado.\n'
     + `Para: ${line(a.recipient)}\nAssunto: ${line(a.subject)}\n\n${a.body}`],
+};
+// The gateway converts types before running ("false" becomes false, 0 a date), so the friendly
+// layout needs real booleans and no empty value besides the two that mean something.
+const REPEAT_KEYS = ['count', 'days', 'frequency', 'interval', 'until'];
+const EMPTY = { blocker: '', progress: 0 };
+const expected = ([key, value]) => {
+  if (value === null || value === EMPTY[key]) return true;
+  if (key === 'series' || key === 'flagged') return typeof value === 'boolean';
+  if (key === 'recurrence') return Object.entries(value).every(item => REPEAT_KEYS.includes(item[0]) && expected(item));
+  return Boolean(value) && value !== true;
 };
 // Only a known argument set gets the friendly layout; anything else shows every value as JSON.
 const describe = ({ tool, arguments: args, target }) => {
   const [required = '', optional = '', text] = DESCRIBE[tool] ?? [];
   const needed = required.split(','), known = [...needed, ...optional.split(',')];
-  if (text && needed.every(key => key in args) && Object.keys(args).every(key => known.includes(key))) {
+  if (text && needed.every(key => (args[key] ?? null) !== null) && Object.keys(args).every(key => known.includes(key))
+      && Object.entries(args).every(expected)) {
     return text(args, target);
   }
   return `Posso executar *${tool}*?\n` + Object.entries(args).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join('\n');

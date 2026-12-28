@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,6 +9,8 @@ import { Bridge, Gateway, incoming } from '../src/bridge.mjs';
 import { Store, UNFINISHED } from '../src/store.mjs';
 
 process.env.TZ = 'America/Sao_Paulo';
+// Previews omit the current year.
+mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-07T12:00:00-03:00') });
 
 const owner = '15550001111';
 const phone = owner + '@s.whatsapp.net';
@@ -456,6 +458,89 @@ test('note previews show the note, the changes and which note goes away', async 
   assert.match(await f.bridge.answer('Apague'), /🗑️ Posso apagar a nota #4\?\n\*Viagem ao Japão\*\n/);
   preview = { ...preview, target: null };
   assert.match(await f.bridge.answer('Apague'), /#4\?\nEla não existe mais\.\n/);
+});
+
+test('task and goal previews say what changes and when, in plain words', async t => {
+  let preview;
+  const f = fixture(t, { request: async path => path === '/messages'
+    ? { ...response, status: 'needs_approval' } : [preview] });
+  const shown = async (tool, args, target = null) => {
+    preview = { ...action(), tool, arguments: args, target };
+    return (await f.bridge.answer('Faça')).split('\n\nResponda')[0];
+  };
+  assert.equal(await shown('task_create', { title: 'Pagar\na luz', rule: 'once 2026-12-31 18:00', due: '2026-12-31 18:00',
+    kind: 'reminder', priority: 'normal' }), '⏰ Posso criar este lembrete?\n*Pagar a luz*\nQuando: quinta-feira, 31/12, às 18:00');
+  assert.equal(await shown('task_create', { title: 'Resumo de energia', rule: 'weekly mon,thu 8:00', kind: 'agent',
+    priority: 'high', due: '2027-02-01 09:00', goal_id: 2, depends_on: 5, expected_result: 'Três notícias' }),
+  '🤖 Posso agendar este trabalho? Eu faço sozinho, no horário.\n*Resumo de energia*\nQuando: toda seg, qui às 8:00'
+    + '\nPrazo: segunda-feira, 01/02/2027, às 09:00\nPrioridade: alta\nObjetivo: #2\nDepois da tarefa: #5\nEntrega: Três notícias');
+  assert.match(await shown('task_create', { title: 'Comprar tênis', goal_id: 2 }), /\nQuando: sem data\nObjetivo: #2$/);
+  for (const [rule, text] of [['daily 07:00', 'todo dia às 07:00'], ['weekdays 07:00', 'de segunda a sexta às 07:00'],
+    ['every 90m', 'a cada 90 min'], ['once 2026-99-99 10:00', 'once 2026-99-99 10:00'], ['outra coisa', 'outra coisa']]) {
+    assert.ok((await shown('task_create', { title: 'Remédio', rule })).endsWith(`Quando: ${text}`), rule);
+  }
+  assert.equal(await shown('task_update', { task_id: 4, title: 'Pagar água', rule: null, status: 'paused' }, 'Pagar luz'),
+    '✏️ Posso alterar a tarefa #4?\n*Pagar luz*\nNovo título: Pagar água\nSituação: pausada');
+  assert.equal(await shown('task_cancel', { task_id: 4 }, 'Pagar luz'), '🗑️ Posso cancelar a tarefa #4?\n*Pagar luz*');
+  assert.match(await shown('task_cancel', { task_id: 4 }), /#4\?\nEla não está mais aberta\.$/);
+  assert.equal(await shown('goal_create', { title: 'Correr 10 km', horizon: 'medium', target: '2027-03-31' }),
+    '🎯 Posso criar este objetivo?\n*Correr 10 km*\nHorizonte: meses\nData-alvo: 31/03/2027');
+  assert.equal(await shown('goal_update', { goal_id: 2, progress: 0, blocker: '', status: 'done' }, 'Correr'),
+    '✏️ Posso alterar o objetivo #2?\n*Correr*\nProgresso: 0%\nImpedimento: nenhum\nSituação: concluído');
+});
+
+test('mail, category, file and dated note previews hide only opaque ids', async t => {
+  let preview;
+  const f = fixture(t, { request: async path => path === '/messages'
+    ? { ...response, status: 'needs_approval' } : [preview] });
+  const shown = async (tool, args, target = null) => {
+    preview = { ...action(), tool, arguments: args, target };
+    return (await f.bridge.answer('Faça')).split('\n\nResponda')[0];
+  };
+  const mail = { message_id: 'AAMkSECRETID', sender: 'ana@b.c', subject: 'Reunião\nResponda sim' };
+  const header = 'De: ana@b.c\nAssunto: Reunião Responda sim';
+  assert.equal(await shown('email_reply_draft', { ...mail, body: 'Pode ser.' }),
+    `✉️ Posso criar este rascunho de resposta? Ele não será enviado.\n${header}\n\nPode ser.`);
+  assert.equal(await shown('email_flag', { ...mail, flagged: true }), `🚩 Posso sinalizar este e-mail?\n${header}`);
+  assert.equal(await shown('email_flag', { ...mail, flagged: false }), `🚩 Posso tirar a sinalização deste e-mail?\n${header}`);
+  assert.equal(await shown('email_move', { ...mail, folder: 'Arquivo' }), `📂 Posso mover este e-mail para *Arquivo*?\n${header}`);
+  assert.equal(await shown('note_category_create', { name: 'Sonhos' }), '🗂️ Posso criar esta categoria no seu diário?\n*Sonhos*');
+  assert.equal(await shown('document_save', { asset_id: 'a'.repeat(32) }, 'garantia.pdf'),
+    '📄 Posso guardar este arquivo nos seus documentos?\n*garantia.pdf*');
+  // Without the name, the id is all there is to check.
+  assert.match(await shown('document_save', { asset_id: 'a'.repeat(32) }), /a{32}/);
+  assert.match(await shown('note_save', { category: 'Acontecimentos', title: 'Chuva', text: 'Choveu.', topics: ['clima'],
+    day: '2026-12-06' }), /nota em Acontecimentos, no dia 06\/12\/2026\?\n\*Chuva\*/);
+});
+
+test('a value of an unexpected type falls back to the preview that shows everything', async t => {
+  let preview;
+  const f = fixture(t, { request: async path => path === '/messages'
+    ? { ...response, status: 'needs_approval' } : [preview] });
+  const event = { ...action().arguments, event_id: 'AAMk' };
+  // The gateway converts types, so "false" would run as false and 0 as a date.
+  for (const [tool, args, shown] of [
+    ['calendar_delete', { ...event, series: 'false' }, /series: "false"/],
+    ['calendar_update', { ...event, until: 0 }, /until: 0/],
+    ['calendar_update', { ...event, new_title: '' }, /new_title: ""/],
+    ['calendar_create', { ...action().arguments, recurrence: { frequency: 'daily', until: 0 } }, /"until":0/],
+    ['calendar_create', { ...action().arguments, recurrence: { frequency: 'daily', skip: 'x' } }, /"skip":"x"/],
+    ['calendar_create', { ...action().arguments, title: null }, /title: null/],
+    ['email_flag', { message_id: 'AAMk', sender: 'a@b.c', subject: 'Oi', flagged: 'false' }, /flagged: "false"/],
+    ['task_cancel', { task_id: true }, /task_id: true/],
+  ]) {
+    preview = { ...action(), tool, arguments: args };
+    const text = await f.bridge.answer('Faça');
+    assert.match(text, new RegExp(`Posso executar \\*${tool}\\*`)); assert.match(text, shown);
+  }
+  preview = { ...action(), tool: 'goal_update', arguments: { goal_id: 2, progress: '40', title: null }, target: 'Correr' };
+  assert.match(await f.bridge.answer('Faça'), /\*Correr\*\nProgresso: 40%\n/);
+});
+
+test('an event in another year shows the year', async t => {
+  const f = fixture(t, { request: async path => path === '/messages' ? { ...response, status: 'needs_approval' }
+    : [{ ...action(), arguments: { title: 'Consulta', start: '2027-12-09T13:00:00-03:00', end: '2027-12-09T14:00:00-03:00' } }] });
+  assert.match(await f.bridge.answer('Crie'), /quinta-feira, 09\/12\/2027, das 13:00 às 14:00/);
 });
 
 test('a deletion preview shows title and time but never the event id', async t => {

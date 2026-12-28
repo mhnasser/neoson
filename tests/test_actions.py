@@ -44,6 +44,7 @@ from neoson_core.engine.actions import (
 from neoson_core.infrastructure.actions import SqliteActionStore
 from neoson_core.infrastructure.config import ServerSettings
 from neoson_core.infrastructure.db import connect
+from neoson_core.media.assets import MediaAssetStore
 from neoson_core.memory.session_store import SqliteConversationStore
 from neoson_core.providers.fake import ScriptedProvider, call_tool
 from neoson_core.routing.rules import RulesRouter
@@ -677,3 +678,36 @@ def test_current_policy_denial_overrides_persisted_approval(setup: Setup) -> Non
         asyncio.run(service.resume(setup.action.id, "http-owner"))
     assert not setup.tool.effects
     assert service.store.get(setup.action.id, "http-owner").state == "invalid"
+
+
+def test_approval_preview_names_the_task_goal_and_file(tmp_path: Path) -> None:
+    db = tmp_path / "neoson.db"
+    SqliteConversationStore(db)
+    asset = MediaAssetStore(db, tmp_path / "media").save(
+        b"%PDF-1.4", mime_type="application/pdf", file_name="garantia.pdf"
+    )
+    with closing(connect(db)) as c:
+        for state, following in (("active", "2026-12-31"), ("paused", None)):
+            c.execute(
+                "INSERT INTO tasks (kind, title, rule, status, next_run_at, created_at,"
+                " updated_at) VALUES ('reminder', ?, 'daily 07:00', ?, ?, 'x', 'x')",
+                (f"Tarefa {state}", state, following),
+            )
+        c.execute(
+            "INSERT INTO goals (title, horizon, created_at, updated_at)"
+            " VALUES ('Correr', 'short', 'x', 'x')"
+        )
+    actions = SqliteActionStore(db)
+
+    assert [
+        actions.target(ToolCall("c1", name, arguments))
+        for name, arguments in (
+            ("task_update", {"task_id": 1}),
+            ("task_cancel", {"task_id": 2}),
+            ("task_cancel", {"task_id": 3}),
+            ("task_cancel", {"task_id": "1"}),
+            ("goal_update", {"goal_id": 1}),
+            ("document_save", {"asset_id": asset.id}),
+            ("document_save", {"asset_id": "a" * 32}),
+        )
+    ] == ["Tarefa active", "Tarefa paused", None, None, "Correr", "garantia.pdf", None]
